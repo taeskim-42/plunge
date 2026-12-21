@@ -60,7 +60,7 @@ Per task: successes, median time (s) of successful runs.
 ## 설치
 
 ```sh
-cargo install --locked --git https://github.com/taeskim-42/plunge
+cargo install --locked --git https://github.com/taeskim-42/plunge plunge
 ```
 
 빌드하려면 Rust 1.88 이상과 Xcode 명령줄 도구가 필요해요.

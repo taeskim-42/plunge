@@ -60,7 +60,7 @@ Réglages : plunge a tourné avec `PLUNGE_CONFIRM=caller` et Freefall avec `conf
 ## Installation
 
 ```sh
-cargo install --locked --git https://github.com/taeskim-42/plunge
+cargo install --locked --git https://github.com/taeskim-42/plunge plunge
 ```
 
 Il faut Rust 1.88 ou plus récent et les outils en ligne de commande Xcode pour compiler.
