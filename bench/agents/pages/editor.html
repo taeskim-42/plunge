@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bench · Editor</title>
+<style>body{font:16px system-ui;margin:40px;max-width:640px}input,textarea{font:inherit;padding:6px;width:100%}textarea{height:160px}.chip{display:inline-block;background:#eee;border-radius:10px;padding:2px 8px;margin:2px}button{font:inherit;padding:6px 14px;margin-top:12px}</style></head><body>
+<h1>New note</h1>
+<label for="t">Title</label><input id="t" autocomplete="off">
+<label for="b">Body</label><textarea id="b"></textarea>
+<label for="tag">Add a tag</label><input id="tag" autocomplete="off" style="width:200px"> <button id="addtag">Add tag</button>
+<div id="tags"></div>
+<button id="save">Save draft</button><p id="out"></p>
+<script>
+const tags=[];
+document.getElementById('addtag').onclick=()=>{const v=document.getElementById('tag').value.trim();if(v){tags.push(v);const s=document.createElement('span');s.className='chip';s.textContent=v;document.getElementById('tags').appendChild(s);document.getElementById('tag').value=''}};
+document.getElementById('save').onclick=()=>{const v={title:document.getElementById('t').value,body:document.getElementById('b').value,tags};
+fetch('/record'+location.search,{method:'POST',body:JSON.stringify(v)}).then(()=>{document.getElementById('out').textContent='Draft saved.'})};
+</script></body></html>

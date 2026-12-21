@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bench · Sign up</title>
+<style>body{font:16px system-ui;margin:40px;max-width:520px}label{display:block;margin:14px 0 4px}input,select{font:inherit;padding:6px;width:100%}button{margin-top:20px;font:inherit;padding:8px 18px}</style></head><body>
+<h1>Create your account</h1>
+<label for="name">Full name</label><input id="name" autocomplete="off">
+<label for="email">Email address</label><input id="email" autocomplete="off">
+<label for="country">Country</label><select id="country"><option value="">Choose…</option><option>Japan</option><option>South Korea</option><option>United States</option><option>Germany</option></select>
+<label><input type="checkbox" id="news" style="width:auto"> Send me the newsletter</label>
+<button id="next">Next</button><p id="out"></p>
+<script>
+document.getElementById('next').onclick=()=>{const $=id=>document.getElementById(id);const v={name:$('name').value,email:$('email').value,country:$('country').value,newsletter:$('news').checked};
+fetch('/record'+location.search,{method:'POST',body:JSON.stringify(v)}).then(()=>{document.getElementById('out').textContent='Thanks, step 1 is done.'})};
+</script></body></html>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIconFile</key><string>Plunge</string>
+	<key>CFBundleIdentifier</key><string>studio.darak.plunge</string>
+	<key>CFBundleExecutable</key><string>plunge</string>
+	<key>CFBundleName</key><string>plunge</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>0.1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>LSUIElement</key><true/>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>NSFaceIDUsageDescription</key><string>plunge asks you before it fills a saved login.</string>
+	<key>NSMicrophoneUsageDescription</key><string>plunge listens when you say a task with plunge listen.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>plunge turns what you say into a task on this Mac.</string>
+</dict>
+</plist>

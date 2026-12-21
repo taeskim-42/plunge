@@ -1,0 +1,23 @@
+[package]
+name = "plunge"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Fast computer use for macOS through the accessibility tree, with an MCP server"
+repository = "https://github.com/taeskim-42/plunge"
+readme = "README.md"
+keywords = ["macos", "accessibility", "mcp", "automation", "computer-use"]
+categories = ["command-line-utilities", "accessibility"]
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+ureq = "=3.6.0"
+serde_json = "=1.0.157"
+zeroize = "=1.9.2"
+objc2 = "=0.6.5"
+block2 = "=0.6.2"
+
+[profile.release]
+lto = true
+codegen-units = 1

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.application-identifier</key><string>KC564L7GQ8.studio.darak.plunge</string>
+	<key>com.apple.developer.team-identifier</key><string>KC564L7GQ8</string>
+	<key>keychain-access-groups</key><array><string>KC564L7GQ8.studio.darak.plunge</string></array>
+</dict>
+</plist>

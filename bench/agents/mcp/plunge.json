@@ -1,0 +1,1 @@
+{"mcpServers":{"plunge":{"command":"plunge","args":["mcp"],"env":{"PLUNGE_CONFIRM":"caller","PLUNGE_HUD":"off"}}}}

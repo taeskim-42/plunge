@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bench · Settings</title>
+<style>body{font:16px system-ui;margin:40px;max-width:560px}.tabs button{font:inherit;padding:6px 12px}.pane{margin:16px 0}label{display:block;margin:10px 0}select{font:inherit;padding:4px}#apply{font:inherit;padding:8px 18px}</style></head><body>
+<h1>Settings</h1>
+<div class="tabs" role="tablist"><button role="tab" data-p="g">General</button><button role="tab" data-p="n">Notifications</button><button role="tab" data-p="p">Privacy</button></div>
+<div class="pane" id="g"><label><input type="checkbox" id="dark"> Dark mode</label><label>Language <select id="lang"><option>English</option><option>Korean</option></select></label></div>
+<div class="pane" id="n" hidden><label><input type="checkbox" id="email" checked> Email alerts</label><label><input type="checkbox" id="digest"> Weekly digest</label></div>
+<div class="pane" id="p" hidden><label>Profile visibility <select id="vis"><option>Everyone</option><option>Friends</option><option>Only me</option></select></label></div>
+<button id="apply">Apply</button><p id="out"></p>
+<script>
+document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('.pane').forEach(p=>p.hidden=p.id!==b.dataset.p)});
+document.getElementById('apply').onclick=()=>{const $=id=>document.getElementById(id);const v={dark:$('dark').checked,lang:$('lang').value,email:$('email').checked,digest:$('digest').checked,visibility:$('vis').value};
+fetch('/record'+location.search,{method:'POST',body:JSON.stringify(v)}).then(()=>{document.getElementById('out').textContent='Settings applied.'})};
+</script></body></html>
