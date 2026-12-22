@@ -1,5 +1,6 @@
 use crate::ffi::*;
 use crate::human;
+use crate::layout::{Layout, Stroke};
 
 pub const CMD: u64 = 0x10_0000;
 pub const SHIFT: u64 = 0x2_0000;
@@ -59,9 +60,34 @@ fn keycode(name: &str) -> Option<u16> {
 
 pub const V: u16 = 9;
 pub const RETURN: u16 = 36;
+pub const TAB: u16 = 48;
 pub const SPACE: u16 = 49;
 pub const DELETE: u16 = 51;
 pub const FORWARD_DELETE: u16 = 117;
+
+fn typed_key(chord: &str) -> Option<char> {
+    let key = chord.rsplit('+').next()?.trim().to_lowercase();
+    let mut it = key.chars();
+    it.next().filter(|_| it.next().is_none())
+}
+
+pub fn stroke(chord: &str) -> Result<Stroke, String> {
+    let (code, flags) = parse(chord)?;
+    let as_is = Stroke {
+        code,
+        flags,
+        text: None,
+    };
+    let (Some(key), Some(layout)) = (typed_key(chord), Layout::current()) else {
+        return Ok(as_is);
+    };
+    layout.stroke(key, code, flags).ok_or_else(|| {
+        format!(
+            "the keyboard layout in use ({}) has no plain {key:?} key, so apps here use another shortcut than {chord}; nothing was pressed. Click the button or menu item instead",
+            layout.name()
+        )
+    })
+}
 
 pub fn parse(chord: &str) -> Result<(u16, u64), String> {
     let parts: Vec<String> = chord.split('+').map(|p| p.trim().to_lowercase()).collect();
@@ -98,6 +124,7 @@ fn send(
     code: u16,
     down: bool,
     flags: u64,
+    text: Option<char>,
 ) -> Result<(), String> {
     unsafe {
         let ev = CGEventCreateKeyboardEvent(source, code, down);
@@ -105,6 +132,11 @@ fn send(
             return Err("could not create key event".into());
         }
         CGEventSetFlags(ev, flags);
+        if let Some(c) = text {
+            let mut units = [0u16; 2];
+            let units = c.encode_utf16(&mut units);
+            CGEventKeyboardSetUnicodeString(ev, units.len(), units.as_ptr());
+        }
         human::tag(ev);
         deliver(to, ev);
         CFRelease(ev as CFTypeRef);
@@ -120,11 +152,40 @@ pub fn post(pid: i32, chord: &str) -> Result<(), String> {
     post_to(To::App(pid), chord)
 }
 
+const PIECE: usize = 16;
+
+pub fn is_break(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\t')
+}
+
+pub fn pieces(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut piece = String::new();
+    for c in text.chars() {
+        let used: usize = piece.chars().map(char::len_utf16).sum();
+        if used + c.len_utf16() > PIECE {
+            let carried = match is_break(c) && piece.chars().count() > 1 {
+                true => piece.pop(),
+                false => None,
+            };
+            out.push(std::mem::take(&mut piece));
+            piece.extend(carried);
+        }
+        piece.push(c);
+    }
+    if !piece.is_empty() {
+        out.push(piece);
+    }
+    out
+}
+
 pub fn write_to(to: To, text: &str) -> Result<(), String> {
-    human::wait_quiet(human::Input::Keyboard)?;
-    let units: Vec<u16> = text.encode_utf16().collect();
+    let pieces: Vec<Vec<u16>> = pieces(text)
+        .iter()
+        .map(|p| p.encode_utf16().collect())
+        .collect();
     let source = unsafe { CGEventSourceCreate(human::PRIVATE_SOURCE) };
-    let result = units.chunks(16).try_for_each(|chunk| {
+    let result = pieces.iter().try_for_each(|chunk| {
         [true, false].into_iter().try_for_each(|down| unsafe {
             let ev = CGEventCreateKeyboardEvent(source, 0, down);
             if ev.is_null() {
@@ -144,26 +205,25 @@ pub fn write_to(to: To, text: &str) -> Result<(), String> {
 }
 
 pub fn post_to(to: To, chord: &str) -> Result<(), String> {
-    let (code, flags) = parse(chord)?;
+    let Stroke { code, flags, text } = stroke(chord)?;
     let held: Vec<(u64, u16)> = MODIFIER_KEYS
         .into_iter()
         .filter(|(f, _)| flags & f != 0)
         .collect();
-    human::wait_quiet(human::Input::Keyboard)?;
     let source = unsafe { CGEventSourceCreate(human::PRIVATE_SOURCE) };
     let mut on = 0;
     let result = held
         .iter()
         .try_for_each(|(f, k)| {
             on |= f;
-            send(to, source, *k, true, on)
+            send(to, source, *k, true, on, None)
         })
-        .and_then(|_| send(to, source, code, true, flags))
-        .and_then(|_| send(to, source, code, false, flags))
+        .and_then(|_| send(to, source, code, true, flags, text))
+        .and_then(|_| send(to, source, code, false, flags, text))
         .and_then(|_| {
             held.iter().rev().try_for_each(|(f, k)| {
                 on &= !f;
-                send(to, source, *k, false, on)
+                send(to, source, *k, false, on, None)
             })
         });
     if !source.is_null() {
@@ -175,6 +235,27 @@ pub fn post_to(to: To, chord: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn written_text_is_cut_where_nothing_turns_into_a_key() {
+        for text in [
+            "0123456789abcdef\nrest of the text\nand more lines here\n",
+            "가나다라마바사아자차카타파하거너\n다음 줄",
+            "0123456789abcde😀 and 😀😀😀😀😀😀😀😀😀\nlast",
+        ] {
+            let cut = pieces(text);
+            assert_eq!(cut.concat(), text);
+            assert!(cut.iter().all(|p| p.encode_utf16().count() <= PIECE));
+            assert!(cut.iter().all(|p| !p.starts_with(is_break)), "{cut:?}");
+        }
+        assert!(pieces("\nfirst")[0].starts_with(is_break));
+        assert!(
+            pieces(&"\n".repeat(40))
+                .iter()
+                .any(|p| p.starts_with(is_break))
+        );
+        assert!(pieces("").is_empty());
+    }
 
     #[test]
     fn chords() {

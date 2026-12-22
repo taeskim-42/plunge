@@ -280,7 +280,11 @@ fn median(mut v: Vec<f64>) -> f64 {
         return 0.0;
     }
     v.sort_by(|a, b| a.total_cmp(b));
-    v[v.len() / 2]
+    let mid = v.len() / 2;
+    match v.len() % 2 {
+        0 => (v[mid - 1] + v[mid]) / 2.0,
+        _ => v[mid],
+    }
 }
 
 fn summary(rows: &[Value]) -> String {

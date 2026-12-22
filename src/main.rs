@@ -9,9 +9,11 @@ mod human;
 mod instant;
 mod keychain;
 mod keys;
+mod layout;
 mod mcp;
 mod model;
 mod plan;
+mod risky;
 mod secret;
 mod sys;
 mod vision;
@@ -40,7 +42,8 @@ const SESSION_TTL: Duration = Duration::from_secs(30 * 60);
 
 const USAGE: &str = "plunge: fast computer use for macOS apps through accessibility
 
-  plunge doctor [--touch-id]
+  plunge doctor [--touch-id]   show which permissions are on, and what is still missing
+  plunge --version
   plunge tree  --app NAME | --pid N [--window TITLE] [--repeat N]
   plunge act   --app NAME [--window TITLE] [--yes] 'click @search-button' ['type @f \"x\"' ...]
   plunge serve [--yes]         keep a warm session; run then goes through it
@@ -48,12 +51,12 @@ const USAGE: &str = "plunge: fast computer use for macOS apps through accessibil
   plunge allow [--check]       ask macOS to let Plunge.app use Accessibility and Screen Recording (--check: only show, never ask)
   plunge mcp [--here]          observe and act tools for Claude Code and other MCP clients, over stdio
   plunge keychain [add SITE ACCOUNT | forget SITE]   logins plunge saved in your Keychain
-  plunge listen --app NAME [--locale ko-KR] [--file AUDIO] [run options]   say the task instead of typing it
+  plunge listen --app NAME [--locale en-US] [--file AUDIO] [run options]   say the task instead of typing it, in the Mac's language or the one named
   plunge run   --app NAME [--mode fast|classic] [--yes] [--deadline SECS] [--local] [-v] \"task\"
   plunge speed --app NAME --sel @search-button [--n 200]
-  plunge bench [--fixture PATH] [--runs N] [--modes fast,classic] [--out FILE] [-v]
+  plunge bench --fixture PATH [--runs N] [--modes fast,classic] [--out FILE] [-v]
 
-Model (only for run, listen, bench): PLUNGE_BASE_URL (or ~/.config/plunge/base_url), PLUNGE_MODEL (or ~/.config/plunge/model), PLUNGE_EFFORT, key in PLUNGE_API_KEY or ~/.config/plunge/api_key";
+Model (only for run, listen, bench): PLUNGE_BASE_URL (or ~/.config/plunge/base_url), PLUNGE_MODEL (or ~/.config/plunge/model), PLUNGE_EFFORT, key in PLUNGE_API_KEY or ~/.config/plunge/api_key. PLUNGE_HEDGE_MS=800 sends a request again when no answer has started by then and takes the first reply; both are billed";
 
 struct Args {
     rest: Vec<String>,
@@ -170,14 +173,29 @@ fn doctor(mut args: Args) -> Result<(), String> {
         println!("Touch ID: confirmed");
         return Ok(());
     }
+    println!("plunge {}", env!("CARGO_PKG_VERSION"));
     println!(
-        "accessibility (this process): {}",
-        if ax::trusted() { "granted" } else { "MISSING" }
+        "accessibility for tree, act and mcp --here: {}",
+        permission(ax::trusted(), &sys::permission_holder(), "Accessibility")
     );
-    if sys::may_respawn_as_app()
-        && let Err(e) = allow(true)
-    {
-        println!("Plunge.app: {e}");
+    println!(
+        "screen recording for the same (optional): {}",
+        permission(
+            unsafe { ffi::CGPreflightScreenCaptureAccess() },
+            &sys::permission_holder(),
+            "Screen & System Audio Recording"
+        )
+    );
+    match (sys::packaged(), sys::may_respawn_as_app()) {
+        (true, true) => {
+            if let Err(e) = allow(true) {
+                println!("Plunge.app: {e}");
+            }
+        }
+        (false, _) => {
+            println!("Plunge.app: not installed, so every command uses the permissions above")
+        }
+        _ => {}
     }
     println!(
         "screen: {}",
@@ -188,18 +206,6 @@ fn doctor(mut args: Args) -> Result<(), String> {
         }
     );
     println!("signature: {}", signing_note());
-    for name in ["Google Chrome", "Safari"] {
-        let Ok(pid) = pid_of(name) else { continue };
-        let state = match (
-            sys::verified_browser(pid),
-            sys::verified_browser(pid).and_then(|b| sys::browser_risk(pid, b)),
-        ) {
-            (None, _) => "not verified, saved logins off".to_string(),
-            (Some(_), Some(risk)) => format!("saved logins off: {risk}"),
-            (Some(_), None) => "saved logins can be used".to_string(),
-        };
-        println!("{name} (pid {pid}): {state}");
-    }
     match keychain::available() {
         Ok(()) => println!(
             "saved logins: {} (Touch ID enforced by the keychain)",
@@ -207,7 +213,27 @@ fn doctor(mut args: Args) -> Result<(), String> {
         ),
         Err(e) => println!("saved logins: off ({e})"),
     }
-    let model = model::Model::from_env()?;
+    if keychain::available().is_ok() {
+        for name in ["Google Chrome", "Safari"] {
+            let Ok(pid) = pid_of(name) else { continue };
+            let state = match (
+                sys::verified_browser(pid),
+                sys::verified_browser(pid).and_then(|b| sys::browser_risk(pid, b)),
+            ) {
+                (None, _) => "not verified, saved logins off".to_string(),
+                (Some(_), Some(risk)) => format!("saved logins off: {risk}"),
+                (Some(_), None) => "saved logins can be used".to_string(),
+            };
+            println!("{name} (pid {pid}): {state}");
+        }
+    }
+    let model = match model::Model::from_env() {
+        Ok(m) => m,
+        Err(e) => {
+            println!("model: not set up; only plunge run, listen and bench need one ({e})");
+            return Ok(());
+        }
+    };
     println!(
         "model: {} (connect {:.0} ms)",
         model.name,
@@ -505,7 +531,7 @@ impl Server {
                 ),
                 format!("Task: {task}"),
             ];
-            if !secret::confirm("other-program", &lines) {
+            if !secret::confirm("other-program", &lines, secret::CONFIRM_WAIT) {
                 self.denied.insert(who.path.clone(), Instant::now());
                 return fail("the user did not allow a task from another program");
             }
@@ -782,7 +808,19 @@ fn keychain_cmd(args: Args) -> Result<(), String> {
     }
 }
 
+fn permission(on: bool, holder: &str, pane: &str) -> String {
+    match on {
+        true => format!("on ({holder})"),
+        false => {
+            format!("off: turn on {holder} in System Settings > Privacy & Security > {pane}")
+        }
+    }
+}
+
 fn allow(check: bool) -> Result<(), String> {
+    if !sys::packaged() {
+        return Err("plunge allow is for Plunge.app; this plunge uses the permissions of the program that starts it (see plunge doctor)".into());
+    }
     if sys::may_respawn_as_app() {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut argv = vec![exe.to_string_lossy().to_string(), "allow".into()];
@@ -799,10 +837,7 @@ fn allow(check: bool) -> Result<(), String> {
     let screen = unsafe {
         ffi::CGPreflightScreenCaptureAccess() || (!check && ffi::CGRequestScreenCaptureAccess())
     };
-    let state = |on: bool, pane: &str| match on {
-        true => "on".to_string(),
-        false => format!("off: turn on Plunge in System Settings > Privacy & Security > {pane}"),
-    };
+    let holder = sys::permission_holder();
     println!(
         "Plunge.app ({})",
         sys::bundle_of(
@@ -811,10 +846,13 @@ fn allow(check: bool) -> Result<(), String> {
                 .to_string_lossy()
         )
     );
-    println!("accessibility: {}", state(accessibility, "Accessibility"));
+    println!(
+        "accessibility: {}",
+        permission(accessibility, &holder, "Accessibility")
+    );
     println!(
         "screen recording: {}",
-        state(screen, "Screen & System Audio Recording")
+        permission(screen, &holder, "Screen & System Audio Recording")
     );
     Ok(())
 }
@@ -831,18 +869,18 @@ fn default_model() -> bool {
 }
 
 fn transcribe(mut args: Args) -> Result<(), String> {
-    let locale = args.value("--locale").unwrap_or_else(|| "ko-KR".into());
+    let locale = args.value("--locale");
     let file = args.value("--file");
-    let heard = voice::transcribe_here(file.as_deref(), &locale)?;
+    let heard = voice::transcribe_here(file.as_deref(), locale.as_deref())?;
     println!("{heard}");
     Ok(())
 }
 
 fn listen(mut args: Args) -> Result<(), String> {
-    let locale = args.value("--locale").unwrap_or_else(|| "ko-KR".into());
+    let locale = args.value("--locale");
     let file = args.value("--file");
     let start = Instant::now();
-    let heard = voice::transcribe(file.as_deref(), &locale)?;
+    let heard = voice::transcribe(file.as_deref(), locale.as_deref())?;
     eprintln!(
         "plunge: heard {:?} ({:.0} ms after you stopped)",
         guard::clean(&heard, 200),
@@ -1202,10 +1240,18 @@ fn main() {
         }
         "speed" => speed(args),
         "bench" => bench(args),
-        _ => {
+        "--version" | "-V" | "version" => {
+            println!("plunge {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        "--help" | "-h" | "help" => {
             println!("{USAGE}");
             Ok(())
         }
+        other => Err(format!(
+            "there is no command {:?}; plunge help lists them",
+            guard::clean(other, 40)
+        )),
     };
     if let Err(e) = result {
         eprintln!("plunge: {e}");

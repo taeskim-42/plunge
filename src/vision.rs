@@ -2,7 +2,7 @@ use crate::ax::Snapshot;
 use crate::cf::{self, Cf};
 use crate::ffi::*;
 use crate::sys;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_SIDE: u32 = 1024;
 const FEW_CONTROLS: usize = 3;
@@ -10,6 +10,7 @@ const LEFT_DOWN: u32 = 1;
 const LEFT_UP: u32 = 2;
 const CLICK_STATE: u32 = 1;
 const HID_TAP: u32 = 0;
+const WINDOW_WAIT: Duration = Duration::from_millis(1500);
 
 pub struct Shot {
     pub data_url: String,
@@ -180,12 +181,22 @@ pub fn capture(pid: i32) -> Result<Shot, String> {
     })
 }
 
-pub fn click(window: u32, point: (f64, f64), wait: Duration) -> Result<(), String> {
-    click_when(point, wait, |top| top.0 == window)
+pub fn click(
+    window: u32,
+    point: (f64, f64),
+    until: Instant,
+    still: impl Fn() -> bool,
+) -> Result<(), String> {
+    click_when(point, until, |top| top.0 == window, still)
 }
 
-pub fn click_in(pid: i32, point: (f64, f64), wait: Duration) -> Result<(), String> {
-    click_when(point, wait, |top| top.1 == pid)
+pub fn click_in(
+    pid: i32,
+    point: (f64, f64),
+    until: Instant,
+    still: impl Fn() -> bool,
+) -> Result<(), String> {
+    click_when(point, until, |top| top.1 == pid, still)
 }
 
 fn topmost_owner_at((x, y): (f64, f64)) -> Option<(u32, i32)> {
@@ -197,19 +208,25 @@ fn topmost_owner_at((x, y): (f64, f64)) -> Option<(u32, i32)> {
 
 fn click_when(
     (x, y): (f64, f64),
-    wait: Duration,
+    until: Instant,
     ours: impl Fn((u32, i32)) -> bool,
+    still: impl Fn() -> bool,
 ) -> Result<(), String> {
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     while !topmost_owner_at((x, y)).is_some_and(&ours) {
-        if start.elapsed() > wait {
+        if start.elapsed() > WINDOW_WAIT {
             return Err(
                 "the app's window is not in front at that point, so nothing was clicked".into(),
             );
         }
         std::thread::sleep(Duration::from_millis(30));
     }
-    crate::human::wait_quiet(crate::human::Input::Any)?;
+    crate::human::wait_quiet(crate::human::Input::Any, until)?;
+    if !topmost_owner_at((x, y)).is_some_and(&ours) || !still() {
+        return Err(
+            "what was at that point changed while plunge waited, so nothing was clicked; observe again".into(),
+        );
+    }
     unsafe {
         let probe = CGEventCreate(std::ptr::null_mut());
         let back = (!probe.is_null()).then(|| CGEventGetLocation(probe));

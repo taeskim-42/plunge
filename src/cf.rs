@@ -1,6 +1,10 @@
 use crate::ffi::*;
 use std::ffi::{c_char, c_void};
 
+const FORM_D: CFIndex = 0;
+const FORM_C: CFIndex = 2;
+const FORM_KC: CFIndex = 3;
+
 pub struct Cf(CFTypeRef);
 
 impl Cf {
@@ -65,6 +69,59 @@ pub fn url_string(raw: CFTypeRef) -> Option<String> {
 
 pub fn is_type(raw: CFTypeRef, id: CFTypeID) -> bool {
     !raw.is_null() && unsafe { CFGetTypeID(raw) } == id
+}
+
+fn decomposed(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{1100}'..='\u{11ff}' | '\u{3099}' | '\u{309a}')
+}
+
+pub fn composed(text: String) -> String {
+    if !text.contains(decomposed) {
+        return text;
+    }
+    normalized(&text, FORM_C)
+}
+
+fn normalized(text: &str, form: CFIndex) -> String {
+    let source = string(text);
+    Cf::owned(unsafe { CFStringCreateMutableCopy(std::ptr::null(), 0, source.raw()) })
+        .and_then(|copy| {
+            unsafe { CFStringNormalize(copy.raw(), form) };
+            as_string(copy.raw())
+        })
+        .unwrap_or_else(|| text.to_string())
+}
+
+pub fn joins(c: char) -> bool {
+    decomposed(c)
+}
+
+fn unseen(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
+pub fn compatible(text: &str) -> String {
+    let shown: String = text.chars().filter(|c| !unseen(*c)).collect();
+    match shown.is_ascii() {
+        true => shown,
+        false => normalized(&shown, FORM_KC),
+    }
+}
+
+pub fn fold(text: &str) -> String {
+    let lower = compatible(text).to_lowercase();
+    if lower.is_ascii() {
+        return lower;
+    }
+    let bare: String = normalized(&lower, FORM_D)
+        .chars()
+        .filter(|c| !matches!(c, '\u{300}'..='\u{36f}'))
+        .collect();
+    normalized(&bare, FORM_C)
+}
+
+pub fn text(raw: CFTypeRef) -> Option<String> {
+    as_string(raw).map(composed)
 }
 
 pub fn as_string(raw: CFTypeRef) -> Option<String> {
@@ -211,5 +268,24 @@ mod tests {
     fn null_is_not_owned() {
         assert!(Cf::owned(std::ptr::null()).is_none());
         assert!(Cf::retained(std::ptr::null()).is_none());
+    }
+
+    const APART: &str = "\u{1109}\u{1161}\u{11a8}\u{110c}\u{1166}";
+
+    #[test]
+    fn screen_text_in_separate_letters_reads_like_any_other() {
+        assert_ne!(APART, "삭제");
+        assert_eq!(text(string(APART).raw()).as_deref(), Some("삭제"));
+        assert_eq!(composed("cafe\u{301} 가 a".into()), "café 가 a");
+        assert_eq!(composed("발행 plain".into()), "발행 plain");
+        assert!(crate::guard::risky_text(
+            &text(string(APART).raw()).unwrap()
+        ));
+        assert_eq!(crate::agent::never_words(APART), ["삭제"]);
+        assert!(crate::agent::same_text(APART, "삭제"));
+        assert_eq!(
+            crate::plan::parse(&format!("click \"{APART}\"")),
+            crate::plan::parse("click \"삭제\"")
+        );
     }
 }

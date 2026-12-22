@@ -1,3 +1,4 @@
+use crate::ax;
 use crate::ffi::*;
 use crate::human::{self, KEY_DOWN};
 use block2::RcBlock;
@@ -8,10 +9,13 @@ use objc2::runtime::{AnyClass, AnyObject, Bool};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::ffi::{CString, c_void};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -31,6 +35,7 @@ unsafe extern "C" {
 }
 
 unsafe extern "C" {
+    fn flock(fd: i32, how: i32) -> i32;
     static _dispatch_main_q: c_void;
     fn dispatch_async_f(
         queue: *const c_void,
@@ -45,6 +50,10 @@ const HUMAN_EVERY: Duration = Duration::from_millis(250);
 const CONFIRM_WAIT: Duration = Duration::from_secs(90);
 const QUIET_FOR: Duration = Duration::from_millis(1500);
 const TAKEOVER_PATIENCE: Duration = Duration::from_secs(10);
+const START_WAIT: Duration = Duration::from_secs(5);
+const DIALOG_TICK: f64 = 0.1;
+const ALLOW_AFTER: Duration = Duration::from_secs(1);
+const LOCK_NOW: i32 = 2 | 4;
 const SOURCE_STATE_FIELD: u32 = 45;
 const USER_DATA_FIELD: u32 = 42;
 const HID_STATE: i64 = 1;
@@ -149,6 +158,14 @@ thread_local! {
 static OUT: Mutex<()> = Mutex::new(());
 static LAST_ESCAPE: Mutex<Option<Instant>> = Mutex::new(None);
 static LAST_HUMAN: Mutex<Option<Instant>> = Mutex::new(None);
+static ABORTED: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Answer {
+    Allowed,
+    Denied,
+    Silent,
+}
 
 fn say(v: Value) {
     let _g = OUT.lock();
@@ -287,33 +304,51 @@ unsafe fn handle(o: &Overlay, c: &Value) {
             "confirm" => {
                 let id = c.get("id").and_then(Value::as_u64).unwrap_or(0);
                 let text = c.get("text").and_then(Value::as_str).unwrap_or("");
-                let (ok, person) = ask(text);
+                let limit = Duration::from_millis(c["limit_ms"].as_u64().unwrap_or(0));
+                let (ok, person) = ax::returning_front(|| ask(id, text, limit));
                 say(json!({"confirm": id, "ok": ok, "person": person}));
-            }
-            "abort" => {
-                let app: *mut AnyObject = msg_send![class("NSApplication"), sharedApplication];
-                let _: () = msg_send![app, abortModal];
             }
             _ => {}
         }
     }
 }
 
-unsafe fn ask(text: &str) -> (bool, bool) {
+unsafe fn ask(id: u64, text: &str, limit: Duration) -> (bool, bool) {
+    let start = Instant::now();
+    let over = move || ABORTED.load(Ordering::SeqCst) >= id || start.elapsed() > limit;
+    if over() {
+        return (false, false);
+    }
     unsafe {
         let app: *mut AnyObject = msg_send![class("NSApplication"), sharedApplication];
         let alert: Retained<AnyObject> = msg_send![class("NSAlert"), new];
+        let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: &*ns_string("Deny")];
+        let allow: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: &*ns_string("Allow")];
+        let _: () = msg_send![allow, setEnabled: Bool::NO];
+        let tick = RcBlock::new(move |_: *mut AnyObject| {
+            if start.elapsed() > ALLOW_AFTER {
+                let _: () = msg_send![allow, setEnabled: Bool::YES];
+            }
+            if over() {
+                let app: *mut AnyObject = msg_send![class("NSApplication"), sharedApplication];
+                let _: () = msg_send![app, abortModal];
+            }
+        });
+        let timer: Retained<AnyObject> = msg_send![class("NSTimer"), timerWithTimeInterval: DIALOG_TICK, repeats: Bool::YES, block: &*tick];
+        let turns: *mut AnyObject = msg_send![class("NSRunLoop"), currentRunLoop];
+        let _: () =
+            msg_send![turns, addTimer: &*timer, forMode: &*ns_string("NSModalPanelRunLoopMode")];
         let _: () =
             msg_send![&*alert, setMessageText: &*ns_string("plunge wants to do a risky step")];
         let _: () = msg_send![&*alert, setInformativeText: &*ns_string(text)];
-        let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: &*ns_string("Deny")];
-        let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: &*ns_string("Allow")];
         let window: *mut AnyObject = msg_send![&*alert, window];
         let _: () = msg_send![window, setLevel: 1001isize];
         let _: () = msg_send![window, setSharingType: 0usize];
         let _: () = msg_send![app, activateIgnoringOtherApps: Bool::YES];
         let answer: isize = msg_send![&*alert, runModal];
         let event: *mut AnyObject = msg_send![app, currentEvent];
+        let _: () = msg_send![&*timer, invalidate];
+        let _: () = msg_send![window, orderOut: std::ptr::null::<AnyObject>()];
         let person = match event.is_null() {
             true => false,
             false => {
@@ -385,6 +420,9 @@ pub fn serve() -> Result<(), String> {
                     .ok()
                     .and_then(|l| serde_json::from_str::<Value>(&l).ok())
                 {
+                    Some(v) if v["op"] == "abort" => {
+                        ABORTED.fetch_max(v["id"].as_u64().unwrap_or(0), Ordering::SeqCst);
+                    }
                     Some(v) => on_main(v),
                     None => continue,
                 }
@@ -520,13 +558,14 @@ fn human_age() -> Option<Duration> {
     (at > 0).then(|| Duration::from_millis(now_ms().saturating_sub(at)))
 }
 
-pub fn wait_for_person(in_their_app: impl Fn() -> bool) -> Result<(), String> {
+pub fn wait_for_person(in_their_app: impl Fn() -> bool, until: Instant) -> Result<(), String> {
     let start = Instant::now();
+    let patience = human::patience(TAKEOVER_PATIENCE, until);
     while human_age().is_some_and(|a| a < QUIET_FOR) && in_their_app() {
         if stopped() {
             return Err("stopped: the person pressed Escape twice".into());
         }
-        if start.elapsed() > TAKEOVER_PATIENCE {
+        if start.elapsed() > patience {
             return Err("the person is using this app, so plunge stepped back and stopped here; call act again when they are done".into());
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -534,29 +573,61 @@ pub fn wait_for_person(in_their_app: impl Fn() -> bool) -> Result<(), String> {
     Ok(())
 }
 
-pub fn confirm(text: &str) -> Result<bool, String> {
+fn only_dialog(path: &Path, until: Instant) -> Result<File, String> {
+    let file = File::options()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| format!("could not take a turn on screen: {e}"))?;
+    while unsafe { flock(file.as_raw_fd(), LOCK_NOW) } != 0 {
+        if stopped() || Instant::now() >= until {
+            return Err("not done: another plunge dialog was still open on this Mac; tell the person, then send this line again".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(file)
+}
+
+pub fn confirm(text: &str, until: Instant) -> Result<Answer, String> {
     let h = hud().ok_or("no screen to ask on (the HUD could not start)")?;
+    let _turn = only_dialog(&std::env::temp_dir().join("plunge-dialog.lock"), until)?;
     let start = Instant::now();
+    let start_wait = human::patience(START_WAIT, until);
     while !h.ready.load(Ordering::SeqCst) {
-        if start.elapsed() > Duration::from_secs(5) {
+        if start.elapsed() > start_wait {
             return Err("the HUD did not come up to ask the person".into());
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     let id = h.asks.fetch_add(1, Ordering::SeqCst) + 1;
-    h.send(json!({"op": "confirm", "id": id, "text": text}));
+    let limit = human::patience(CONFIRM_WAIT, until);
+    h.send(json!({"op": "confirm", "id": id, "text": text, "limit_ms": limit.as_millis() as u64}));
     let rx = h.answers.lock().map_err(|_| "the HUD broke")?;
-    let start = Instant::now();
-    while start.elapsed() < CONFIRM_WAIT {
-        match rx.recv_timeout(Duration::from_millis(200)) {
-            Ok((got, ok)) if got == id => return Ok(ok),
-            Ok(_) => continue,
-            Err(_) if stopped() => break,
-            Err(_) => continue,
+    let answer = answer_to(id, &rx, Instant::now() + limit, stopped);
+    if answer == Ok(Answer::Silent) {
+        h.send(json!({"op": "abort", "id": id}));
+    }
+    answer
+}
+
+fn answer_to(
+    id: u64,
+    rx: &Receiver<(u64, bool)>,
+    until: Instant,
+    stopped: impl Fn() -> bool,
+) -> Result<Answer, String> {
+    while Instant::now() < until && !stopped() {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok((got, ok)) if got == id && Instant::now() < until => {
+                return Ok(if ok { Answer::Allowed } else { Answer::Denied });
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err("not done: plunge's dialog went away before anyone answered; restart plunge (the MCP server)".into());
+            }
+            _ => continue,
         }
     }
-    h.send(json!({"op": "abort"}));
-    Ok(false)
+    Ok(Answer::Silent)
 }
 
 #[cfg(test)]
@@ -583,5 +654,51 @@ mod tests {
         assert!(!from_person(HID_STATE, human::TAG));
         assert!(!from_person(0, 0));
         assert!(!from_person(-1, 0));
+    }
+
+    fn soon(ms: u64) -> Instant {
+        Instant::now() + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn no_answer_is_never_a_yes() {
+        let (_tx, rx) = channel();
+        assert_eq!(answer_to(1, &rx, soon(150), || false), Ok(Answer::Silent));
+        assert_eq!(answer_to(1, &rx, soon(0), || false), Ok(Answer::Silent));
+        assert_eq!(answer_to(1, &rx, soon(5000), || true), Ok(Answer::Silent));
+    }
+
+    #[test]
+    fn a_late_yes_does_not_allow_the_next_step() {
+        let (tx, rx) = channel();
+        assert_eq!(answer_to(1, &rx, soon(120), || false), Ok(Answer::Silent));
+        tx.send((1, true)).unwrap();
+        assert_eq!(answer_to(2, &rx, soon(250), || false), Ok(Answer::Silent));
+        tx.send((1, true)).unwrap();
+        tx.send((3, false)).unwrap();
+        assert_eq!(answer_to(3, &rx, soon(1000), || false), Ok(Answer::Denied));
+        tx.send((4, true)).unwrap();
+        assert_eq!(answer_to(4, &rx, soon(1000), || false), Ok(Answer::Allowed));
+    }
+
+    #[test]
+    fn a_dialog_that_died_is_an_error_at_once() {
+        let (tx, rx) = channel();
+        drop(tx);
+        let start = Instant::now();
+        assert!(answer_to(1, &rx, soon(5000), || false).is_err());
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn only_one_dialog_at_a_time() {
+        let path = std::env::temp_dir().join(format!("plunge-lock-test-{}", std::process::id()));
+        let first = only_dialog(&path, soon(100)).unwrap();
+        let start = Instant::now();
+        assert!(only_dialog(&path, soon(200)).is_err());
+        assert!(start.elapsed() >= Duration::from_millis(200));
+        drop(first);
+        assert!(only_dialog(&path, soon(100)).is_ok());
+        let _ = std::fs::remove_file(&path);
     }
 }

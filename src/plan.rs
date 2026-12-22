@@ -1,4 +1,5 @@
 use crate::ax::Sel;
+use crate::cf;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
@@ -83,7 +84,7 @@ fn quoted(s: &str) -> Option<(String, &str)> {
 fn selector(s: &str) -> Option<(Sel, &str)> {
     let s = s.trim_start();
     if let Some((text, rest)) = quoted(s) {
-        return Some((Sel::Label(text), rest));
+        return Some((Sel::Label(cf::composed(text)), rest));
     }
     let end = s.find(char::is_whitespace).unwrap_or(s.len());
     let (word, rest) = s.split_at(end);
@@ -123,7 +124,7 @@ pub fn parse(line: &str) -> Option<Cmd> {
             .or_else(|| selector(rest).map(|(s, _)| Cmd::Wait(s))),
         "front" => Some(Cmd::Front),
         "scroll" => selector(rest).map(|(s, _)| Cmd::Show(s)),
-        "expect" => quoted(rest).map(|(t, _)| Cmd::Expect(t)),
+        "expect" => quoted(rest).map(|(t, _)| Cmd::Expect(cf::composed(t))),
         "look" => Some(Cmd::Look),
         "tap" => {
             let mut it = rest

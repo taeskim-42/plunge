@@ -176,6 +176,33 @@ impl Drop for Mcp {
     }
 }
 
+pub fn front_pid() -> i32 {
+    let front = Command::new("/usr/bin/lsappinfo")
+        .arg("front")
+        .output()
+        .unwrap();
+    let asn = String::from_utf8_lossy(&front.stdout).trim().to_string();
+    let info = Command::new("/usr/bin/lsappinfo")
+        .args(["info", "-only", "pid", &asn])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&info.stdout)
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap()
+}
+
+pub fn finder_in_front() -> i32 {
+    Command::new("/usr/bin/open")
+        .args(["-a", "Finder"])
+        .status()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    front_pid()
+}
+
 pub fn clipboard() -> String {
     let out = Command::new("/usr/bin/pbpaste").output().unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()

@@ -145,7 +145,7 @@ fn opening_another_page_counts_as_a_change() {
         json!({"pid": pid, "lines": "click \"여기서 열기\"\nexpect \"둘째 쪽 글\""}),
     );
     assert!(!err, "{out}");
-    let (err, out) = mcp.call("act", json!({"pid": pid, "lines": "front\npress cmd+[\nwait \"새 탭으로 열기\"", "confirm": true}));
+    let (err, out) = mcp.call("act", json!({"pid": pid, "lines": "front\npress cmd+left\nwait \"새 탭으로 열기\"", "confirm": true}));
     assert!(!err, "{out}");
     let (err, out) = mcp.call(
         "act",

@@ -2,7 +2,7 @@ use crate::cf::{self, Cf};
 use crate::ffi::*;
 use crate::guard;
 use crate::sys;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -26,9 +26,13 @@ const OFFSPACE_BUDGET: Duration = Duration::from_millis(300);
 const INVALID_ELEMENT: i32 = -25202;
 const NEAR_DEPTH: usize = 3;
 const NEAR_NODES: usize = 40;
-const GONE: &str = "that element is gone (the window or page changed since you saw it), so nothing was done; observe again for current numbers";
+pub const GONE: &str = "that element is gone (the window or page changed since you saw it), so nothing was done; observe again for current numbers";
 const WEB_WAKE: Duration = Duration::from_millis(1500);
 const HIT_ASKS: usize = 6;
+const FRONT_WAIT: Duration = Duration::from_millis(1500);
+const TAKES_PRESSES_AFTER: Duration = Duration::from_millis(500);
+const TREE_REBUILT: Duration = Duration::from_millis(300);
+const STEADY_LOOKS: usize = 4;
 const WAKE_NODES: usize = 2000;
 const PRESS_READY: Duration = Duration::from_secs(3);
 const DIALOG_SUBROLES: [&str; 3] = ["AXDialog", "AXSystemDialog", "AXFloatingWindow"];
@@ -115,6 +119,7 @@ pub struct App {
     attrs: Cf,
     offspace: RefCell<Vec<Cf>>,
     window: RefCell<Option<String>>,
+    fronted: Cell<Option<Instant>>,
     restore_manual: bool,
     restore_enhanced: bool,
 }
@@ -226,6 +231,17 @@ fn give_front_back((psn, pid): (ProcessSerialNumber, i32)) -> bool {
             return false;
         }
     }
+}
+
+pub fn returning_front<T>(work: impl FnOnce() -> T) -> T {
+    let me = std::process::id() as i32;
+    let before = front_process().filter(|&(_, p)| p != me);
+    let out = work();
+    let kept = front_process().is_some_and(|(_, p)| p == me);
+    if let Some(back) = before.filter(|_| kept) {
+        give_front_back(back);
+    }
+    out
 }
 
 pub struct FrontLease {
@@ -410,6 +426,7 @@ impl App {
             attrs,
             offspace: RefCell::default(),
             window: RefCell::default(),
+            fronted: Cell::default(),
             restore_manual: false,
             restore_enhanced: false,
         };
@@ -428,7 +445,7 @@ impl App {
     }
 
     pub fn only_window(&self, title: &str) {
-        *self.window.borrow_mut() = Some(title.to_string());
+        *self.window.borrow_mut() = Some(cf::composed(title.to_string()));
     }
 
     fn chosen_window(&self) -> Option<Cf> {
@@ -537,7 +554,7 @@ impl App {
 
     fn text_of(&self, el: &Cf, name: &str) -> String {
         self.attr(el, name)
-            .and_then(|v| cf::as_string(v.raw()))
+            .and_then(|v| cf::text(v.raw()))
             .unwrap_or_default()
     }
 
@@ -547,9 +564,38 @@ impl App {
             .join(" ")
     }
 
-    pub fn words_near(&self, el: &Cf) -> String {
-        let read = |e: &Cf| format!("{} {}", self.fresh_text(e), self.text_of(e, "AXValue"));
-        let mut words = vec![read(el)];
+    pub fn name_parts(&self, el: &Cf) -> [String; 4] {
+        let shown = match self.text_of(el, "AXRole") == "AXStaticText" {
+            true => self.text_of(el, "AXValue"),
+            false => String::new(),
+        };
+        let [title, about, help] =
+            ["AXTitle", "AXDescription", "AXHelp"].map(|a| self.text_of(el, a));
+        [title, about, help, shown]
+    }
+
+    fn named(&self, el: &Cf) -> String {
+        self.name_parts(el).join(" ")
+    }
+
+    pub fn name_of(&self, el: &Cf) -> String {
+        let own = self.named(el);
+        match own.trim().is_empty() {
+            true => self.below(el, |e| self.named(e)).join(" "),
+            false => own,
+        }
+    }
+
+    fn above(&self, el: &Cf, wanted: impl Fn(&str) -> bool) -> Vec<String> {
+        std::iter::successors(self.attr(el, "AXParent"), |p| self.attr(p, "AXParent"))
+            .take(NEAR_DEPTH)
+            .filter(|a| cf::is_element(a.raw()) && wanted(&self.fresh_role(a)))
+            .map(|a| self.fresh_text(&a))
+            .collect()
+    }
+
+    fn below(&self, el: &Cf, read: impl Fn(&Cf) -> String) -> Vec<String> {
+        let mut found = Vec::new();
         let mut queue = vec![(el.clone(), 0usize)];
         let mut visited = 0;
         while let Some((e, depth)) = queue.pop() {
@@ -558,21 +604,42 @@ impl App {
                 break;
             }
             if depth > 0 {
-                words.push(read(&e));
+                found.push(read(&e));
             }
             if depth < NEAR_DEPTH {
-                let kids = self
-                    .attr(&e, "AXChildren")
-                    .map(|k| Self::elements(k.raw()))
-                    .unwrap_or_default();
-                queue.extend(kids.into_iter().map(|k| (k, depth + 1)));
+                queue.extend(self.kids(&e).into_iter().map(|k| (k, depth + 1)));
             }
         }
-        std::iter::successors(self.attr(el, "AXParent"), |p| self.attr(p, "AXParent"))
-            .take(NEAR_DEPTH)
-            .filter(|a| cf::is_element(a.raw()) && pressable(&self.fresh_role(a)))
-            .for_each(|a| words.push(self.fresh_text(&a)));
-        words.join(" ").to_lowercase()
+        found
+    }
+
+    pub fn names_inside(&self, el: &Cf) -> String {
+        let read = |e: &Cf| match self.text_of(e, "AXRole") == "AXStaticText" {
+            true => format!("{} {}", self.fresh_text(e), self.text_of(e, "AXValue")),
+            false => self.fresh_text(e),
+        };
+        format!("{} {}", read(el), self.below(el, read).join(" "))
+    }
+
+    pub fn press_words(&self, el: &Cf) -> String {
+        let holds = |role: &str| pressable(role) && !matches!(role, "row" | "cell");
+        format!(
+            "{} {} {}",
+            self.fresh_text(el),
+            self.name_of(el),
+            self.above(el, holds).join(" ")
+        )
+    }
+
+    pub fn words_near(&self, el: &Cf) -> String {
+        let read = |e: &Cf| format!("{} {}", self.fresh_text(e), self.text_of(e, "AXValue"));
+        [
+            vec![read(el)],
+            self.below(el, read),
+            self.above(el, pressable),
+        ]
+        .concat()
+        .join(" ")
     }
 
     fn kids(&self, el: &Cf) -> Vec<Cf> {
@@ -636,7 +703,7 @@ impl App {
 
     pub fn value_text(&self, el: &Cf) -> String {
         self.attr(el, "AXValue")
-            .and_then(|v| cf::as_string(v.raw()).or_else(|| cf::number_f64(v.raw()).map(number_text)))
+            .and_then(|v| cf::text(v.raw()).or_else(|| cf::number_f64(v.raw()).map(number_text)))
             .unwrap_or_default()
     }
 
@@ -644,23 +711,20 @@ impl App {
         self.focused_element().is_some_and(|f| cf::same(&f, el))
     }
 
-    pub fn dialog_default_button(&self) -> Option<Cf> {
+    pub fn default_button(&self) -> Option<(Cf, bool)> {
         let window = self
             .attr(&self.el, "AXFocusedWindow")
             .filter(|w| cf::is_element(w.raw()))?;
         let sheet = self
-            .attr(&window, "AXChildren")
-            .map(|c| Self::elements(c.raw()))
-            .unwrap_or_default()
+            .kids(&window)
             .into_iter()
             .find(|c| self.text_of(c, "AXRole") == "AXSheet");
         let holder = sheet.unwrap_or(window);
         let in_dialog = self.text_of(&holder, "AXRole") == "AXSheet"
             || DIALOG_SUBROLES.contains(&self.text_of(&holder, "AXSubrole").as_str());
-        let button = self
-            .attr(&holder, "AXDefaultButton")
-            .filter(|b| cf::is_element(b.raw()))?;
-        in_dialog.then_some(button)
+        self.attr(&holder, "AXDefaultButton")
+            .filter(|b| cf::is_element(b.raw()))
+            .map(|b| (b, in_dialog))
     }
 
     pub fn signer(&self) -> Option<String> {
@@ -768,18 +832,58 @@ impl App {
             .is_some_and(|v| unsafe { CFEqual(v.raw(), kCFBooleanTrue) })
     }
 
-    pub fn lease_front(&self) -> Result<FrontLease, String> {
+    pub fn lease_front(&self, until: Instant) -> Result<FrontLease, String> {
         let before = front_process().filter(|&(_, p)| p != self.pid);
-        self.bring_to_front(Duration::from_millis(1500))?;
+        self.bring_to_front(until)?;
         self.ready_for_keys();
         Ok(FrontLease { give_back: before })
     }
 
-    pub fn bring_to_front(&self, wait: Duration) -> Result<(), String> {
+    pub fn focus(&self, el: &Cf) {
+        let key = cf::string("AXFocused");
+        unsafe { AXUIElementSetAttributeValue(el.raw(), key.raw(), kCFBooleanTrue) };
+    }
+
+    pub fn just_fronted(&self) {
+        self.fronted.set(Some(Instant::now()));
+    }
+
+    pub fn ready_to_press(&self, el: &Cf) {
+        if self.fronted.get().is_none() && self.can_press(el) {
+            return;
+        }
+        let fresh = self.fronted.take();
+        if let Some(at) = fresh {
+            std::thread::sleep(TAKES_PRESSES_AFTER.saturating_sub(at.elapsed()));
+        }
+        let wanted = match fresh {
+            Some(_) => STEADY_LOOKS,
+            None => 1,
+        };
+        let start = Instant::now();
+        let mut steady = 0;
+        while steady < wanted && start.elapsed() < PRESS_READY {
+            if guard::browser(&self.path) && !self.enhanced() {
+                self.hold_full_access();
+                steady = 0;
+                std::thread::sleep(TREE_REBUILT);
+                continue;
+            }
+            steady = match self.can_press(el) {
+                true => steady + 1,
+                false => 0,
+            };
+            if steady < wanted {
+                std::thread::sleep(Duration::from_millis(60));
+            }
+        }
+    }
+
+    pub fn bring_to_front(&self, until: Instant) -> Result<(), String> {
         if self.frontmost() {
             return Ok(());
         }
-        crate::human::wait_quiet(crate::human::Input::Any)?;
+        crate::human::wait_quiet(crate::human::Input::Any, until)?;
         let key = cf::string("AXFrontmost");
         unsafe { AXUIElementSetAttributeValue(self.el.raw(), key.raw(), kCFBooleanTrue) };
         if let Some(window) = self
@@ -791,11 +895,12 @@ impl App {
         }
         let start = Instant::now();
         while !self.frontmost() {
-            if start.elapsed() > wait {
+            if start.elapsed() > FRONT_WAIT {
                 return Err("the app did not come to the front".into());
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+        self.just_fronted();
         std::thread::sleep(Duration::from_millis(120));
         Ok(())
     }
@@ -828,6 +933,13 @@ impl App {
     }
 
     pub fn probe(&self) -> String {
+        let away = self.windows_on_other_spaces().len();
+        let windows = self
+            .attr(&self.el, "AXWindows")
+            .map(|w| cf::items(w.raw()).len());
+        if windows == Some(0) && away == 0 {
+            return format!("{} has no open window", display_name(&self.path));
+        }
         ["AXWindows", "AXChildren", "AXMainWindow", "AXFocusedWindow"]
             .iter()
             .map(|name| {
@@ -839,10 +951,7 @@ impl App {
             })
             .collect::<Vec<_>>()
             .join("; ")
-            + &format!(
-                "; windows on other Spaces: {}",
-                self.windows_on_other_spaces().len()
-            )
+            + &format!("; windows on other Spaces: {away}")
     }
 
     fn elements(raw: CFTypeRef) -> Vec<Cf> {
@@ -970,11 +1079,7 @@ impl App {
             let Some((vals, _held)) = self.read(&el, &mut slow_reads) else {
                 continue;
             };
-            let text = |i: usize| {
-                vals.get(i)
-                    .and_then(|&v| cf::as_string(v))
-                    .unwrap_or_default()
-            };
+            let text = |i: usize| vals.get(i).and_then(|&v| cf::text(v)).unwrap_or_default();
             let flag = |i: usize| vals.get(i).and_then(|&v| cf::as_bool(v));
             let role = match text(8).as_str() {
                 "AXSecureTextField" => "securefield".to_string(),
@@ -1055,11 +1160,10 @@ impl App {
     }
 
     pub fn set_text(&self, el: &Cf, text: &str) -> Result<(), String> {
-        let focused = cf::string("AXFocused");
         let value = cf::string("AXValue");
         let s = cf::string(text);
+        self.focus(el);
         unsafe {
-            AXUIElementSetAttributeValue(el.raw(), focused.raw(), kCFBooleanTrue);
             match AXUIElementSetAttributeValue(el.raw(), value.raw(), s.raw()) {
                 0 => Ok(()),
                 INVALID_ELEMENT => Err(GONE.into()),

@@ -10,7 +10,7 @@ Per task: successes, median time (s) of successful runs.
 
 | task | deskdive | freefall | plunge |
 |---|---|---|---|
-| signup | 4/5, 34.4 | 5/5, 19.8 | 5/5, 19.2 |
+| signup | 4/5, 33.9 | 5/5, 19.8 | 5/5, 19.2 |
 | shop | 5/5, 26.8 | 5/5, 20.8 | 5/5, 16.2 |
 | editor | 0/5 | 5/5, 14.2 | 5/5, 14.7 |
 | settings | 1/5, 40.9 | 5/5, 24.3 | 5/5, 20.2 |

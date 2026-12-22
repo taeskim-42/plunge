@@ -83,11 +83,15 @@ pub fn someone_typed_since(start: Instant) -> bool {
     typed < start.elapsed().as_secs_f64() && busy(typed, since_ours(), Duration::MAX)
 }
 
-pub fn wait_quiet(input: Input) -> Result<(), String> {
+pub fn patience(most: Duration, until: Instant) -> Duration {
+    most.min(until.saturating_duration_since(Instant::now()))
+}
+
+pub fn wait_quiet(input: Input, until: Instant) -> Result<(), String> {
     wait_quiet_with(
         || busy(since_human(input), since_ours(), QUIET),
         std::thread::sleep,
-        PATIENCE,
+        patience(PATIENCE, until),
         input,
     )
 }
@@ -214,6 +218,14 @@ mod tests {
         assert!(paused >= PATIENCE && paused < PATIENCE + Duration::from_secs(1));
         let e = wait_quiet_with(|| true, |_| {}, PATIENCE, Input::Any).unwrap_err();
         assert!(e.contains("keyboard or mouse"), "{e}");
+    }
+
+    #[test]
+    fn patience_never_outlasts_the_call() {
+        let now = Instant::now();
+        assert_eq!(patience(PATIENCE, now + Duration::from_secs(60)), PATIENCE);
+        assert!(patience(PATIENCE, now + Duration::from_secs(2)) <= Duration::from_secs(2));
+        assert_eq!(patience(PATIENCE, now), Duration::ZERO);
     }
 
     #[test]

@@ -1,34 +1,13 @@
 mod common;
 
-use common::{Mcp, launch, number_of};
+use common::{Mcp, finder_in_front, front_pid, launch, number_of};
 use serde_json::json;
 use std::process::Command;
 
-fn front_pid() -> String {
-    let out = Command::new("/usr/bin/osascript")
-        .args([
-            "-e",
-            "tell application \"System Events\" to unix id of first process whose frontmost is true",
-        ])
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-fn send_to_back(pid: i32) -> String {
-    Command::new("/usr/bin/osascript")
-        .args(["-e", "tell application \"Finder\" to activate"])
-        .status()
-        .unwrap();
-    let start = std::time::Instant::now();
-    loop {
-        let front = front_pid();
-        if front != pid.to_string() {
-            return front;
-        }
-        assert!(start.elapsed().as_secs() < 5, "Chrome stayed in front");
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+fn send_to_back(pid: i32) -> i32 {
+    let front = finder_in_front();
+    assert_ne!(front, pid, "Chrome stayed in front");
+    front
 }
 
 fn plunge(args: &[&str]) -> (bool, String) {
@@ -239,13 +218,13 @@ fn a_file_is_chosen_in_the_dialog_a_page_opened() {
         "file without an open dialog should refuse:\n{out}"
     );
 
-    let (ok, out) = plunge(&[
-        "act",
-        "--pid",
-        &pid,
-        "--yes",
-        "click \"첨부 파일: 선택된 파일 없음\"",
-    ]);
+    let (_, tree) = plunge(&["tree", "--pid", &pid]);
+    let label = tree
+        .lines()
+        .find(|l| l.contains("첨부 파일"))
+        .and_then(|l| l.split('"').nth(1))
+        .unwrap_or_else(|| panic!("the file input is not in the tree:\n{tree}"));
+    let (ok, out) = plunge(&["act", "--pid", &pid, "--yes", &format!("click \"{label}\"")]);
     assert!(ok || out.contains("nothing in the page changed"), "{out}");
     let front = send_to_back(chrome.pid);
 

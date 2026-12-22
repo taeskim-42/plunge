@@ -58,12 +58,31 @@ type Disclaim = unsafe extern "C" fn(*mut *mut c_void, i32) -> i32;
 const AS_APP_MARK: &str = "PLUNGE_AS_APP";
 
 pub fn may_respawn_as_app() -> bool {
-    !own_app() && std::env::var_os(AS_APP_MARK).is_none()
+    packaged() && !own_app() && std::env::var_os(AS_APP_MARK).is_none()
 }
 
 pub fn own_app() -> bool {
     let me = std::process::id() as i32;
     responsible_pid(me) == Some(me)
+}
+
+pub fn permission_holder() -> String {
+    let me = std::process::id() as i32;
+    responsible_pid(me)
+        .or(Some(me))
+        .and_then(exe_path)
+        .map_or("the program that started plunge".into(), |p| {
+            crate::ax::display_name(&p)
+        })
+}
+
+pub fn packaged() -> bool {
+    std::env::current_exe().is_ok_and(|p| in_bundle(&p))
+}
+
+fn in_bundle(exe: &std::path::Path) -> bool {
+    std::fs::canonicalize(exe)
+        .is_ok_and(|real| real.to_string_lossy().contains(".app/Contents/MacOS/"))
 }
 
 pub fn spawn_as_app(args: &[String], stdout: Option<i32>) -> Result<i32, String> {
@@ -628,6 +647,19 @@ pub fn browser_risk(pid: i32, browser: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_to_the_app_is_still_the_app() {
+        let dir = std::env::temp_dir().join(format!("plunge-link-{}", std::process::id()));
+        let real = dir.join("Plunge.app/Contents/MacOS/plunge");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::write(&real, "").unwrap();
+        let link = dir.join("plunge");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let (through_link, plain) = (in_bundle(&link), in_bundle(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(through_link && !plain);
+    }
 
     #[test]
     fn own_process_facts() {

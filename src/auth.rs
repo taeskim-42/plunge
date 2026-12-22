@@ -24,11 +24,11 @@ unsafe impl Encode for AccessControlRef {
 }
 
 pub fn owner(reason: &str) -> Result<Retained<AnyObject>, String> {
-    evaluate(reason, None)
+    evaluate(reason, None, ANSWER_WAIT)
 }
 
-pub fn item(reason: &str, access: &Cf) -> Result<Retained<AnyObject>, String> {
-    evaluate(reason, Some(access))
+pub fn item(reason: &str, access: &Cf, left: Duration) -> Result<Retained<AnyObject>, String> {
+    evaluate(reason, Some(access), left.min(ANSWER_WAIT))
 }
 
 pub fn release(context: &AnyObject) {
@@ -37,7 +37,11 @@ pub fn release(context: &AnyObject) {
     }
 }
 
-fn evaluate(reason: &str, access: Option<&Cf>) -> Result<Retained<AnyObject>, String> {
+fn evaluate(
+    reason: &str,
+    access: Option<&Cf>,
+    limit: Duration,
+) -> Result<Retained<AnyObject>, String> {
     autoreleasepool(|_| {
         let class = AnyClass::get(c"LAContext").ok_or("LocalAuthentication is not available")?;
         let context: Retained<AnyObject> = unsafe { msg_send![class, new] };
@@ -70,7 +74,7 @@ fn evaluate(reason: &str, access: Option<&Cf>) -> Result<Retained<AnyObject>, St
                 Err(mpsc::RecvTimeoutError::Timeout) if sys::cancelled() => {
                     break Err("stopped by the user".into());
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) if start.elapsed() > ANSWER_WAIT => {
+                Err(mpsc::RecvTimeoutError::Timeout) if start.elapsed() > limit => {
                     break Err("no answer to the Touch ID request".into());
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}

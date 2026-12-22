@@ -13,7 +13,7 @@ pub struct Model {
     key: String,
     pub name: String,
     effort: String,
-    hedge_after: Duration,
+    hedge_after: Option<Duration>,
 }
 
 #[derive(Default, Debug, Clone)]
@@ -53,13 +53,21 @@ fn auth_header(base: &str, key: &str) -> (&'static str, String) {
 }
 
 fn setting(env: &str, file: &str) -> Option<String> {
-    std::env::var(env).ok().filter(|v| !v.trim().is_empty()).or_else(|| {
-        let home = std::env::var("HOME").ok()?;
-        std::fs::read_to_string(format!("{home}/.config/plunge/{file}"))
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    })
+    std::env::var(env)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            let home = std::env::var("HOME").ok()?;
+            std::fs::read_to_string(format!("{home}/.config/plunge/{file}"))
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+}
+
+fn hedge_after(setting: Option<&str>) -> Option<Duration> {
+    let ms = setting?.trim().parse().ok()?;
+    Some(Duration::from_millis(ms))
 }
 
 fn key_from_env() -> Result<String, String> {
@@ -138,10 +146,6 @@ impl Model {
             .max_idle_connections_per_host(4)
             .build()
             .into();
-        let hedge_ms = std::env::var("PLUNGE_HEDGE_MS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
         let base = setting("PLUNGE_BASE_URL", "base_url")
             .unwrap_or_else(|| "https://api.openai.com/v1".into());
         if !base.starts_with("https://") {
@@ -163,7 +167,7 @@ impl Model {
                 "no model: set PLUNGE_MODEL or write the model name to ~/.config/plunge/model",
             )?,
             effort: std::env::var("PLUNGE_EFFORT").unwrap_or_else(|_| "low".into()),
-            hedge_after: Duration::from_millis(hedge_ms),
+            hedge_after: hedge_after(std::env::var("PLUNGE_HEDGE_MS").ok().as_deref()),
         })
     }
 
@@ -293,26 +297,26 @@ impl Model {
                 stop_all();
                 return Err("stopped by the user".into());
             }
-            let hedging = winner.is_none() && reply.attempts < 2;
-            let wait = if hedging {
-                (start + self.hedge_after)
+            let hedge = self
+                .hedge_after
+                .filter(|_| winner.is_none() && reply.attempts < 2);
+            let wait = hedge.map_or(TICK, |after| {
+                (start + after)
                     .saturating_duration_since(Instant::now())
                     .clamp(Duration::from_millis(1), TICK)
-            } else {
-                TICK
-            };
+            });
             let (id, event) = match rx.recv_timeout(wait) {
                 Ok(got) => {
                     last_event = Instant::now();
                     got
                 }
                 Err(RecvTimeoutError::Timeout)
-                    if hedging && Instant::now() >= start + self.hedge_after =>
+                    if hedge.is_some_and(|after| Instant::now() >= start + after) =>
                 {
-                    if !self.hedge_after.is_zero() {
+                    if let Some(after) = hedge.filter(|after| !after.is_zero()) {
                         eprintln!(
                             "plunge: no first token after {} ms, sending a second request",
-                            self.hedge_after.as_millis()
+                            after.as_millis()
                         );
                     }
                     self.launch(1, body.clone(), tx.clone(), cancels[1].clone());
@@ -392,8 +396,78 @@ mod tests {
 
     #[test]
     fn azure_gets_an_api_key_header_and_others_a_bearer_token() {
-        assert_eq!(auth_header("https://me.openai.azure.com/openai/v1", "k").0, "api-key");
-        assert_eq!(auth_header("https://api.openai.com/v1", "k"), ("authorization", "Bearer k".to_string()));
-        assert_eq!(auth_header("https://openrouter.ai/api/v1", "k").0, "authorization");
+        assert_eq!(
+            auth_header("https://me.openai.azure.com/openai/v1", "k").0,
+            "api-key"
+        );
+        assert_eq!(
+            auth_header("https://api.openai.com/v1", "k"),
+            ("authorization", "Bearer k".to_string())
+        );
+        assert_eq!(
+            auth_header("https://openrouter.ai/api/v1", "k").0,
+            "authorization"
+        );
+    }
+
+    fn answer_after(wait: Duration, mut stream: std::net::TcpStream) {
+        let mut asked = BufReader::new(stream.try_clone().unwrap());
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            asked.read_line(&mut line).unwrap();
+            let line = line.trim().to_ascii_lowercase();
+            if line.is_empty() {
+                break;
+            }
+            if let Some(n) = line.strip_prefix("content-length:") {
+                length = n.trim().parse().unwrap();
+            }
+        }
+        std::io::Read::read_exact(&mut asked, &mut vec![0; length]).unwrap();
+        std::thread::sleep(wait);
+        let _ = std::io::Write::write_all(
+            &mut stream,
+            concat!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n",
+                r#"data: {"type":"response.output_text.delta","delta":"done\n"}"#,
+                "\n\n",
+                r#"data: {"type":"response.completed","response":{"usage":{"input_tokens":1,"output_tokens":1}}}"#,
+                "\n\n",
+            )
+            .as_bytes(),
+        );
+    }
+
+    fn requests_sent(hedge: Option<&str>) -> usize {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            listener.incoming().flatten().for_each(|stream| {
+                count.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(|| answer_after(Duration::from_millis(400), stream));
+            })
+        });
+        let model = Model {
+            agent: ureq::Agent::new_with_defaults(),
+            base,
+            key: "k".into(),
+            name: "m".into(),
+            effort: "off".into(),
+            hedge_after: hedge_after(hedge),
+        };
+        let reply = model.stream("", "", |_| true).unwrap();
+        assert_eq!(reply.text, "done\n");
+        seen.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn one_step_is_one_request_unless_a_second_one_is_asked_for() {
+        assert_eq!(requests_sent(None), 1);
+        assert_eq!(requests_sent(Some("0")), 2);
+        assert_eq!(requests_sent(Some("100")), 2);
+        assert_eq!(requests_sent(Some("5000")), 1);
     }
 }

@@ -105,6 +105,8 @@ unsafe extern "C" {
         external: bool,
     ) -> CFTypeRef;
     pub fn CFStringGetLength(s: CFTypeRef) -> CFIndex;
+    pub fn CFStringCreateMutableCopy(alloc: CFTypeRef, max: CFIndex, s: CFTypeRef) -> CFTypeRef;
+    pub fn CFStringNormalize(s: CFTypeRef, form: CFIndex);
     pub fn CFStringGetMaximumSizeForEncoding(len: CFIndex, encoding: u32) -> CFIndex;
     pub fn CFStringGetCString(s: CFTypeRef, buf: *mut c_char, size: CFIndex, encoding: u32)
     -> bool;

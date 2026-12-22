@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 use zeroize::{Zeroize, Zeroizing};
 
 const MAX_SECRET: u64 = 4096;
+pub const CONFIRM_WAIT: Duration = Duration::from_secs(60);
+const HELPER_SLACK: Duration = Duration::from_secs(5);
 
 pub struct Secret(Vec<u8>);
 
@@ -204,7 +206,7 @@ fn split_reply(mut out: Vec<u8>, button_first: bool) -> (Secret, bool) {
     (Secret(std::mem::take(&mut value)), save)
 }
 
-fn broker(cmd: &str, ask: &Ask, can_save: bool) -> Result<(Secret, bool), String> {
+fn broker(cmd: &str, ask: &Ask, can_save: bool, limit: Duration) -> Result<(Secret, bool), String> {
     let request = json!({
         "kind": "secret",
         "app": display_name(ask.app_path),
@@ -223,7 +225,7 @@ fn broker(cmd: &str, ask: &Ask, can_save: bool) -> Result<(Secret, bool), String
     let mut command = Command::new("/bin/sh");
     command.args(["-c", cmd]);
     let (secret, save) =
-        collect(command, Some(request), timeout()).map(|out| split_reply(out, false))?;
+        collect(command, Some(request), limit).map(|out| split_reply(out, false))?;
     Ok((secret, save && can_save))
 }
 
@@ -236,7 +238,7 @@ fn osascript(lines: &[&str], args: &[String]) -> Command {
     command
 }
 
-fn mac_dialog(ask: &Ask, can_save: bool) -> Result<(Secret, bool), String> {
+fn mac_dialog(ask: &Ask, can_save: bool, limit: Duration) -> Result<(Secret, bool), String> {
     let buttons = if can_save {
         "{\"Cancel\", \"Enter and save\", \"Enter\"}"
     } else {
@@ -261,17 +263,17 @@ fn mac_dialog(ask: &Ask, can_save: bool) -> Result<(Secret, bool), String> {
         &script,
         &[
             format!("{}{note}", ask.prompt()),
-            timeout().as_secs().to_string(),
+            limit.as_secs().max(1).to_string(),
         ],
     );
-    let (secret, save) = collect(command, None, timeout() + Duration::from_secs(5))
-        .map(|out| split_reply(out, true))?;
+    let (secret, save) =
+        collect(command, None, limit + HELPER_SLACK).map(|out| split_reply(out, true))?;
     Ok((secret, save && can_save))
 }
 
-pub fn confirm(kind: &str, lines: &[String]) -> bool {
-    let limit = Duration::from_secs(60);
-    let lines: Vec<String> = lines.iter().map(|l| guard::clean(l, 240)).collect();
+pub fn confirm(kind: &str, lines: &[String], left: Duration) -> bool {
+    let limit = left.min(CONFIRM_WAIT);
+    let lines: Vec<String> = lines.iter().map(|l| guard::clean(l, 2_000)).collect();
     let question = lines.join("\n");
     match sys::dev_hook("PLUNGE_CONFIRM_CMD")
         .map(|c| c.trim().to_string())
@@ -286,15 +288,16 @@ pub fn confirm(kind: &str, lines: &[String]) -> bool {
         _ => {
             let script = [
                 "on run argv",
-                "set r to display dialog (item 1 of argv) with title \"plunge\" buttons {\"Deny\", \"Allow\"} default button \"Deny\" giving up after 60",
+                "set r to display dialog (item 1 of argv) with title \"plunge\" buttons {\"Deny\", \"Allow\"} default button \"Deny\" giving up after (item 2 of argv as integer)",
                 "if gave up of r then error number -128",
                 "if button returned of r is not \"Allow\" then error number -128",
                 "end run",
             ];
+            let secs = limit.as_secs().max(1).to_string();
             collect(
-                osascript(&script, &[question]),
+                osascript(&script, &[question, secs]),
                 None,
-                limit + Duration::from_secs(5),
+                limit + HELPER_SLACK,
             )
             .is_ok()
         }
@@ -318,13 +321,14 @@ pub fn notify(title: &str, text: &str) {
 }
 
 pub fn dialog(ask: &Ask) -> Result<(Secret, bool), String> {
-    mac_dialog(ask, false)
+    mac_dialog(ask, false, timeout())
 }
 
-pub fn request(ask: &Ask, can_save: bool) -> Result<(Secret, bool), String> {
+pub fn request(ask: &Ask, can_save: bool, left: Duration) -> Result<(Secret, bool), String> {
+    let limit = left.min(timeout());
     match sys::dev_hook("PLUNGE_SECRET_CMD").ok_or(()) {
-        Ok(cmd) if !cmd.trim().is_empty() => broker(&cmd, ask, can_save),
-        _ => mac_dialog(ask, can_save),
+        Ok(cmd) if !cmd.trim().is_empty() => broker(&cmd, ask, can_save, limit),
+        _ => mac_dialog(ask, can_save, limit),
     }
 }
 
@@ -353,26 +357,32 @@ mod tests {
             "grep -q '\"host\":\"nid.naver.com\"' && printf 'hunter2\\n'",
             &a,
             true,
+            timeout(),
         )
         .unwrap();
         assert_eq!(s.text().unwrap(), "hunter2");
         assert!(!save);
-        let (s, save) = broker("printf 'hunter2\\nsave\\n'", &a, true).unwrap();
+        let (s, save) = broker("printf 'hunter2\\nsave\\n'", &a, true, timeout()).unwrap();
         assert_eq!(s.text().unwrap(), "hunter2");
         assert!(save);
-        let (_, save) = broker("printf 'hunter2\\nsave\\n'", &a, false).unwrap();
+        let (_, save) = broker("printf 'hunter2\\nsave\\n'", &a, false, timeout()).unwrap();
         assert!(!save);
     }
 
     #[test]
     fn broker_refusal_is_an_error() {
-        assert!(broker("exit 1", &ask(None, "x"), false).is_err());
+        assert!(broker("exit 1", &ask(None, "x"), false, timeout()).is_err());
     }
 
     #[test]
     fn broker_that_leaves_a_child_holding_output_does_not_hang() {
         let start = Instant::now();
-        let r = broker("(sleep 30 &) ; printf 'x\\n'", &ask(None, "x"), false);
+        let r = broker(
+            "(sleep 30 &) ; printf 'x\\n'",
+            &ask(None, "x"),
+            false,
+            timeout(),
+        );
         assert!(start.elapsed() < Duration::from_secs(5));
         assert!(r.is_err() || r.is_ok_and(|(s, _)| s.text().unwrap() == "x"));
     }

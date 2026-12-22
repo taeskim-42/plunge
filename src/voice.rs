@@ -173,21 +173,29 @@ fn record(path: &str) -> Result<(), String> {
     outcome
 }
 
-fn recognize(path: &str, locale: &str) -> Result<String, String> {
+fn recognizer(locale: Option<&str>) -> Result<Retained<AnyObject>, String> {
+    let made: Allocated<AnyObject> = unsafe { msg_send![class(c"SFSpeechRecognizer")?, alloc] };
+    let recognizer: Option<Retained<AnyObject>> = match locale {
+        None => unsafe { msg_send![made, init] },
+        Some(name) => {
+            let locale_class = class(c"NSLocale")?;
+            let id = cf::string(name);
+            let locale: Option<Retained<AnyObject>> = unsafe {
+                msg_send![locale_class, localeWithLocaleIdentifier: id.raw() as *const AnyObject]
+            };
+            let locale = locale.ok_or("unknown language")?;
+            unsafe { msg_send![made, initWithLocale: &*locale] }
+        }
+    };
+    recognizer.ok_or_else(|| {
+        "speech recognition does not support this language; name another with --locale, for example --locale en-US".into()
+    })
+}
+
+fn recognize(path: &str, locale: Option<&str>) -> Result<String, String> {
     allow_speech()?;
     let url = file_url(path)?;
-    let locale_class = class(c"NSLocale")?;
-    let id = cf::string(locale);
-    let locale: Option<Retained<AnyObject>> = unsafe {
-        msg_send![locale_class, localeWithLocaleIdentifier: id.raw() as *const AnyObject]
-    };
-    let locale = locale.ok_or("unknown language")?;
-    let recognizer_class = class(c"SFSpeechRecognizer")?;
-    let recognizer: Option<Retained<AnyObject>> = unsafe {
-        let made: Allocated<AnyObject> = msg_send![recognizer_class, alloc];
-        msg_send![made, initWithLocale: &*locale]
-    };
-    let recognizer = recognizer.ok_or("speech recognition does not support this language")?;
+    let recognizer = recognizer(locale)?;
     let queue_class = class(c"NSOperationQueue")?;
     let request_class = class(c"SFSpeechURLRecognitionRequest")?;
     let (tx, rx) = mpsc::channel::<Result<String, String>>();
@@ -230,7 +238,7 @@ fn recognize(path: &str, locale: &str) -> Result<String, String> {
         })
 }
 
-pub fn transcribe_here(file: Option<&str>, locale: &str) -> Result<String, String> {
+pub fn transcribe_here(file: Option<&str>, locale: Option<&str>) -> Result<String, String> {
     autoreleasepool(|_| match file {
         Some(path) => recognize(path, locale),
         None => {
@@ -246,17 +254,15 @@ pub fn transcribe_here(file: Option<&str>, locale: &str) -> Result<String, Strin
     })
 }
 
-pub fn transcribe(file: Option<&str>, locale: &str) -> Result<String, String> {
+pub fn transcribe(file: Option<&str>, locale: Option<&str>) -> Result<String, String> {
     if !sys::may_respawn_as_app() {
         return transcribe_here(file, locale);
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut args = vec![
-        exe.to_string_lossy().to_string(),
-        "transcribe".into(),
-        "--locale".into(),
-        locale.into(),
-    ];
+    let mut args = vec![exe.to_string_lossy().to_string(), "transcribe".into()];
+    if let Some(l) = locale {
+        args.extend(["--locale".into(), l.into()]);
+    }
     if let Some(f) = file {
         args.extend(["--file".into(), f.into()]);
     }
