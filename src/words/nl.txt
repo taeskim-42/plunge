@@ -1,0 +1,130 @@
+word	^wis.
+word	^wissen$
+word	alles wissen
+word	gegevens wissen
+word	geschiedenis wissen
+word	verzend.
+word	verzenden.
+word	verstuur.
+word	versturen.
+word	stuur.
+word	sturen.
+word	betaal.
+word	betalen.
+word	afrekenen.
+word	naar de kassa
+word	koop.
+word	kopen.
+word	bestel.
+word	bestelling plaatsen
+word	plaats bestelling
+word	boek nu
+word	nu boeken
+word	bevestig.
+word	bevestigen.
+word	publiceer.
+word	publiceren.
+word	bericht plaatsen
+word	reactie plaatsen
+word	^plaatsen$
+word	doorsturen.
+word	log uit.
+word	uitloggen.
+word	meld af.
+word	afmelden.
+word	toestaan.
+word	toestemming geven
+word	akkoord.
+word	autoriseer.
+word	machtig.
+word	abonneer.
+word	abonneren.
+word	uitschrijven.
+word	opzeggen.
+word	abonnement annuleren
+word	annuleer abonnement
+word	doneer.
+word	doneren.
+word	overmaken.
+word	overboeken.
+word	maak over.
+word	geld opnemen
+word	indienen.
+word	inleveren.
+word	wachtwoord
+word	niet bewaren
+word	niet opslaan
+word	sla niet op
+word	leegmaken.
+word	maak leeg
+word	opnieuw in$
+word	opnieuw opstarten
+word	herstart.
+word	uitnodigen.
+word	overschrijf.
+word	overschrijven.
+word	account sluiten
+word	sluit account
+word	account opheffen
+word	wijzigingen negeren
+word	wijzigingen ongedaan
+word	weggooien.
+word	goedkeuren.
+word	reserveren.
+word	reserveer.
+word	verwerp
+word	betaling uitvoeren
+word	bewaar niet
+word	opnieuw instellen
+word	verwijder
+word	beantwoord
+word	prullen
+order	^sta.
+order	^keur.
+order	^dien.
+order	^nodig.
+order	^plaats$
+order	^plaats bericht
+order	^plaats reactie
+order	^deel$
+order	^delen$
+order	^blokkeer
+order	^blokkeren
+order	^rapporteer
+order	^word lid
+order	^weiger
+order	^account deactiveren
+order	^volg$
+order	^volgen$
+order	^account aanmaken
+order	^maak account
+order	^wijs af
+order	^sla af
+order	^afwijzen
+order	^onderteken.
+order	^wissel code
+order	^wissel in
+order	^trek toegang
+order	^intrekken
+order	^zeg abonnement
+order	start opnieuw op
+order	opnieuw op$
+order	^geef toegang
+order	^geef machtiging
+order	^reageer.
+order	^stop met delen
+order	^zet uit$
+order	^vervang alle
+order	^stop delen
+order	^lever in
+order	^reageren$
+order	^antwoord
+order	^meld.
+order	^verlaat.
+order	^deelnemen
+order	^neem deel
+order	^herstel standaard
+order	^deel link
+order	^deel scherm
+order	^wijs alles af
+order	^terugbetalen

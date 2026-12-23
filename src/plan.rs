@@ -18,12 +18,20 @@ pub enum Cmd {
     File(String),
     Pause(u64),
     Front,
+    Open,
     Show(Sel),
 }
 
 pub const LONGEST_PAUSE_MS: u64 = 30_000;
 
 impl Cmd {
+    pub fn only_looks(&self) -> bool {
+        matches!(
+            self,
+            Cmd::Wait(_) | Cmd::Expect(_) | Cmd::Look | Cmd::Say(_) | Cmd::Done(_) | Cmd::Pause(_)
+        )
+    }
+
     pub fn acts(&self) -> bool {
         matches!(
             self,
@@ -123,6 +131,7 @@ pub fn parse(line: &str) -> Option<Cmd> {
             .map(Cmd::Pause)
             .or_else(|| selector(rest).map(|(s, _)| Cmd::Wait(s))),
         "front" => Some(Cmd::Front),
+        "open" if rest.is_empty() => Some(Cmd::Open),
         "scroll" => selector(rest).map(|(s, _)| Cmd::Show(s)),
         "expect" => quoted(rest).map(|(t, _)| Cmd::Expect(cf::composed(t))),
         "look" => Some(Cmd::Look),
@@ -196,6 +205,8 @@ mod tests {
         assert_eq!(parse("wait 99999999"), Some(Cmd::Pause(LONGEST_PAUSE_MS)));
         assert_eq!(parse("wait #4"), Some(Cmd::Wait(Sel::Index(4))));
         assert_eq!(parse("front"), Some(Cmd::Front));
+        assert_eq!(parse("open"), Some(Cmd::Open));
+        assert_eq!(parse("open the second result"), None);
         assert_eq!(
             parse("scroll \"발행\""),
             Some(Cmd::Show(Sel::Label("발행".into())))

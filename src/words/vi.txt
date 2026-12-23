@@ -1,0 +1,129 @@
+word	^xóa.
+word	xóa vĩnh viễn
+word	xóa tất cả
+word	xóa tài khoản
+word	vẫn xóa
+word	gỡ bỏ
+word	gỡ cài đặt
+word	^loại bỏ.
+word	thùng rác
+word	làm trống
+word	dọn sạch
+word	^gửi.
+word	gửi lại
+word	và gửi
+word	thanh toán
+word	trả tiền
+word	^mua.
+word	mua ngay
+word	mua hàng
+word	và mua
+word	đặt hàng
+word	đặt mua
+word	đặt vé
+word	đặt cọc
+word	chuyển khoản
+word	chuyển tiền
+word	rút tiền
+word	nạp tiền
+word	quyên góp
+word	ủng hộ.
+word	đóng góp
+word	hủy đăng ký
+word	hủy gói
+word	hủy tư cách thành viên
+word	hủy tài khoản
+word	đăng xuất
+word	đăng ngay
+word	công bố
+word	^trả lời
+word	^nộp.
+word	cho phép
+word	cấp phép
+word	chấp nhận
+word	chấp thuận
+word	đồng ý.
+word	phê duyệt
+word	vẫn cài đặt
+word	và cài đặt
+word	^cài đặt ứng dụng
+word	^cài đặt ngay
+word	^cài đặt phần mềm
+word	không lưu
+word	bỏ thay đổi
+word	hủy thay đổi
+word	^hủy bỏ.
+word	ghi đè
+word	đặt lại
+word	khởi động lại
+word	^tắt máy
+word	mật khẩu
+word	vô hiệu hóa tài khoản
+word	đóng tài khoản
+word	xác nhận.
+word	^duyệt hết
+word	^duyệt tất cả
+word	^duyệt yêu cầu
+word	gỡ khỏi
+word	và xóa.
+word	chỉ xóa
+word	đăng tin.
+word	đăng bài.
+word	^xuất bản$
+word	xuất bản ngay
+word	^xuất bản bài
+word	vẫn gửi
+word	chỉ cài đặt
+word	cài đặt bản cập nhật
+word	đổ rác
+word	thoát tài khoản
+order	^đăng$
+order	^đăng lên
+order	^đăng ký$
+order	^đăng ký để
+order	^đăng ký nhận
+order	^chuyển tiếp$
+order	^chuyển tiếp email
+order	^chuyển tiếp cho
+order	^chuyển tiếp đến
+order	^đặt phòng$
+order	^đặt chỗ$
+order	^đặt bàn
+order	^đặt lịch hẹn
+order	^mời tham gia
+order	^chặn$
+order	^chặn người
+order	^chặn tài khoản
+order	^bỏ chặn
+order	^báo cáo$
+order	^báo cáo người
+order	^báo cáo vi phạm
+order	^rời khỏi
+order	^rời nhóm
+order	^tham gia.
+order	^chia sẻ$
+order	^chia sẻ vị trí
+order	^chia sẻ màn hình
+order	^dừng chia sẻ
+order	^từ chối.
+order	^thu hồi.
+order	^hoàn tiền
+order	^quy đổi
+order	^thay thế$
+order	^thay thế tất cả
+order	^khôi phục cài đặt gốc
+order	^chạy$
+order	^chạy lệnh
+order	^thuê.
+order	^theo dõi$
+order	^bỏ phiếu
+order	^hủy kích hoạt
+order	^cài đặt app
+order	^cài đặt tất cả
+order	^đăng trên
+order	^mời bạn bè
+order	^đặt xe
+order	^đặt món
+order	^khôi phục từ
+order	^đăng ký ngay
+order	^phản hồi$

@@ -1,17 +1,21 @@
 use crate::agent::{self, Confirm, Hidden, Options};
+use crate::apps;
 use crate::ax::{self, App, Sel, Snapshot};
 use crate::ffi::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use crate::guard;
+use crate::hud;
 use crate::plan::{self, Cmd};
+use crate::renew::{self, Lines, OwnFile};
 use crate::sys;
 use crate::vision::{self, Shot};
 use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::io::{BufRead, Write};
+use std::collections::{HashMap, VecDeque};
+use std::io::{IsTerminal, PipeWriter, Write};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 const LATEST: &str = "2025-06-18";
 const KNOWN: [&str; 4] = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
@@ -19,35 +23,61 @@ const SETTLE: Duration = Duration::from_millis(400);
 const DEFAULT_DEADLINE_S: u64 = 60;
 const MAX_LINES: usize = 200;
 const CONFIRM_ERROR: &str = "needs the user's confirmation";
+const STAYS_OLD: &str = "note: another version of plunge was installed. This one could not go on as that version by itself (it still hides a value that a person entered, macOS ties the permission to this copy, or the new file is older or does not start); tell the person that restarting you, or connecting plunge again, starts the new one";
 
-const INSTRUCTIONS: &str = "plunge operates macOS apps through their accessibility tree. Call observe on an app, then act on it with command lines that name elements by #index from that observe, \"exact label\" or @identifier. Buttons are pressed through accessibility, so the app can stay in the back and the mouse does not move (tap X Y is the exception). plunge itself sends nothing to any model or server. Steps plunge judges risky (words such as delete, send, publish, pay or submit, Return in text fields, keys written outside a text field, buttons without a name, shortcuts, files handed to a page, an address on another site than the one on screen) stop and ask the person at this Mac on screen; the judgement is a word list, so it can miss risky steps with other wording. Only when the owner started plunge with PLUNGE_CONFIRM=caller does act with confirm: true approve them instead.";
+const INSTRUCTIONS: &str = "plunge operates macOS apps through their accessibility tree. Call observe on an app, then act on it with command lines that name elements by #index from that observe, \"exact label\" or @identifier. The person may be working on this Mac: buttons are pressed and fields filled through accessibility, so the app stays in the back and their mouse and keyboard stay theirs. plunge never brings an app to the front by itself: a step that works only in front (press, write, file, tap where nothing can be pressed by name) stops and says so. The line front asks the person first, so use it only when nothing else does the job. plunge itself sends nothing to any model or server. Steps plunge judges risky (words such as delete, send, publish, pay or submit, Return in text fields, keys written outside a text field, buttons without a name, shortcuts, files handed to a page, an address on another site than the one on screen) stop and ask the person at this Mac on screen; the judgement is a word list, so it can miss risky steps with other wording. It knows only the 33 languages macOS comes in; in any other language, ask the person yourself before you press something that sends, publishes, pays or deletes. Only when the owner started plunge with PLUNGE_CONFIRM=caller does act with confirm: true approve them instead.";
 
 const OBSERVE_HELP: &str = "Read what a macOS app shows through its accessibility tree: windows, buttons, links, fields and text, one element per line, each starting with #index. Takes milliseconds and needs no screenshot. act points at these #indexes, so look again after the screen changes (act already returns the new tree unless observe: false). Set screenshot: true for canvases or apps whose tree shows little, or to check how something looks; tap X Y in act then uses that picture's pixels.";
 
-const ACT_HELP: &str = r#"Run plunge command lines in a macOS app, one command per line, in order. A line that fails stops the rest and says why. Returns what each line did and, unless observe: false, the app's tree afterwards.
+pub const ACT_HELP: &str = r#"Run plunge command lines in a macOS app, one command per line, in order. A line that fails stops the rest and says why. Returns what each line did and, unless observe: false, the app's tree afterwards.
 
 click SEL            press a button, link, checkbox, tab, menu item or row
 type SEL "text"      replace the text of a field
-write "text"         type text, in any language, where the keyboard focus is (outside Chrome a line break or tab in it can act as Return or Tab)
-file "/full/path"    after pressing a page's upload or attach button, choose this file in the dialog that opened
-press KEYS           key chord sent to the app: press cmd+v, press return, press pagedown, press escape
+write "text"         type text, in any language, where the keyboard focus is; only while the app is in front (outside Chrome a line break or tab in it can act as Return or Tab)
+file "/full/path"    after pressing a page's upload or attach button, choose this file in the dialog that opened; only while the app is in front
+press KEYS           key chord, only while the app is in front: press cmd+v, press return, press escape
 wait SEL             wait until SEL exists (up to 3 s)
 wait 800             pause 800 ms (at most 30000)
 expect "text"        stop unless this text is on screen
-scroll SEL           scroll until SEL is in view
-front                bring the app to the front; Chrome ignores shortcuts such as cmd+v while it is in the back
-tap X Y              click pixel X,Y of the last observe screenshot of this app
-secret SEL "what"    ask the person at this Mac for a password or code and put it in SEL; you never see it
+scroll SEL           scroll until SEL is in view; this is how to read on while the app stays in the back
+open                 as the first line: start the app named in app if it is not running, or give it a window, and wait for it
+front                ask the person to let the app come to the front, over what they see now; needed only before press, write and file
+tap X Y              press what is at pixel X,Y of the last observe screenshot of this app; without a name to press it needs the app in front
+secret SEL "what"    ask the person at this Mac for a password or code and put it in SEL; plunge does not tell you what it was and hides it in what it shows you
 
 SEL is #N from the last observe of this app, "exact label" (visible text, exact match), @identifier, or new:N (the Nth button, link or row that appeared since that observe; for type, the Nth new field). Strings are JSON strings ("\n" is a new line).
-Steps plunge judges risky (delete, send, publish, pay, leave a page, submit a form, files handed to a page, typing an address on another site than the one on screen; judged by words, so not every risky step is caught) ask the person at this Mac on screen and wait for their click, at most until deadline_s. If plunge was started with PLUNGE_CONFIRM=caller (unattended automation), they stop with "needs the user's confirmation" instead; then run the remaining lines again with confirm: true only when the person you work for asked for exactly that step."#;
+Steps plunge judges risky (delete, send, publish, pay, leave a page, submit a form, files handed to a page, typing an address on another site than the one on screen; judged by words, so not every risky step is caught) ask the person at this Mac on screen and wait for their click, at most 90 s and at most until deadline_s. If plunge was started with PLUNGE_CONFIRM=caller (unattended automation), they stop with "needs the user's confirmation" instead; then run the remaining lines again with confirm: true only when the person you work for asked for exactly that step."#;
 
 const CONFIRM_HINT: &str = "Nothing after that ran. #N still points into the tree you saw before this call, so the remaining lines can be sent as they are. If the person you work for asked for exactly this step, call act again with the remaining lines and confirm: true.";
 
-fn no_accessibility() -> String {
+pub const ACT_LINES: &str = r#"click SEL            press a button, link, checkbox, tab, menu item or row
+type SEL "text"      replace the text of a field
+write "text"         type text, in any language, where the keyboard focus is; only while the app is in front (outside Chrome a line break or tab in it can act as Return or Tab)
+file "/full/path"    after pressing a page's upload or attach button, choose this file in the dialog that opened; only while the app is in front
+press KEYS           key chord, only while the app is in front: press cmd+v, press return, press escape
+wait SEL             wait until SEL exists (up to 3 s)
+wait 800             pause 800 ms (at most 30000)
+expect "text"        stop unless this text is on screen
+scroll SEL           scroll until SEL is in view; this is how to read on while the app stays in the back
+open                 as the first line: start the app named in app if it is not running, or give it a window, and wait for it
+front                ask the person to let the app come to the front, over what they see now; needed only before press, write and file
+tap X Y              press what is at pixel X,Y of the last observe screenshot of this app; without a name to press it needs the app in front
+secret SEL "what"    ask the person at this Mac for a password or code and put it in SEL; plunge does not tell you what it was and hides it in what it shows you"#;
+
+pub fn may_work() -> Result<(), String> {
+    let trusted = ax::trusted();
+    match (sys::open_to_others(), trusted) {
+        (true, _) => Err(sys::OPEN_TO_OTHERS.into()),
+        (_, false) => Err(no_accessibility()),
+        _ => Ok(()),
+    }
+}
+
+pub fn no_accessibility() -> String {
     format!(
-        "plunge may not use Accessibility yet. Someone at this Mac has to turn on {} in System Settings > Privacy & Security > Accessibility, then try again.",
-        sys::permission_holder()
+        "plunge may not use Accessibility yet. Someone at this Mac has to turn on {} {}. Then try again.",
+        sys::permission_holder(),
+        sys::ACCESSIBILITY_PAGE
     )
 }
 
@@ -67,11 +97,21 @@ struct Server {
     apps: HashMap<i32, Rc<App>>,
     seen: HashMap<i32, Seen>,
     vault: Hidden,
+    client: String,
     asked_trust: bool,
     asked_screen: bool,
+    own: OwnFile,
 }
 
 type Content = (Vec<Value>, bool);
+
+fn client_name(name: &str) -> String {
+    let plain = name.replace(|c: char| !(c.is_alphanumeric() || "-_. ".contains(c)), " ");
+    match plain.split_whitespace().collect::<Vec<_>>().join(" ") {
+        known if known.eq_ignore_ascii_case("plunge") => String::new(),
+        known => guard::clean(&known, 40),
+    }
+}
 
 fn text(s: impl Into<String>) -> Value {
     json!({"type": "text", "text": s.into()})
@@ -83,7 +123,7 @@ fn flag(args: &Value, name: &str, default: bool) -> bool {
 
 fn tools() -> Value {
     let mut observe = json!({
-        "app": {"type": "string", "description": "Process name of the app, e.g. \"Google Chrome\", \"Safari\", \"Notes\", \"Calculator\". Leave out for the app in front."},
+        "app": {"type": "string", "description": "Name of the app, e.g. \"Google Chrome\", \"Safari\", \"Notes\", \"Calculator\". Leave out for the app in front."},
         "pid": {"type": "integer", "description": "Process id, when several processes share the name."}
     });
     let mut act = observe.clone();
@@ -91,7 +131,7 @@ fn tools() -> Value {
     observe["all_text"] = json!({"type": "boolean", "description": "Also list text outside the visible area, e.g. the rest of a long web page."});
     act["lines"] = json!({"type": "string", "description": "plunge command lines, one per line."});
     act["confirm"] = json!({"type": "boolean", "description": "Let steps that need confirmation run. Only when the person you work for asked for exactly those steps."});
-    act["deadline_s"] = json!({"type": "integer", "description": "Stop after this many seconds (default 60, at most 600). Waiting for the person's click counts, so give more when a step will ask them."});
+    act["deadline_s"] = json!({"type": "integer", "description": "Stop after this many seconds (default 60, at most 600). Waiting for the person's click counts; one question waits at most 90 s."});
     act["observe"] = json!({"type": "boolean", "description": "Return the app's tree after acting (default true)."});
     json!([
         {
@@ -117,9 +157,20 @@ impl Server {
             apps: HashMap::new(),
             seen: HashMap::new(),
             vault: agent::new_vault(),
+            client: "the agent".into(),
             asked_trust: false,
             asked_screen: false,
+            own: OwnFile::now(),
         }
+    }
+
+    fn should_renew(&self, msg: &Value) -> bool {
+        let looks = msg["params"]["name"] == "observe";
+        msg["method"] == "tools/call"
+            && (looks || self.own.lost())
+            && self.own.replaced()
+            && self.vault.borrow().is_empty()
+            && renew::runs(&self.own)
     }
 
     fn handle(&mut self, msg: &Value) -> Option<Value> {
@@ -135,6 +186,10 @@ impl Server {
                 let asked = msg["params"]["protocolVersion"]
                     .as_str()
                     .unwrap_or_default();
+                let named = msg["params"]["clientInfo"]["name"].as_str();
+                if let Some(name) = named.map(client_name).filter(|n| !n.is_empty()) {
+                    self.client = name;
+                }
                 Ok(json!({
                     "protocolVersion": KNOWN.iter().find(|v| **v == asked).copied().unwrap_or(LATEST),
                     "capabilities": {"tools": {}},
@@ -169,27 +224,35 @@ impl Server {
         json!({"content": content, "isError": failed})
     }
 
-    fn target(&mut self, args: &Value) -> Result<Rc<App>, String> {
-        if !ax::trusted() {
-            if !self.asked_trust {
-                self.asked_trust = true;
-                ax::ask_for_trust();
-            }
-            return Err(no_accessibility());
+    fn allowed(&mut self) -> Result<(), String> {
+        if self.own.lost() {
+            return Err(renew::updated());
         }
-        if ax::screen_locked() {
-            return Err(ax::LOCKED.into());
+        if !ax::trusted() && !self.asked_trust && !sys::open_to_others() {
+            self.asked_trust = true;
+            ax::ask_for_trust();
         }
+        may_work()?;
+        match ax::screen_locked() {
+            true => Err(ax::LOCKED.into()),
+            false => Ok(()),
+        }
+    }
+
+    fn target(&mut self, args: &Value, open: Option<Instant>) -> Result<Rc<App>, String> {
+        self.allowed()?;
         let pid = match (
             args.get("pid").and_then(Value::as_i64),
             args.get("app").and_then(Value::as_str).map(str::trim),
         ) {
             (Some(p), _) => i32::try_from(p).map_err(|_| "pid is out of range")?,
-            (None, Some(name)) if !name.is_empty() => crate::pid_of(name)?,
+            (None, Some(name)) if !name.is_empty() => match (apps::find(name), open) {
+                (Err(e), Some(until)) if !e.runs => apps::open_named(name, until)?,
+                (found, _) => found?,
+            },
             _ => ax::frontmost_pid().ok_or("no app is in front; give app")?,
         };
-        self.apps
-            .retain(|p, a| sys::exe_path(*p).is_some_and(|now| now == a.path));
+        self.apps.retain(|p, a| sys::still_at(*p, &a.path));
         let apps = &self.apps;
         self.seen.retain(|p, _| apps.contains_key(p));
         if let Some(app) = self.apps.get(&pid) {
@@ -202,7 +265,7 @@ impl Server {
         Ok(app)
     }
 
-    fn screenshot(&mut self, pid: i32) -> Result<Shot, String> {
+    fn screenshot(&mut self, pid: i32, read: &[u32]) -> Result<Shot, String> {
         if !unsafe { CGPreflightScreenCaptureAccess() } {
             if !self.asked_screen {
                 self.asked_screen = true;
@@ -210,10 +273,11 @@ impl Server {
             }
             return Err(no_screen());
         }
-        vision::capture(pid)
+        vision::capture(pid, read)
     }
 
     fn view(&self, app: &App, snap: &Snapshot, all_text: bool) -> String {
+        self.vault.borrow_mut().notice(app.pid, snap);
         let front = app.frontmost();
         let mut out = vec![format!(
             "{} (pid {}){}",
@@ -236,16 +300,23 @@ impl Server {
     }
 
     fn observe(&mut self, args: &Value) -> Result<Content, String> {
-        let app = self.target(args)?;
-        let snap = app.snapshot();
-        if flag(args, "screenshot", false) && self.vault.borrow().on_screen(&app) {
-            return Err("no picture while a password or code that was just filled in is on screen; observe without screenshot".into());
+        let app = self.target(args, None)?;
+        hud::looked_at(&ax::display_name(&app.path));
+        let snap = app.first_look();
+        self.vault.borrow_mut().notice(app.pid, &snap);
+        let wants_a_picture = flag(args, "screenshot", false);
+        let refused = || self.vault.borrow().no_picture(&app, &snap);
+        if let Some(why) = wants_a_picture.then(refused).flatten() {
+            return Err(why.into());
         }
         let shot = match flag(args, "screenshot", false) {
-            true => Some(self.screenshot(app.pid)?),
+            true => Some(self.screenshot(app.pid, &snap.windows())?),
             false => None,
         };
         let mut content = vec![text(self.view(&app, &snap, flag(args, "all_text", false)))];
+        if self.own.replaced() {
+            content.push(text(STAYS_OLD));
+        }
         if let Some(s) = &shot {
             let data = s.data_url.split_once(',').map_or("", |(_, d)| d);
             content.push(json!({"type": "image", "data": data, "mimeType": "image/jpeg"}));
@@ -283,7 +354,19 @@ impl Server {
         if parsed.is_empty() || parsed.len() > MAX_LINES {
             return Err(format!("give 1 to {MAX_LINES} command lines"));
         }
-        let app = self.target(args)?;
+        let deadline = args
+            .get("deadline_s")
+            .and_then(Value::as_u64)
+            .unwrap_or(DEFAULT_DEADLINE_S)
+            .clamp(1, agent::MAX_DEADLINE.as_secs());
+        let deadline = Duration::from_secs(deadline);
+        let opens = matches!(parsed.first(), Some((_, Some(Cmd::Open))));
+        let start = Instant::now();
+        if opens {
+            self.allowed()?;
+            hud::listen();
+        }
+        let app = self.target(args, opens.then(|| start + deadline))?;
         let earlier = self.seen.remove(&app.pid);
         let by_index = parsed
             .iter()
@@ -295,18 +378,15 @@ impl Server {
             snap: app.snapshot(),
             shot: None,
         });
-        let deadline = args
-            .get("deadline_s")
-            .and_then(Value::as_u64)
-            .unwrap_or(DEFAULT_DEADLINE_S)
-            .clamp(1, agent::MAX_DEADLINE.as_secs());
         let opts = Options {
             confirm: match std::env::var("PLUNGE_CONFIRM").as_deref() {
                 Ok("caller") => Confirm::Caller,
                 _ => Confirm::Person,
             },
             approve_risky: flag(args, "confirm", false),
-            deadline: Duration::from_secs(deadline),
+            deadline: deadline.saturating_sub(start.elapsed()),
+            asker: self.client.clone(),
+            listening: opens,
             ..Options::default()
         };
         let report = agent::run_script(
@@ -318,10 +398,17 @@ impl Server {
             &opts,
             self.vault.clone(),
         );
-        let mut out: Vec<String> = report
-            .events
-            .iter()
-            .map(|(t, e)| format!("{t:6.0} ms  {e}"))
+        let named = ax::display_name(&app.path);
+        let asked = args.get("app").and_then(Value::as_str).unwrap_or(&named);
+        let mut out: Vec<String> = (asked != named)
+            .then(|| format!("in {named} (pid {})", app.pid))
+            .into_iter()
+            .chain(
+                report
+                    .events
+                    .iter()
+                    .map(|(t, e)| format!("{t:6.0} ms  {e}")),
+            )
             .collect();
         if let Some(answer) = &report.answer {
             out.push(format!("said: {answer}"));
@@ -376,90 +463,170 @@ pub fn serve(here: bool) -> Result<(), String> {
             ),
         }
     }
-    let running: Arc<Mutex<Option<Value>>> = Arc::default();
-    let dropped: Arc<Mutex<Vec<Value>>> = Arc::default();
-    let skip = dropped.clone();
-    let closed = Arc::new(AtomicBool::new(false));
-    let (tx, rx) = mpsc::channel::<Value>();
-    let (watch, gone) = (running.clone(), closed.clone());
-    std::thread::spawn(move || {
-        for line in std::io::stdin().lock().lines() {
-            let Ok(line) = line else { break };
-            if line.trim().is_empty() {
-                continue;
-            }
-            let msg = serde_json::from_str::<Value>(&line).unwrap_or(Value::Null);
-            if msg["method"] == "notifications/cancelled" {
-                let Some(target) = msg["params"].get("requestId").cloned() else {
-                    continue;
-                };
-                let current = watch.lock().ok().and_then(|c| c.clone());
-                match current.as_ref() == Some(&target) {
-                    true => sys::CANCEL.store(true, Ordering::SeqCst),
-                    false => {
-                        if let Ok(mut d) = skip.lock() {
-                            if d.len() >= 64 {
-                                d.remove(0);
-                            }
-                            d.push(target);
-                        }
-                    }
-                }
-                continue;
-            }
-            if tx.send(msg).is_err() {
-                break;
-            }
-        }
-        gone.store(true, Ordering::SeqCst);
-        sys::CANCEL.store(true, Ordering::SeqCst);
-    });
+    if std::io::stdin().is_terminal() {
+        eprintln!(
+            "plunge mcp: waiting for an MCP client on standard input; to add it to Claude Code: claude mcp add --scope user plunge -- plunge mcp --here"
+        );
+    }
+    let (note, waiting) = renew::handed_over().unwrap_or_default();
     sys::end_cleanly_on_signals(None);
+    sys::forget_ended();
     let mut server = Server::new();
-    loop {
-        let msg = match rx.recv_timeout(Duration::from_millis(200)) {
-            Ok(msg) => msg,
-            Err(mpsc::RecvTimeoutError::Timeout) if !sys::ENDING.load(Ordering::SeqCst) => continue,
-            Err(_) => break,
-        };
-        if sys::ENDING.load(Ordering::SeqCst) {
-            break;
-        }
+    if let Some(client) = note["client"].as_str() {
+        server.client = client_name(client);
+    }
+    let mut inbox = Inbox::open(waiting)?;
+    while let Some(msg) = inbox.next() {
         let id = msg.get("id").cloned();
-        let take = |id: &Option<Value>| {
-            id.as_ref().is_some_and(|i| {
-                dropped.lock().is_ok_and(|mut d| {
-                    d.iter()
-                        .position(|x| x == i)
-                        .map(|at| d.remove(at))
-                        .is_some()
-                })
-            })
-        };
-        if take(&id) {
+        if inbox.dropped(&id) {
             continue;
         }
+        if server.should_renew(&msg) {
+            inbox = go_on_as_the_new_version(&mut server, inbox, &msg)?;
+        }
         sys::CANCEL.store(
-            closed.load(Ordering::SeqCst) || sys::ENDING.load(Ordering::SeqCst),
+            inbox.closed.load(Ordering::SeqCst) || sys::ENDING.load(Ordering::SeqCst),
             Ordering::SeqCst,
         );
-        if let Ok(mut current) = running.lock() {
-            *current = id.clone();
-        }
-        if take(&id) {
+        inbox.now(id.clone());
+        if inbox.dropped(&id) {
             sys::CANCEL.store(true, Ordering::SeqCst);
         }
-        let reply = server.handle(&msg);
-        if let Some(reply) = reply {
+        if let Some(reply) = server.handle(&msg) {
             let mut out = std::io::stdout().lock();
             let _ = writeln!(out, "{reply}");
             let _ = out.flush();
         }
-        if let Ok(mut current) = running.lock() {
-            *current = None;
-        }
+        inbox.now(None);
     }
     Ok(())
+}
+
+fn go_on_as_the_new_version(
+    server: &mut Server,
+    inbox: Inbox,
+    msg: &Value,
+) -> Result<Inbox, String> {
+    server.seen.clear();
+    server.apps.clear();
+    hud::close();
+    let (queued, rest, dropped) = inbox.close();
+    let wanted = |m: &&Value| m.get("id").is_none_or(|id| !dropped.contains(id));
+    let mut waiting: Vec<u8> = std::iter::once(msg)
+        .chain(&queued)
+        .filter(wanted)
+        .flat_map(|m| format!("{m}\n").into_bytes())
+        .collect();
+    waiting.extend_from_slice(&rest);
+    let why = renew::hand_over(&server.own, &json!({"client": server.client}), &waiting);
+    eprintln!("plunge mcp: could not go on as the new version: {why}");
+    let mut inbox = Inbox::open(rest)?;
+    inbox.queued.extend(queued);
+    if let Ok(mut drops) = inbox.drops.lock() {
+        drops.extend(dropped);
+    }
+    Ok(inbox)
+}
+
+struct Inbox {
+    lines: mpsc::Receiver<Value>,
+    queued: VecDeque<Value>,
+    stop: PipeWriter,
+    reader: JoinHandle<Vec<u8>>,
+    running: Arc<Mutex<Option<Value>>>,
+    drops: Arc<Mutex<Vec<Value>>>,
+    closed: Arc<AtomicBool>,
+}
+
+impl Inbox {
+    fn open(waiting: Vec<u8>) -> Result<Inbox, String> {
+        let running: Arc<Mutex<Option<Value>>> = Arc::default();
+        let drops: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let closed = Arc::new(AtomicBool::new(false));
+        let (tx, lines) = mpsc::channel::<Value>();
+        let (mut input, stop) = Lines::of(0, waiting).map_err(|e| e.to_string())?;
+        let (watch, skip, gone) = (running.clone(), drops.clone(), closed.clone());
+        let reader = std::thread::spawn(move || {
+            for line in input.by_ref() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let msg = serde_json::from_str::<Value>(&line).unwrap_or(Value::Null);
+                if msg["method"] == "notifications/cancelled" {
+                    let Some(target) = msg["params"].get("requestId").cloned() else {
+                        continue;
+                    };
+                    let current = watch.lock().ok().and_then(|c| c.clone());
+                    match current.as_ref() == Some(&target) {
+                        true => sys::CANCEL.store(true, Ordering::SeqCst),
+                        false => {
+                            if let Ok(mut d) = skip.lock() {
+                                if d.len() >= 64 {
+                                    d.remove(0);
+                                }
+                                d.push(target);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if tx.send(msg).is_err() {
+                    break;
+                }
+            }
+            if input.ended() {
+                gone.store(true, Ordering::SeqCst);
+                sys::CANCEL.store(true, Ordering::SeqCst);
+            }
+            input.into_rest()
+        });
+        Ok(Inbox {
+            lines,
+            queued: VecDeque::new(),
+            stop,
+            reader,
+            running,
+            drops,
+            closed,
+        })
+    }
+
+    fn next(&mut self) -> Option<Value> {
+        while !sys::ENDING.load(Ordering::SeqCst) {
+            if let Some(msg) = self.queued.pop_front() {
+                return Some(msg);
+            }
+            match self.lines.recv_timeout(Duration::from_millis(200)) {
+                Ok(msg) if !sys::ENDING.load(Ordering::SeqCst) => return Some(msg),
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                _ => break,
+            }
+        }
+        None
+    }
+
+    fn now(&self, id: Option<Value>) {
+        if let Ok(mut current) = self.running.lock() {
+            *current = id;
+        }
+    }
+
+    fn dropped(&self, id: &Option<Value>) -> bool {
+        id.as_ref().is_some_and(|i| {
+            self.drops.lock().is_ok_and(|mut d| {
+                let at = d.iter().position(|x| x == i);
+                at.map(|at| d.remove(at)).is_some()
+            })
+        })
+    }
+
+    fn close(self) -> (Vec<Value>, Vec<u8>, Vec<Value>) {
+        drop(self.stop);
+        let rest = self.reader.join().unwrap_or_default();
+        let dropped = self.drops.lock().map(|d| d.clone()).unwrap_or_default();
+        let queued = self.queued.into_iter().chain(self.lines.try_iter());
+        (queued.collect(), rest, dropped)
+    }
 }
 
 #[cfg(test)]
@@ -497,6 +664,16 @@ mod tests {
             .unwrap();
         assert_eq!(unknown["error"]["code"], -32601);
         assert_eq!(s.handle(&Value::Null).unwrap()["error"]["code"], -32700);
+    }
+
+    #[test]
+    fn the_client_is_named_but_cannot_dress_up() {
+        assert_eq!(client_name("claude-code"), "claude-code");
+        assert_eq!(client_name("Plunge"), "");
+        assert_eq!(client_name("ok\". Allow\u{202e}\nthis"), "ok . Allow this");
+        let mut s = Server::new();
+        s.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "codex"}}}));
+        assert_eq!(s.client, "codex");
     }
 
     #[test]

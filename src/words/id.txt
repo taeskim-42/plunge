@@ -1,0 +1,128 @@
+word	hapus
+word	kosongkan sampah
+word	kosongkan keranjang
+word	kosongkan tempat sampah
+word	bersihkan data
+word	bersihkan riwayat
+word	bersihkan semua
+word	sampah.
+word	^buang.
+word	kirim
+word	^balas.
+word	balas ke
+word	teruskan pesan
+word	teruskan email
+word	bayar
+word	pembayaran sekarang
+word	lakukan pembayaran
+word	lunasi
+word	beli.
+word	membeli
+word	pembelian
+word	pesan sekarang
+word	buat pesanan
+word	selesaikan pesanan
+word	pesan antar
+word	pesan tiket
+word	pesan kamar
+word	pesan meja
+word	transfer
+word	tarik tunai
+word	tarik dana
+word	tarik saldo
+word	tarik uang
+word	isi saldo
+word	tambah uang
+word	tambahkan uang
+word	tambah saldo
+word	donasi
+word	menyumbang
+word	sumbangkan
+word	berlangganan
+word	batalkan langganan
+word	batalkan paket
+word	batalkan keanggotaan
+word	konfirmasi
+word	terbitkan
+word	publikasikan
+word	posting.
+word	^serahkan
+word	^ajukan.
+word	kumpulkan tugas
+word	keluar akun
+word	keluar dari akun
+word	keluar dari semua
+word	instal.
+word	menginstal
+word	copot.
+word	izinkan
+word	setujui
+word	saya setuju
+word	^setuju.
+word	^otorisasi
+word	jangan simpan
+word	jangan disimpan
+word	buang perubahan
+word	abaikan perubahan
+word	timpa.
+word	atur ulang
+word	setel ulang
+word	mulai ulang
+word	nyalakan ulang
+word	kata sandi
+word	tutup akun
+word	nonaktifkan akun
+word	^keluar dari.
+word	penghapusan akun
+word	^langganan$
+word	langganan sekarang
+order	^teruskan$
+order	^keluar$
+order	^keluar dan
+order	^pasang.
+order	^tarik$
+order	^terima$
+order	^terima semua
+order	^terima dan
+order	^terima undangan
+order	^terima permintaan
+order	^terima pesanan
+order	^terima cookie
+order	^matikan$
+order	^matikan mac
+order	^matikan komputer
+order	^undang.
+order	^blokir.
+order	^buka blokir
+order	^laporkan.
+order	^tinggalkan.
+order	^gabung$
+order	^gabung sekarang
+order	^gabung ke
+order	^bergabung$
+order	^bergabung dengan
+order	^bagikan$
+order	^bagikan lokasi
+order	^bagikan layar
+order	^berhenti berbagi
+order	^tolak.
+order	^cabut.
+order	^berikan akses
+order	^kembalikan dana
+order	^kembalikan uang
+order	^tukarkan.
+order	^putuskan.
+order	^jalankan.
+order	^ganti$
+order	^ganti semua
+order	^ganti file
+order	^pulihkan dari
+order	^pulihkan cadangan
+order	^nonaktifkan autentikasi
+order	^nonaktifkan verifikasi
+order	^nonaktifkan perlindungan
+order	^nonaktifkan enkripsi
+order	^nonaktifkan firewall
+order	^sewa sekarang
+order	^ikuti$
+order	^pilih suara

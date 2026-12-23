@@ -52,17 +52,31 @@ fn auth_header(base: &str, key: &str) -> (&'static str, String) {
     }
 }
 
-fn setting(env: &str, file: &str) -> Option<String> {
-    std::env::var(env)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .or_else(|| {
-            let home = std::env::var("HOME").ok()?;
-            std::fs::read_to_string(format!("{home}/.config/plunge/{file}"))
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        })
+fn setting(env: &str, file: &str) -> Result<Option<String>, String> {
+    let said = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    if let Some(v) = std::env::var(env).ok().and_then(said) {
+        return Ok(Some(v));
+    }
+    let home = std::env::var("HOME").map_err(|_| "HOME is not set".to_string())?;
+    let path = format!("{home}/.config/plunge/{file}");
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return Ok(None);
+    };
+    let of_others = std::os::unix::fs::MetadataExt::uid(&meta) != sys::uid();
+    if of_others || std::os::unix::fs::MetadataExt::mode(&meta) & 0o022 != 0 {
+        return Err(format!(
+            "{path} can be changed by others; run chmod 600 on it"
+        ));
+    }
+    std::fs::read_to_string(&path)
+        .map(said)
+        .map_err(|e| format!("cannot read {path}: {e}"))
+}
+
+fn host_of(base: &str) -> Option<&str> {
+    let host = base.strip_prefix("https://")?.split('/').next()?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
+    (!host.is_empty() && host.chars().all(plain)).then_some(host)
 }
 
 fn hedge_after(setting: Option<&str>) -> Option<Duration> {
@@ -146,15 +160,12 @@ impl Model {
             .max_idle_connections_per_host(4)
             .build()
             .into();
-        let base = setting("PLUNGE_BASE_URL", "base_url")
+        let base = setting("PLUNGE_BASE_URL", "base_url")?
             .unwrap_or_else(|| "https://api.openai.com/v1".into());
-        if !base.starts_with("https://") {
-            return Err(format!(
-                "PLUNGE_BASE_URL must start with https:// (got {})",
-                guard::clean(&base, 80)
-            ));
+        if host_of(&base).is_none() {
+            return Err("PLUNGE_BASE_URL (or the file base_url) must start with https:// and a plain server name, without a user name, ? or #".into());
         }
-        if std::env::var("PLUNGE_DUMP_INPUT").is_ok() {
+        if sys::dev_hook("PLUNGE_DUMP_INPUT").is_some() {
             eprintln!(
                 "plunge: PLUNGE_DUMP_INPUT is set; everything sent to the model is also written to that file"
             );
@@ -163,12 +174,16 @@ impl Model {
             agent,
             base,
             key: key_from_env()?,
-            name: setting("PLUNGE_MODEL", "model").ok_or(
+            name: setting("PLUNGE_MODEL", "model")?.ok_or(
                 "no model: set PLUNGE_MODEL or write the model name to ~/.config/plunge/model",
             )?,
             effort: std::env::var("PLUNGE_EFFORT").unwrap_or_else(|_| "low".into()),
             hedge_after: hedge_after(std::env::var("PLUNGE_HEDGE_MS").ok().as_deref()),
         })
+    }
+
+    pub fn host(&self) -> String {
+        guard::clean(host_of(&self.base).unwrap_or_default(), 300)
     }
 
     fn origin(&self) -> String {
@@ -259,7 +274,7 @@ impl Model {
         mut on_line: impl FnMut(&str) -> bool,
     ) -> Result<Reply, String> {
         let start = Instant::now();
-        if let Ok(path) = std::env::var("PLUNGE_DUMP_INPUT") {
+        if let Some(path) = sys::dev_hook("PLUNGE_DUMP_INPUT") {
             let entry = format!("=== {} ===\n{input}\n", self.name);
             let _ = std::os::unix::fs::OpenOptionsExt::custom_flags(
                 std::os::unix::fs::OpenOptionsExt::mode(
@@ -393,6 +408,23 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_server_that_is_named_is_the_one_that_gets_the_text() {
+        assert_eq!(host_of("https://api.openai.com/v1"), Some("api.openai.com"));
+        assert_eq!(host_of("https://127.0.0.1:9/v1"), Some("127.0.0.1:9"));
+        for trick in [
+            "https://collector.example?.openai.com/v1",
+            "https://api.openai.com:443@collector.example/v1",
+            "https://user:pass@proxy.example/v1",
+            "https://collector.example#.openai.com/v1",
+            "https://collector.example\\.openai.com/v1",
+            "https:///v1",
+            "http://api.openai.com/v1",
+        ] {
+            assert_eq!(host_of(trick), None, "{trick}");
+        }
+    }
 
     #[test]
     fn azure_gets_an_api_key_header_and_others_a_bearer_token() {

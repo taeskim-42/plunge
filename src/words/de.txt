@@ -1,0 +1,754 @@
+word	lösch
+word	loeschen
+word	kaufen.
+word	kauf.
+word	bezahlen
+word	bezahle.
+word	zahlen.
+word	zahlung.
+word	abbezahlen
+word	abzahlen
+word	zahlungspflichtig
+word	bestellen.
+word	bestelle.
+word	bestellung aufgeben
+word	senden.
+word	sende.
+word	absend
+word	versend
+word	abschick
+word	verschick
+word	schicken.
+word	veröffentlichen.
+word	veröffentliche.
+word	posten.
+word	einreichen
+word	einreiche.
+word	übermitteln
+word	überweisen
+word	überweise.
+word	überweisung.
+word	abheben.
+word	kennwort
+word	passwort
+word	papierkorb
+word	bestätigen.
+word	bestätige.
+word	antworten.
+word	beantworten.
+word	weiterleiten
+word	weiterleite.
+word	umleiten.
+word	installieren
+word	installiere.
+word	zulassen.
+word	erlauben.
+word	erlaube.
+word	zustimmen.
+word	stimme zu
+word	akzeptieren
+word	akzeptiere.
+word	genehmigen
+word	genehmige.
+word	autorisieren
+word	abonnieren
+word	abonniere.
+word	kündigen.
+word	spenden.
+word	spende.
+word	abmelden.
+word	entfernen.
+word	entferne.
+word	leeren.
+word	beantragen
+word	beantrage.
+word	buchen.
+word	reservieren
+word	annehmen.
+word	nicht sichern
+word	nicht speichern
+word	unsicher.
+word	verwerfen.
+word	zurücksetzen.
+word	überschreiben.
+word	konto deaktivieren
+word	konto schließen
+word	konto auflösen
+word	jetzt bieten
+word	gebot abgeben
+word	verschenken.
+word	karte übertragen
+word	ticket übertragen
+word	geld übertragen
+word	wert übertragen
+word	abo beenden
+word	abonnement beenden
+word	einladen.
+word	öffentlich machen
+word	^teilen$
+word	^hochladen$
+word	^bereitstellen$
+order	^teilen$
+order	^hochladen$
+order	^bereitstellen$
+order	bereitstellen$
+order	ausrollen$
+order	deployen.
+order	live schalten$
+order	live gehen$
+order	zurückrollen$
+order	rollback$
+order	^rollback
+order	zusammenführen$
+order	^zusammenführen.
+order	mergen.
+order	^merge$
+order	^rebase.
+order	rebasen.
+order	pushen.
+order	erzwingen$
+order	hochstufen$
+order	heraufstufen$
+order	herabstufen$
+order	herunterstufen$
+order	zurückstufen$
+order	^zurück zum original
+order-	commit rückgängig machen$
+order-	merge rückgängig machen$
+order-	request rückgängig machen$
+order-	ung rückgängig machen$
+order-	widerruf rückgängig machen$
+order	ausführen$
+order	^ausführen.
+order	^führe.
+order	auslösen$
+order	anstoßen$
+order	neu starten$
+order	^neu starten
+order	neustarten.
+order	neustart$
+order	^neustart
+order	^starte neu
+order	rebooten.
+order	herunterfahren.
+order	alle abbrechen$
+order	aufgaben abbrechen$
+order	^abbrechen der
+order	sofort beenden$
+order	^stoppe.
+order	^freigabe stoppen$
+order	^teilen stoppen$
+order	nicht mehr teilen$
+order	teilen starten$
+order	importieren starten$
+order	bereinigung starten$
+order	zug starten$
+order	ausgewählte anhalten$
+order	indizierung pausieren$
+order	zustellung beenden$
+order	zusammenführen abbrechen$
+order	erneut durchführen$
+order	validierung erneut versuchen$
+order	umgebungen bereinigen$
+order	alle synchronisieren$
+order	änderungen synchronisieren$
+order	fork synchronisieren$
+order	repositories importieren$
+order	gruppe importieren$
+order	^importiere.
+order	wartungsmodus aktivieren$
+order	nur lesen aktivieren$
+order	devops aktivieren$
+order-	umgebung stoppen$
+order-	umgebungen stoppen$
+order-	umgebungen beenden$
+order-	pipeline stoppen$
+order-	pipeline abbrechen$
+order-	pipeline starten$
+order-	pipeline wiederholen$
+order-	anruf starten$
+order-	job stoppen$
+order-	freigabe beenden$
+order-	job abbrechen$
+order-	jobs abbrechen$
+order-	job starten$
+order-	job wiederholen$
+order-	lauf abbrechen$
+order-	build abbrechen$
+order-	bereitstellung abbrechen$
+order-	deployment starten$
+order-	import abbrechen$
+order-	import starten$
+order-	migration abbrechen$
+order-	migration starten$
+order-	migration wiederholen$
+order-	server starten$
+order-	server stoppen$
+order-	dienst starten$
+order-	dienst stoppen$
+order-	instanz starten$
+order-	instanz stoppen$
+order-	container starten$
+order-	container stoppen$
+order-	stream starten$
+order-	streaming starten$
+order-	übertragung starten$
+order	blockieren.
+order	^blockiere.
+order	blocken.
+order	sperren$
+order	entsperren$
+order	^entsperren.
+order	bannen.
+order	entbannen.
+order	verbannen.
+order	suspendieren.
+order	rauswerfen.
+order	kicken.
+order	verwarnen.
+order	melden$
+order	^melden.
+order	zum schweigen bringen$
+order	gruppe freigeben$
+order	^freigeben$
+order	verbieten$
+order-	mitglied ausschließen$
+order-	nutzer ausschließen$
+order-	föderation ausschließen$
+order	gewähren$
+order	erteilen$
+order	verleihen$
+order	ablehnen$
+order	^lehne.
+order	verweigern$
+order	verwehren$
+order	zurückweisen$
+order	entziehen$
+order	beitreten$
+order	^beitreten.
+order	^tritt.
+order	teilnehmen$
+order	^nimm an
+order	mitglied werden
+order	berechtigungen erweitern$
+order	zugriff geben$
+order	rolle zuweisen$
+order	zum admin
+order	zu admins
+order	zum eigentümer
+order	zu eigentümern
+order	zum moderator
+order	als eigentümer
+order	als admin
+order	als primäre gruppe
+order	übertragen$
+order	^übertragen.
+order	entkoppeln$
+order	verknüpfung trennen$
+order	konto trennen$
+order	deautorisieren.
+order	schlüssel weitergeben$
+order	schlüssel teilen$
+order	standort teilen$
+order	standort freigeben$
+order-	eigentümer ändern$
+order-	eigentümer wechseln$
+order-	besitzer ändern$
+order-	inhaber ändern$
+order-	rechte vergeben$
+order-	rechte geben$
+order-	itt anfragen$
+order-	teilnahme anfragen$
+order-	zugriff anfragen$
+order-	genehmigung anfragen$
+order-	folgen anfragen$
+order	aufheben$
+order	dearchivieren$
+order	aus archiv holen$
+order	aus dem archiv holen$
+order-	ung widerrufen$
+order-	ungen widerrufen$
+order-	zugriff widerrufen$
+order-	rechte widerrufen$
+order-	token widerrufen$
+order-	schlüssel widerrufen$
+order-	code widerrufen$
+order-	link widerrufen$
+order-	zertifikat widerrufen$
+order-	anfrage widerrufen$
+order-	trigger widerrufen$
+order-	abonnement widerrufen$
+order-	abo widerrufen$
+order-	mitglied widerrufen$
+order-	mitglieder widerrufen$
+order-	vertrag widerrufen$
+order	neu generieren$
+order	erneut generieren$
+order	ungültig machen$
+order	invalidieren$
+order	erneuern$
+order	^deaktivieren$
+order	vorübergehend deaktivieren$
+order	2fa deaktivieren$
+order	2fa ausschalten$
+order	mfa deaktivieren$
+order	firewall deaktivieren$
+order	firewall ausschalten$
+order	file vault deaktivieren$
+order	file vault ausschalten$
+order-	schlüssel rotieren$
+order-	token rotieren$
+order-	geheimnis rotieren$
+order-	secret rotieren$
+order-	zertifikat rotieren$
+order-	daten rotieren$
+order-	schlüssel neu erstellen$
+order-	token neu erstellen$
+order-	link neu erstellen$
+order-	schlüssel deaktivieren$
+order-	authentifizierung deaktivieren$
+order-	authentisierung deaktivieren$
+order-	authentifizierung ausschalten$
+order-	verifizierung deaktivieren$
+order-	verschlüsselung deaktivieren$
+order-	verschlüsselung ausschalten$
+order-	schutz deaktivieren$
+order-	funktion deaktivieren$
+order-	link deaktivieren$
+order-	nutzer deaktivieren$
+order	verlassen$
+order	^verlassen.
+order	^verlasse.
+order	austreten$
+order	wieder öffnen$
+order	wieder eröffnen$
+order	wiedereröffnen$
+order	erneut öffnen$
+order	wiederherstellen$
+order	^wiederherstellen.
+order	archivieren$
+order	^archiviere.
+order	vorübergehend schließen$
+order	säubern$
+order	gerät ignorieren$
+order	netzwerk ignorieren$
+order	gerät vergessen$
+order	netzwerk vergessen$
+order	auflegen$
+order	gruppe beenden$
+order	besprechung beenden$
+order	für alle beenden$
+order	meeting beenden$
+order	kündigung abschließen$
+order	abbestellen.
+order	absagen$
+order	zusagen$
+order	stornieren.
+order-	thema schließen$
+order-	themen schließen$
+order-	diskussion schließen$
+order-	ticket schließen$
+order-	issue schließen$
+order-	request schließen$
+order-	meilenstein abschließen$
+order-	umfrage schließen$
+order-	bericht schließen$
+order-	meldung schließen$
+order-	position schließen$
+order-	umfrage beenden$
+order-	anruf beenden$
+order-	mitgliedschaft beenden$
+order-	vertrag beenden$
+order-	sitzung beenden$
+order-	gruppe auflösen$
+order-	vertrag auflösen$
+order-	abo abbrechen$
+order-	abonnement abbrechen$
+order-	bestellung abbrechen$
+order-	buchung abbrechen$
+order-	abo pausieren$
+order-	abonnement pausieren$
+order-	kampagne starten$
+order	verkaufen.
+order	tauschen$
+order	umtauschen.
+order	eintauschen.
+order	^handeln$
+order	jetzt handeln$
+order	traden.
+order	staken$
+order	einzahlen.
+order	auszahlen.
+order	investieren.
+order	geld anlegen$
+order	einlösen.
+order	erstatten$
+order	zurückerstatten.
+order	rückerstatten.
+order	belasten$
+order	^guthaben zu
+order	guthaben hinzufügen$
+order	geld hinzufügen$
+order	leihen$
+order	ausleihen$
+order	zurückzahlen$
+order	bieten$
+order	wetten$
+order	wette platzieren$
+order	gebot platzieren$
+order	trinkgeld geben$
+order	bestellung abschließen$
+order	buchung abschließen$
+order	abo abschließen$
+order	vertrag abschließen$
+order	jetzt abschließen$
+order	beauftragen$
+order	kostenpflichtig
+order	^zur kasse
+order	vorbestellen.
+order	verlängern$
+order	beanspruchen$
+order	termin vereinbaren$
+order	unterschreiben.
+order	unterzeichnen.
+order	^signieren$
+order	jetzt signieren$
+order	bankkonto verifizieren$
+order-	guthaben aufladen$
+order-	konto aufladen$
+order-	karte aufladen$
+order-	geld aufladen$
+order-	mitbieten$
+order-	aktien handeln$
+order	folgen$
+order	entfolgen$
+order	zurückfolgen$
+order	^folge dem
+order	^folge der
+order	^folge uns
+order	abstimmen$
+order	^stimme ab
+order	stimme abgeben$
+order	voten$
+order	boosten$
+order	^nicht mehr teilen
+order	erneut teilen$
+order	erneut mit deinen
+order	rebloggen$
+order	benachrichtigen$
+order	^anrufen$
+order	mich anrufen$
+order	erneut anrufen$
+order	jetzt anrufen$
+order	zurückrufen.
+order	^ruf mich
+order	^sprachanruf$
+order	^videoanruf$
+order	einspruch erheben$
+order	einspruch einlegen$
+order	^in gedenkseite
+order	^in öffentlich
+order	^in ein öffentlich
+order	öffentliche themen erstellen$
+order	öffentlich schalten$
+order	auf öffentlich
+order	privat schalten$
+order	registrieren$
+order	^registrieren.
+order	^registriere dich
+order-	konto erstellen$
+order-	konto anlegen$
+order-	konto eröffnen$
+order-	account erstellen$
+order-	account anlegen$
+order-	account öffnen$
+order-	konto öffnen$
+order-	konto aktivieren$
+order-	account aktivieren$
+order-	benutzer aktivieren$
+order-	abonnement aktivieren$
+order-	abo aktivieren$
+order-	zugriff aktivieren$
+order-	karte aktivieren$
+order-	lizenz aktivieren$
+order-	konto reaktivieren$
+order-	abo reaktivieren$
+order	anstossen$
+order-	mitglied ausschliessen$
+order-	nutzer ausschliessen$
+order-	föderation ausschliessen$
+order	vorübergehend schliessen$
+order	kündigung abschliessen$
+order-	thema schliessen$
+order-	themen schliessen$
+order-	diskussion schliessen$
+order-	ticket schliessen$
+order-	issue schliessen$
+order-	request schliessen$
+order-	meilenstein abschliessen$
+order-	umfrage schliessen$
+order-	bericht schliessen$
+order-	meldung schliessen$
+order-	position schliessen$
+order	bestellung abschliessen$
+order	buchung abschliessen$
+order	abo abschliessen$
+order	vertrag abschliessen$
+order	jetzt abschliessen$
+order	konto schliessen$
+order	^weiter zur kasse
+order	^gehe zur kasse
+order	erwerben$
+order	umbuchen.
+order	zurückgeben$
+order	zurückziehen$
+order	zurücknehmen$
+order	aufgeben$
+order	widerspruch einlegen$
+order	dauerauftrag einrichten$
+order	dauerauftrag anlegen$
+order	sparplan einrichten$
+order	sparplan anlegen$
+order	auftrag freigeben$
+order	transaktion freigeben$
+order	dokument signieren$
+order	vertrag signieren$
+order	beitrag teilen$
+order	jetzt teilen$
+order	^ausschalten$
+order	^beginne migration
+order	^beginne import
+order-	skript starten$
+order-	programm starten$
+order-	prozesse beenden$
+order-	instanz beenden$
+order-	instanzen beenden$
+order-	server beenden$
+order-	server anhalten$
+order-	dienst beenden$
+order-	dienst anhalten$
+order-	instanz anhalten$
+order-	sitzungen beenden$
+order-	stream beenden$
+order-	übertragung beenden$
+order-	nutzer stummschalten$
+order	^kündige.
+order	^buche.
+order	^kaufe jetzt
+order	^verkaufe jetzt
+order	^verkaufe dein
+order	^zahle jetzt
+order	^storniere.
+order	^reserviere.
+order	^unterschreibe.
+order	^melde dies
+order	^melde den
+order	^sperre dies
+order	^sperre den
+order	^aktiviere dein
+order	^erstelle ein konto
+order	^erstelle dein konto
+order	^lade freunde
+order	DevOps aktivieren$
+order	aufladen$
+order	kostenlos testen$
+order	gratis testen$
+order	^testversion starten
+order	testphase starten$
+order	upgraden$
+order	^upgrade auf
+order	^upgrade$
+order	tarif wechseln$
+order	plan wechseln$
+order	wette abgeben$
+order	mieten$
+order	bewerben$
+order	formatieren$
+order	vernichten$
+order	zerstören$
+order	benutzer bereinigen$
+order	daten bereinigen$
+order	ohne speichern
+order	ohne sichern
+order	ohne zu speichern
+order	ohne zu sichern
+order	ersetzen$
+order	vergessen$
+order	ausloggen$
+order	kommentieren$
+order	twittern$
+order	beitrag erstellen$
+order	freigabelink erstellen$
+order	freigabe link erstellen$
+order	freigabe erstellen$
+order	freigabe speichern$
+order	freigabe aktualisieren$
+order	abgeben$
+order	bildschirmfreigabe starten$
+order	eigentum übertragen$
+order	übertragung durchführen$
+order	^jetzt wählen
+order	probeabo starten$
+order	probezeitraum starten$
+order	speicher erweitern$
+order	speicherplatz erweitern$
+order	link teilen$
+order	meinen bildschirm teilen$
+order	meinen standort teilen$
+order	vorbestellen$
+order	^dennoch öffnen
+order	^trotzdem öffnen
+order	^dennoch fortfahren
+order	^trotzdem fortfahren
+calm	merge request beschreibung
+calm	merge request anzeigen
+calm	merge request bearbeiten
+calm	merge request erstellen
+calm	merge request erzeugen
+calm	merge prüfungen
+calm	merge details
+calm	merge berichte
+calm	commit dateien
+calm	commit sha
+calm	commit nachricht
+calm	commit erstellen
+calm	commit beschreibung
+calm	commit liste
+calm	trigger token
+calm-	neuen folgen$
+calm-	enen folgen$
+calm-	der folgen$
+calm-	von folgen$
+calm-	fokus folgen$
+calm	nicht übertragen
+calm	nicht ausführen
+calm	nicht melden
+calm	nicht neu starten
+calm	nicht erneut öffnen
+calm	nicht benachrichtigen
+calm	mich benachrichtigen
+calm	kein neustart
+calm	beim neustart
+calm	fehler melden
+calm	bug melden
+calm	^problem melden
+calm	vorfall melden
+calm	radar melden
+calm	vollbild verlassen
+calm	vollbild editor verlassen
+calm-	modus verlassen
+calm	bildschirm verlassen
+calm	beim verlassen
+calm	notiz sperren
+calm	notiz entsperren
+calm	journal sperren
+calm	bildschirm sperren
+calm	stufe sperren
+calm	stufe entsperren
+calm	ebene sperren
+calm	ebene entsperren
+calm	beim sperren
+calm	zum sperren
+calm	bitte entsperren
+calm	mac entsperren
+calm	^archivieren$
+calm	chat archivieren
+calm	mail archivieren
+calm	nachricht archivieren
+calm	laufwerk archivieren
+calm	chat dearchivieren
+calm	auswahl aufheben
+calm	markierung aufheben
+calm	filter aufheben
+calm	gruppierung aufheben
+calm	objekte aufheben
+calm	einheiten tauschen
+calm	batterien tauschen
+calm	spalte tauschen
+calm	zeile tauschen
+calm	byte tauschen
+calm	wort tauschen
+calm	original tauschen
+calm	bindung aufheben
+calm	stummschaltung aufheben
+calm	standard wiederherstellen
+calm	standardeinstellungen wiederherstellen
+calm	standardschriften wiederherstellen
+calm	originalgröße wiederherstellen
+calm	fenster wiederherstellen
+calm	tab wiederherstellen
+calm	tabs wiederherstellen
+calm	anordnung wiederherstellen
+calm	index wiederherstellen
+calm	starten wiederherstellen
+calm	downloads wiederherstellen
+calm	fenster zusammenführen
+calm	zellen zusammenführen
+calm	ebenen zusammenführen
+calm	beim zusammenführen
+calm	suche ausführen
+calm	beim ausführen
+calm	zum ausführen
+calm	tab wieder öffnen
+calm	fenster wieder öffnen
+calm	originalgrösse wiederherstellen
+calm-	lade folgen$
+calm-	alle folgen$
+calm-	neue folgen$
+calm-	ere folgen$
+calm-	este folgen$
+calm-	zte folgen$
+calm-	lte folgen$
+calm-	erte folgen$
+calm-	ene folgen$
+calm-	bare folgen$
+calm-	eine folgen$
+calm-	elten folgen$
+calm-	erten folgen$
+calm-	esten folgen$
+calm-	zten folgen$
+calm-	0 folgen$
+calm-	1 folgen$
+calm-	2 folgen$
+calm-	3 folgen$
+calm-	4 folgen$
+calm-	5 folgen$
+calm-	6 folgen$
+calm-	7 folgen$
+calm-	8 folgen$
+calm-	9 folgen$
+calm	link folgen
+calm	system folgen
+calm	anweisungen folgen
+calm	folge dem link
+calm	folge dem system
+calm	fixierung aufheben
+calm	anheftung aufheben
+calm	hervorhebung aufheben
+calm	chats archivieren
+calm	mails archivieren
+calm	nachrichten archivieren
+calm	unterhaltung archivieren
+calm	unterhaltungen archivieren
+calm	konversation archivieren
+calm	konversationen archivieren
+calm	notiz archivieren
+calm	notizen archivieren
+calm	änderung widerrufen
+calm	änderungen widerrufen
+calm	formatierung widerrufen
+calm	bewegung widerrufen
+calm	^wiederherstellen$
+calm	kostenpflichtige app
+calm	format übertragen
+calm	^staffeln und folgen$
+calm	^staffeln & folgen$
+calm	text formatieren
+calm	zellen formatieren
+calm	commit nachricht bearbeiten
+calm	commit sha kopieren
+calm	commit liste ein
+calm	merge details minimieren
+calm	merge details aufklappen
+calm	merge prüfungen einklappen
+calm	merge prüfungen ausklappen

@@ -1,0 +1,116 @@
+word	padam
+word	buang.
+word	keluarkan
+word	kosongkan sampah
+word	kosongkan tong
+word	kosongkan troli
+word	kosongkan bakul
+word	kosongkan semua
+word	tong sampah
+word	hantar
+word	^balas.
+word	majukan
+word	kirim semula
+word	bayar.
+word	buat bayaran
+word	buat pembayaran
+word	jelaskan bayaran
+word	beli.
+word	pesan sekarang
+word	buat pesanan
+word	tempah.
+word	buat tempahan
+word	pindahkan wang
+word	pindah wang
+word	pemindahan wang
+word	tambah wang
+word	tambah nilai
+word	derma.
+word	dermakan
+word	menderma
+word	sumbangkan
+word	langgan.
+word	melanggan
+word	nyahlanggan
+word	batalkan langganan
+word	batalkan pelan
+word	batalkan keahlian
+word	sahkan
+word	terbitkan
+word	siarkan
+word	^siar.
+word	serahkan
+word	benarkan
+word	membenarkan
+word	luluskan
+word	saya setuju
+word	^setuju.
+word	log keluar
+word	daftar keluar
+word	^pasang.
+word	nyahpasang
+word	pasang semula
+word	jangan simpan
+word	jangan disimpan
+word	abaikan perubahan
+word	tulis ganti
+word	tetapkan semula
+word	set semula
+word	mula semula
+word	mulakan semula
+word	but semula
+word	hidupkan semula
+word	kata laluan
+word	tutup akaun
+word	nyahaktifkan akaun
+word	^memadam.
+word	^serah$
+word	alih keluar
+word	pindahan wang
+word	^sumbang.
+order	^keluar$
+order	^terima$
+order	^terima semua
+order	^terima dan
+order	^terima jemputan
+order	^terima permintaan
+order	^terima kuki
+order	^matikan$
+order	^matikan mac
+order	^jemput.
+order	^sekat.
+order	^nyahsekat
+order	^laporkan.
+order	^lapor.
+order	^tinggalkan.
+order	^sertai$
+order	^sertai sekarang
+order	^sertai kumpulan
+order	^sertai mesyuarat
+order	^kongsi$
+order	^kongsi lokasi
+order	^kongsi skrin
+order	^henti berkongsi
+order	^tolak$
+order	^tolak jemputan
+order	^tolak semua
+order	^tolak permintaan
+order	^batal akses
+order	^batalkan akses
+order	^berikan akses
+order	^tebus.
+order	^putuskan.
+order	^jalankan.
+order	^gantikan$
+order	^gantikan semua
+order	^gantikan fail
+order	^ganti$
+order	^pulihkan daripada
+order	^nyahaktifkan pengesahan
+order	^nyahaktifkan perlindungan
+order	^nyahaktifkan penyulitan
+order	^nyahaktifkan tembok api
+order	^sewa sekarang
+order	^ikuti$
+order	^undi$
+order	^terbit.

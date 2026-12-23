@@ -1,0 +1,130 @@
+word	slet.
+word	fjern.
+word	papirkurv
+word	ryd alt
+word	ryd historik
+word	ryd data
+word	betal.
+word	betale.
+word	til betaling
+word	til kassen
+word	køb.
+word	købe.
+word	bestil.
+word	bestille.
+word	bekræft.
+word	bekræfte.
+word	udgiv.
+word	udgive.
+word	offentliggør
+word	publicer.
+word	log ud.
+word	logge ud.
+word	log af.
+word	tillad.
+word	tillade.
+word	godkend.
+word	opsig.
+word	afmeld.
+word	frameld.
+word	afbestil.
+word	annuller abonnement
+word	annuller medlemskab
+word	annuller bestilling
+word	annuller ordre
+word	overfør penge
+word	hæv penge
+word	indsæt penge
+word	doner.
+word	donere.
+word	støt nu
+word	arkiver ikke
+word	gem ikke
+word	adgangskode
+word	nulstil.
+word	nulstille.
+word	genstart.
+word	start igen
+word	luk ned.
+word	overskriv.
+word	overskrive.
+word	kasser.
+word	kassere.
+word	ignorer ændring
+word	annuller ændring
+word	luk konto
+word	luk min konto
+word	deaktiver konto
+word	aflever.
+word	smid ud
+word	besvar.
+word	giv tilladelse
+word	giv adgang
+word	slette.
+word	gennemfør betaling
+word	gennemfør bestilling
+word	afgiv bestilling
+word	afgiv ordre
+word	tegn abonnement
+word	giv et bidrag
+order	^tøm.
+order	^ryd$
+order	^svar$
+order	^svar alle
+order	^opret opslag
+order	^overfør$
+order	^overfør til konto
+order	^hæv$
+order	^enig$
+order	^gendan$
+order	^gendan standard
+order	^gendan sikkerhedskopi
+order	^sluk$
+order	^sluk mac
+order	^slå fra$
+order	^erstat$
+order	^erstat alle
+order	^erstat fil
+order	^bloker.
+order	^ophæv blokering
+order	^anmeld.
+order	^deltag.
+order	^slut dig til
+order	^vær med
+order	^tilmeld.
+order	^del$
+order	^del lokalitet
+order	^stop deling
+order	^afvis.
+order	^afslå.
+order	^nægt.
+order	^tilbagekald.
+order	^træk tilbage
+order	^refunder
+order	^indløs.
+order	^kør$
+order	^kør nu
+order	^kør script
+order	^udfør$
+order	^deaktiver$
+order	^lej.
+order	^stem$
+order	^følg$
+order	^underskriv
+order	^opret konto
+order	^opret en konto
+order	^ring op
+order	^sælg.
+order	^byd nu
+order	^afgiv bud
+order	^book tid
+order	^book bord
+order	^gennemfør$
+order	^rapporter.
+order	^forlad.
+order	^svar på besked
+order	^svar til.
+order	^log alle
+order	^start mac
+order	^del skærm
+order	^slå op$

@@ -1,4 +1,6 @@
+mod address;
 mod agent;
+mod apps;
 mod auth;
 mod ax;
 mod cf;
@@ -7,12 +9,15 @@ mod guard;
 mod hud;
 mod human;
 mod instant;
+mod keeper;
 mod keychain;
 mod keys;
 mod layout;
+mod main_thread;
 mod mcp;
 mod model;
 mod plan;
+mod renew;
 mod risky;
 mod secret;
 mod sys;
@@ -24,6 +29,7 @@ use ax::{App, Sel, Want};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -33,6 +39,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const MAX_REQUEST: u64 = 64 * 1024;
+const LOOK_UP_EVERY: Duration = Duration::from_secs(1);
+const VERSION_WAIT: Duration = Duration::from_secs(2);
 const MAX_REPLY: u64 = 8 * 1024 * 1024;
 const MAX_TASK_CHARS: usize = 4000;
 const MAX_UNTRUSTED_TASK_CHARS: usize = 200;
@@ -45,15 +53,15 @@ const USAGE: &str = "plunge: fast computer use for macOS apps through accessibil
   plunge doctor [--touch-id]   show which permissions are on, and what is still missing
   plunge --version
   plunge tree  --app NAME | --pid N [--window TITLE] [--repeat N]
-  plunge act   --app NAME [--window TITLE] [--yes] 'click @search-button' ['type @f \"x\"' ...]
+  plunge act   --app NAME | --pid N [--window TITLE] [--yes] [--deadline SECS] 'click @search-button' ['type @f \"x\"' ...]
   plunge serve [--yes]         keep a warm session; run then goes through it
   plunge stop                  stop the task plunge serve is running
   plunge allow [--check]       ask macOS to let Plunge.app use Accessibility and Screen Recording (--check: only show, never ask)
   plunge mcp [--here]          observe and act tools for Claude Code and other MCP clients, over stdio
   plunge keychain [add SITE ACCOUNT | forget SITE]   logins plunge saved in your Keychain
-  plunge listen --app NAME [--locale en-US] [--file AUDIO] [run options]   say the task instead of typing it, in the Mac's language or the one named
-  plunge run   --app NAME [--mode fast|classic] [--yes] [--deadline SECS] [--local] [-v] \"task\"
-  plunge speed --app NAME --sel @search-button [--n 200]
+  plunge listen --app NAME | --pid N [--locale en-US] [--file AUDIO] [run options]   say the task instead of typing it, in the Mac's language or the one named
+  plunge run   --app NAME | --pid N [--mode fast|classic] [--yes] [--deadline SECS] [--local] [-v] \"task\"
+  plunge speed --app NAME | --pid N --sel @search-button [--n 200]
   plunge bench --fixture PATH [--runs N] [--modes fast,classic] [--out FILE] [-v]
 
 Model (only for run, listen, bench): PLUNGE_BASE_URL (or ~/.config/plunge/base_url), PLUNGE_MODEL (or ~/.config/plunge/model), PLUNGE_EFFORT, key in PLUNGE_API_KEY or ~/.config/plunge/api_key. PLUNGE_HEDGE_MS=800 sends a request again when no answer has started by then and takes the first reply; both are billed";
@@ -73,57 +81,50 @@ impl Args {
         self.rest.remove(i);
         (i < self.rest.len()).then(|| self.rest.remove(i))
     }
-}
 
-fn regex_escape(s: &str) -> String {
-    s.chars()
-        .flat_map(|c| {
-            if "\\.^$|?*+()[]{}".contains(c) {
-                vec!['\\', c]
-            } else {
-                vec![c]
-            }
-        })
-        .collect()
-}
-
-fn pid_of(name: &str) -> Result<i32, String> {
-    let out = Command::new("/usr/bin/pgrep")
-        .args(["-U", &sys::uid().to_string(), "-x", &regex_escape(name)])
-        .env_remove("PLUNGE_API_KEY")
-        .output()
-        .map_err(|e| e.to_string())?;
-    let pids: Vec<i32> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| l.trim().parse().ok())
-        .collect();
-    let shown: Vec<i32> = match pids.len() {
-        0 | 1 => pids.clone(),
-        _ => pids
-            .iter()
-            .copied()
-            .filter(|p| vision::shows_window(*p))
-            .collect(),
-    };
-    match (pids.as_slice(), shown.as_slice()) {
-        ([], _) => Err(format!("no running app named {}", guard::clean(name, 60))),
-        ([one], _) | (_, [one]) => Ok(*one),
-        (many, _) => Err(format!(
-            "{} processes are named {}: {many:?}; use --pid",
-            many.len(),
-            guard::clean(name, 60)
-        )),
+    fn known(&self, sub: &str) -> Result<(), String> {
+        let usage = match sub {
+            "listen" => usage_of("listen") + &usage_of("run"),
+            _ => usage_of(sub),
+        };
+        let options: Vec<&str> = usage
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .filter(|w| w.starts_with("--") && w.len() > 2)
+            .collect();
+        let odd = self.rest.iter().find(|a| {
+            a.strip_prefix("--")
+                .is_some_and(|w| w.starts_with(|c: char| c.is_ascii_alphabetic()))
+                && !options.contains(&a.as_str())
+        });
+        match odd {
+            None => Ok(()),
+            Some(a) => Err(format!(
+                "{} is not an option of plunge {sub}; it takes: {}",
+                guard::clean(a, 40),
+                options.join(" ")
+            )),
+        }
     }
+}
+
+fn usage_of(sub: &str) -> String {
+    USAGE
+        .lines()
+        .filter(|l| {
+            l.trim_start()
+                .strip_prefix("plunge ")
+                .is_some_and(|l| l.split_whitespace().next() == Some(sub))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn target(args: &mut Args) -> Result<App, String> {
-    if !ax::trusted() {
-        return Err("this terminal has no Accessibility permission (System Settings > Privacy & Security > Accessibility)".into());
-    }
+    mcp::may_work()?;
     let pid = match (args.value("--pid"), args.value("--app")) {
         (Some(p), _) => p.parse().map_err(|_| "bad --pid")?,
-        (None, Some(name)) => pid_of(&name)?,
-        _ => return Err("give --app NAME or --pid N".into()),
+        (None, Some(name)) => apps::find(&name)?,
+        _ => return Err("name the app: --app Calculator (or --pid N)".into()),
     };
     App::new(pid)
 }
@@ -174,18 +175,40 @@ fn doctor(mut args: Args) -> Result<(), String> {
         return Ok(());
     }
     println!("plunge {}", env!("CARGO_PKG_VERSION"));
-    println!(
-        "accessibility for tree, act and mcp --here: {}",
-        permission(ax::trusted(), &sys::permission_holder(), "Accessibility")
-    );
-    println!(
-        "screen recording for the same (optional): {}",
-        permission(
-            unsafe { ffi::CGPreflightScreenCaptureAccess() },
-            &sys::permission_holder(),
-            "Screen & System Audio Recording"
-        )
-    );
+    let holder = sys::permission_holder();
+    let path = sys::permission_holder_path().unwrap_or_default();
+    let ready = ax::trusted() && !ax::screen_locked();
+    match (ready, ax::trusted(), sys::sandboxed()) {
+        (true, ..) => println!("ready: tree, act and mcp --here work when {holder} starts plunge"),
+        (_, false, true) => println!(
+            "cannot tell: this shell runs in a sandbox (Codex and some agents do that), which hides the permission; let the agent call plunge's observe tool instead"
+        ),
+        (_, false, false) => println!(
+            "not ready: turn on {holder} {}. If it is not in the list, add {path} with the + button",
+            sys::ACCESSIBILITY_PAGE
+        ),
+        _ => println!("not ready: {}", ax::LOCKED),
+    }
+    for (path, version) in other_versions() {
+        println!(
+            "another plunge: {} is {version}. Remove it (a cargo copy: cargo uninstall plunge), take it out of the list on the permission page if it is there, and set up the agent again if it was set up with that path",
+            path.display()
+        );
+    }
+    if ax::trusted() || !sys::sandboxed() {
+        println!(
+            "accessibility for tree, act and mcp --here: {}",
+            permission(ax::trusted(), &holder, "on the page named above")
+        );
+        println!(
+            "screen recording for the same (optional, for pictures): {}",
+            permission(
+                unsafe { ffi::CGPreflightScreenCaptureAccess() },
+                &holder,
+                SCREEN_PAGE
+            )
+        );
+    }
     match (sys::packaged(), sys::may_respawn_as_app()) {
         (true, true) => {
             if let Err(e) = allow(true) {
@@ -197,14 +220,7 @@ fn doctor(mut args: Args) -> Result<(), String> {
         }
         _ => {}
     }
-    println!(
-        "screen: {}",
-        if ax::screen_locked() {
-            "LOCKED"
-        } else {
-            "unlocked"
-        }
-    );
+    println!("only for plunge run, listen and serve:");
     println!("signature: {}", signing_note());
     match keychain::available() {
         Ok(()) => println!(
@@ -215,7 +231,7 @@ fn doctor(mut args: Args) -> Result<(), String> {
     }
     if keychain::available().is_ok() {
         for name in ["Google Chrome", "Safari"] {
-            let Ok(pid) = pid_of(name) else { continue };
+            let Ok(pid) = apps::find(name) else { continue };
             let state = match (
                 sys::verified_browser(pid),
                 sys::verified_browser(pid).and_then(|b| sys::browser_risk(pid, b)),
@@ -230,13 +246,14 @@ fn doctor(mut args: Args) -> Result<(), String> {
     let model = match model::Model::from_env() {
         Ok(m) => m,
         Err(e) => {
-            println!("model: not set up; only plunge run, listen and bench need one ({e})");
+            println!("model: not set up ({e})");
             return Ok(());
         }
     };
     println!(
-        "model: {} (connect {:.0} ms)",
+        "model: {} at {} (connect {:.0} ms)",
         model.name,
+        model.host(),
         model.warm().as_secs_f64() * 1000.0
     );
     for _ in 0..3 {
@@ -257,11 +274,20 @@ fn tree(mut args: Args) -> Result<(), String> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
     let window = args.value("--window");
+    if let [name] = args.rest.as_slice()
+        && !name.starts_with('-')
+    {
+        args.rest = vec!["--app".into(), name.clone()];
+    }
+    sys::end_cleanly_on_signals(None);
     let app = target(&mut args)?;
     if let Some(title) = window.as_deref() {
         app.only_window(title);
     }
     for i in 0..repeat {
+        if sys::cancelled() {
+            return Err("stopped".into());
+        }
         let snap = app.snapshot();
         eprintln!(
             "{:4} ms: {} nodes in {:.1} ms",
@@ -271,11 +297,18 @@ fn tree(mut args: Args) -> Result<(), String> {
         );
         std::thread::sleep(Duration::from_millis(200));
     }
-    let snap = app.snapshot();
-    println!("{}", snap.render());
+    let snap = app.first_look();
+    if snap.nodes.is_empty() {
+        return Err(match ax::screen_locked() {
+            true => ax::LOCKED.into(),
+            false => format!("nothing readable: {}", app.probe()),
+        });
+    }
     if let Err(e) = save_marks(app.pid, &snap.marks()) {
         eprintln!("plunge: could not remember this tree for #N: {e}");
     }
+    drop(app);
+    println!("{}", snap.render());
     eprintln!(
         "{} nodes in {:.1} ms ({} slow reads{})",
         snap.nodes.len(),
@@ -283,11 +316,6 @@ fn tree(mut args: Args) -> Result<(), String> {
         snap.slow_reads,
         if snap.cut { ", cut" } else { "" }
     );
-    if snap.nodes.is_empty() && ax::screen_locked() {
-        eprintln!("{}", ax::LOCKED);
-    } else if snap.nodes.is_empty() {
-        eprintln!("nothing readable: {}", app.probe());
-    }
     Ok(())
 }
 
@@ -296,6 +324,7 @@ fn marks_path(pid: i32) -> Result<PathBuf, String> {
 }
 
 fn save_marks(pid: i32, marks: &[u64]) -> Result<(), String> {
+    sys::forget_ended();
     let text: String = marks.iter().map(|m| format!("{m:x}\n")).collect();
     std::fs::write(marks_path(pid)?, text).map_err(|e| e.to_string())
 }
@@ -339,14 +368,53 @@ fn check_indexes(app: &App, lines: &str, seen: &ax::Snapshot) -> Result<(), Stri
     }
 }
 
+fn only_commands(lines: &str) -> Result<(), String> {
+    let given: Vec<&str> = lines.lines().filter(|l| !l.trim().is_empty()).collect();
+    let unknown: Vec<String> = given
+        .iter()
+        .filter(|l| plan::parse(l).is_none())
+        .map(|l| format!("{:?}", guard::clean(l.trim(), 80)))
+        .collect();
+    match (given.is_empty(), unknown.is_empty()) {
+        (true, _) => Err("nothing to do; give at least one line, for example 'click \"7\"' (plunge act --help lists them)".into()),
+        (_, false) => Err(format!(
+            "nothing was done; these are not plunge commands: {} (plunge act --help lists them)",
+            unknown.join(", ")
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn act(mut args: Args) -> Result<(), String> {
     let window = args.value("--window");
+    let (mut pid, name) = (args.value("--pid"), args.value("--app"));
+    let mut opts = options(&mut args)?;
+    let lines = args.rest.join("\n");
+    only_commands(&lines)?;
+    sys::end_cleanly_on_signals(None);
+    let opens = lines.lines().find_map(plan::parse) == Some(plan::Cmd::Open);
+    if let (true, None, Some(name)) = (opens, &pid, &name)
+        && mcp::may_work().is_ok()
+        && apps::find(name).is_err_and(|e| !e.runs)
+    {
+        let start = Instant::now();
+        hud::listen();
+        opts.listening = true;
+        pid = Some(apps::open_named(name, start + opts.deadline)?.to_string());
+        opts.deadline = opts.deadline.saturating_sub(start.elapsed());
+    }
+    let flags = [("--pid", pid), ("--app", name)];
+    let mut args = Args {
+        rest: flags
+            .into_iter()
+            .filter_map(|(flag, value)| value.map(|v| [flag.to_string(), v]))
+            .flatten()
+            .collect(),
+    };
     let app = target(&mut args)?;
     if let Some(title) = window.as_deref() {
         app.only_window(title);
     }
-    let opts = options(&mut args)?;
-    let lines = args.rest.join("\n");
     let seen = app.snapshot();
     check_indexes(&app, &lines, &seen)?;
     let report = agent::run_script(&app, &lines, &seen, None, "", &opts, agent::new_vault());
@@ -372,47 +440,77 @@ fn pid_file() -> Result<PathBuf, String> {
     Ok(config_dir()?.join("serve.pid"))
 }
 
-fn same_program(pid: i32) -> bool {
-    let canon = |p: &str| std::fs::canonicalize(p).ok();
+fn same_program(path: Option<String>) -> bool {
     let mine = std::env::current_exe()
         .ok()
         .and_then(|p| std::fs::canonicalize(p).ok());
-    sys::exe_path(pid)
-        .and_then(|p| canon(&p))
+    path.and_then(|p| std::fs::canonicalize(p).ok())
         .is_some_and(|p| Some(p) == mine)
+}
+
+fn is_plunge_serve(stream: &UnixStream) -> bool {
+    sys::peer(stream).is_some_and(|peer| {
+        let serves = sys::process_args(peer.pid).and_then(|a| a.into_iter().nth(1));
+        serves.as_deref() == Some("serve") && same_program(peer.path())
+    })
 }
 
 fn via_server(request: &Value, wait: Duration) -> Option<Result<Value, String>> {
     let stream = UnixStream::connect(socket_path().ok()?).ok()?;
-    if !sys::peer_pid(&stream).is_some_and(same_program) {
-        return Some(Err(
-            "the plunge socket is held by a different program; the task was not sent".into(),
-        ));
+    let other =
+        || Err("the plunge socket is held by a different program; the task was not sent".into());
+    if !is_plunge_serve(&stream) {
+        return Some(other());
     }
-    let talk = || -> Result<Value, String> {
-        stream
-            .set_write_timeout(Some(Duration::from_secs(5)))
-            .map_err(|e| e.to_string())?;
+    let mut lines = BufReader::new((&stream).take(MAX_REPLY));
+    let mut next = |wait: Duration| -> Result<Value, String> {
         stream
             .set_read_timeout(Some(wait))
+            .map_err(|e| e.to_string())?;
+        let mut line = String::new();
+        let read = lines.read_line(&mut line).map_err(|e| match e.kind() {
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => NO_ANSWER.into(),
+            _ => e.to_string(),
+        })?;
+        if read == 0 {
+            return Err(HUNG_UP.into());
+        }
+        serde_json::from_str(&line).map_err(|e| format!("bad reply from plunge serve: {e}"))
+    };
+    let mut talk = || -> Result<Value, String> {
+        let greeting = next(wait)?;
+        if !is_plunge_serve(&stream) {
+            return other();
+        }
+        let mut request = request.clone();
+        request["hello"] = greeting["hello"].clone();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(5)))
             .map_err(|e| e.to_string())?;
         let mut out = &stream;
         writeln!(out, "{request}")
             .and_then(|_| out.flush())
             .map_err(|e| e.to_string())?;
-        let mut line = String::new();
-        BufReader::new((&stream).take(MAX_REPLY))
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?;
-        serde_json::from_str(&line).map_err(|e| format!("bad reply from plunge serve: {e}"))
+        next(wait)
     };
     Some(talk())
 }
 
+const NO_ANSWER: &str = "plunge serve did not answer in time; it may be busy, stopped or an older version. Stop it and start it again, or use --local";
+const HUNG_UP: &str = "plunge serve closed the connection without an answer; if it is an older version, stop it and start it again";
+
 struct Caller {
-    pid: i32,
+    peer: sys::Peer,
     path: String,
+    started_as: String,
     trusted: bool,
+}
+
+impl Caller {
+    fn still_there(&self, stream: &UnixStream) -> bool {
+        sys::peer(stream).is_some_and(|now| now == self.peer)
+            && self.peer.path().is_some_and(|p| p == self.path)
+    }
 }
 
 fn caller(stream: &UnixStream) -> Option<Caller> {
@@ -423,12 +521,14 @@ fn caller(stream: &UnixStream) -> Option<Caller> {
         (Some(a), Some(b)) => a == b,
         _ => false,
     };
-    let still_same = peer.path().is_some_and(|p| p == path);
-    Some(Caller {
-        pid: peer.pid,
+    let started_as = sys::process_args(peer.pid).unwrap_or_default().join(" ");
+    let who = Caller {
+        peer,
         path,
-        trusted: same && still_same,
-    })
+        started_as,
+        trusted: same,
+    };
+    who.still_there(stream).then_some(who)
 }
 
 fn read_request(stream: &UnixStream) -> Option<String> {
@@ -450,6 +550,15 @@ fn read_request(stream: &UnixStream) -> Option<String> {
     String::from_utf8(buf[..end].to_vec()).ok()
 }
 
+fn asked(stream: &UnixStream) -> Option<(Caller, String)> {
+    let who = caller(stream)?;
+    let hello = sys::no_one_guesses().ok()?;
+    writeln!(&*stream, "{}", json!({"hello": hello})).ok()?;
+    let line = read_request(stream)?;
+    let answers = serde_json::from_str::<Value>(&line).is_ok_and(|req| req["hello"] == hello);
+    (answers && who.still_there(stream)).then_some((who, line))
+}
+
 struct Server {
     model: Arc<model::Model>,
     apps: HashMap<i32, App>,
@@ -459,7 +568,7 @@ struct Server {
 }
 
 impl Server {
-    fn handle(&mut self, line: &str, who: &Caller) -> Value {
+    fn handle(&mut self, line: &str, who: &Caller, stream: &UnixStream) -> Value {
         let fail = |e: &str| json!({"ok": false, "error": e});
         let Ok(req) = serde_json::from_str::<Value>(line) else {
             return fail("bad request");
@@ -482,19 +591,19 @@ impl Server {
         }
         let pid = match (pid, &name) {
             (Some(p), _) => p as i32,
-            (None, Some(name)) => match pid_of(name) {
+            (None, Some(name)) => match apps::find(name) {
                 Ok(p) => p,
-                Err(e) => return fail(&e),
+                Err(e) => return fail(&e.why),
             },
             _ => return fail("give either app or a valid pid"),
         };
-        let Some(target_path) = sys::exe_path(pid) else {
+        let Some(target_path) = sys::app_path(pid) else {
             return fail("no running process with that pid");
         };
         let caller_name = guard::clean(&ax::display_name(&who.path), 60);
         eprintln!(
             "plunge serve: task from pid {} ({}{}): {}",
-            who.pid,
+            who.peer.pid,
             guard::clean(&who.path, 120),
             if who.trusted {
                 ", same terminal"
@@ -514,13 +623,13 @@ impl Server {
                     "tasks from other programs were refused a moment ago; try again later",
                 );
             }
-            let signed = sys::verified_signer(who.pid)
-                .map_or("signature not verified".to_string(), |s| {
-                    format!("signed by {s}")
-                });
             let lines = vec![
                 "A program that is not your terminal wants plunge to operate an app.".to_string(),
-                format!("Program ({signed}): {}", sys::bundle_of(&who.path)),
+                format!("Program: {}", guard::clean(&who.path, 300)),
+                format!(
+                    "It says it was started as: {}",
+                    guard::clean(&who.started_as, 300)
+                ),
                 format!(
                     "Target ({}): {}",
                     sys::verified_signer(pid)
@@ -531,12 +640,16 @@ impl Server {
                 ),
                 format!("Task: {task}"),
             ];
+            hud::begin();
             if !secret::confirm("other-program", &lines, secret::CONFIRM_WAIT) {
                 self.denied.insert(who.path.clone(), Instant::now());
                 return fail("the user did not allow a task from another program");
             }
+            if !who.still_there(stream) {
+                return fail("the program that asked changed while the user was asked");
+            }
         }
-        let fresh = |a: &App| sys::exe_path(pid).is_some_and(|p| p == a.path);
+        let fresh = |a: &App| sys::still_at(pid, &a.path);
         if !self.apps.get(&pid).is_some_and(fresh) {
             self.sessions.remove(&pid);
             match App::new(pid) {
@@ -559,9 +672,13 @@ impl Server {
             } else {
                 Mode::Fast
             },
-            confirm: Confirm::Dialog,
+            confirm: match self.auto_yes && who.trusted {
+                true => Confirm::Caller,
+                false => Confirm::Person,
+            },
             approve_risky: self.auto_yes && who.trusted,
             allow_saved_logins: who.trusted && default_model(),
+            model_host: self.model.host(),
             deadline: req["deadline"]
                 .as_u64()
                 .map(Duration::from_secs)
@@ -616,9 +733,7 @@ fn watch_disconnect(
 
 fn serve(mut args: Args) -> Result<(), String> {
     let auto_yes = args.flag("--yes");
-    if !ax::trusted() {
-        return Err("this terminal has no Accessibility permission".into());
-    }
+    mcp::may_work()?;
     let path = socket_path()?;
     if UnixStream::connect(&path).is_ok() {
         return Err(
@@ -629,7 +744,8 @@ fn serve(mut args: Args) -> Result<(), String> {
     let listener = sys::with_umask(0o177, || UnixListener::bind(&path))
         .map_err(|e| format!("cannot listen on {}: {e}", path.display()))?;
     sys::stop_on_usr1();
-    sys::stop_on_ctrl_c();
+    sys::end_cleanly_on_signals(None);
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -640,8 +756,9 @@ fn serve(mut args: Args) -> Result<(), String> {
         .map_err(|e| format!("cannot write the pid file: {e}"))?;
     let model = Arc::new(model::Model::from_env()?);
     eprintln!(
-        "plunge serve: {} warm in {:.0} ms",
+        "plunge serve: {} at {} steers and gets each app's screen as text; warm in {:.0} ms",
         model.name,
+        model.host(),
         model.warm_pair().as_secs_f64() * 1000.0
     );
     let keeper = Arc::clone(&model);
@@ -652,7 +769,7 @@ fn serve(mut args: Args) -> Result<(), String> {
         }
     });
     eprintln!(
-        "plunge serve: listening on {}{}; plunge stop or Ctrl-C stops a running task",
+        "plunge serve: listening on {}{}; plunge stop stops a running task, Ctrl-C ends the server",
         path.display(),
         if auto_yes {
             " (--yes: risky steps from this terminal run without asking)"
@@ -667,9 +784,17 @@ fn serve(mut args: Args) -> Result<(), String> {
         denied: HashMap::new(),
         auto_yes,
     };
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
-        sys::CANCEL.store(false, Ordering::SeqCst);
+    while !sys::ENDING.load(Ordering::SeqCst) {
+        let Some([true]) = sys::with_input([listener.as_raw_fd()], Some(LOOK_UP_EVERY)) else {
+            continue;
+        };
+        let Ok((stream, _)) = listener.accept() else {
+            continue;
+        };
+        if stream.set_nonblocking(false).is_err() {
+            continue;
+        }
+        sys::CANCEL.store(sys::ENDING.load(Ordering::SeqCst), Ordering::SeqCst);
         if stream
             .set_read_timeout(Some(Duration::from_secs(2)))
             .is_err()
@@ -679,15 +804,14 @@ fn serve(mut args: Args) -> Result<(), String> {
         {
             continue;
         }
-        let Some(who) = caller(&stream) else { continue };
-        let Some(line) = read_request(&stream).filter(|l| !l.trim().is_empty()) else {
+        let Some((who, line)) = asked(&stream) else {
             continue;
         };
         let done = Arc::new(AtomicBool::new(false));
         let watcher = watch_disconnect(&stream, done.clone());
         let started = Instant::now();
         let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            server.handle(&line, &who)
+            server.handle(&line, &who, &stream)
         }))
         .unwrap_or_else(
             |_| json!({"ok": false, "error": "plunge hit an internal error; the task was stopped"}),
@@ -703,8 +827,8 @@ fn serve(mut args: Args) -> Result<(), String> {
         );
         let mut out = &stream;
         let _ = writeln!(out, "{reply}");
-        sys::CANCEL.store(false, Ordering::SeqCst);
     }
+    let _ = std::fs::remove_file(&path);
     Ok(())
 }
 
@@ -718,8 +842,9 @@ fn stop() -> Result<(), String> {
     let stream = UnixStream::connect(socket_path()?)
         .map_err(|_| "no plunge serve is running".to_string())?;
     let serving = sys::peer_pid(&stream);
+    let ours = is_plunge_serve(&stream);
     drop(stream);
-    if serving != Some(pid) || !same_program(pid) {
+    if serving != Some(pid) || !ours {
         return Err(
             "the running plunge serve does not match its pid file; not sending anything".into(),
         );
@@ -808,11 +933,14 @@ fn keychain_cmd(args: Args) -> Result<(), String> {
     }
 }
 
-fn permission(on: bool, holder: &str, pane: &str) -> String {
+const SCREEN_PAGE: &str =
+    "in System Settings > Privacy & Security > Screen & System Audio Recording";
+
+fn permission(on: bool, holder: &str, page: &str) -> String {
     match on {
         true => format!("on ({holder})"),
         false => {
-            format!("off: turn on {holder} in System Settings > Privacy & Security > {pane}")
+            format!("off: turn on {holder} {page}")
         }
     }
 }
@@ -833,6 +961,9 @@ fn allow(check: bool) -> Result<(), String> {
             code => Err(format!("plunge allow ended with code {code}")),
         };
     }
+    if sys::open_to_others() {
+        return Err(sys::OPEN_TO_OTHERS.into());
+    }
     let accessibility = ax::trusted() || (!check && ax::ask_for_trust());
     let screen = unsafe {
         ffi::CGPreflightScreenCaptureAccess() || (!check && ffi::CGRequestScreenCaptureAccess())
@@ -848,13 +979,51 @@ fn allow(check: bool) -> Result<(), String> {
     );
     println!(
         "accessibility: {}",
-        permission(accessibility, &holder, "Accessibility")
+        permission(accessibility, &holder, sys::ACCESSIBILITY_PAGE)
     );
     println!(
         "screen recording: {}",
-        permission(screen, &holder, "Screen & System Audio Recording")
+        permission(screen, &holder, SCREEN_PAGE)
     );
     Ok(())
+}
+
+const USUAL_PLACES: [&str; 5] = [
+    ".cargo/bin",
+    ".local/bin",
+    "Applications/Plunge.app/Contents/MacOS",
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+];
+
+fn other_versions() -> Vec<(PathBuf, String)> {
+    if sys::own_app() {
+        return Vec::new();
+    }
+    let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
+    let listed = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = std::env::split_paths(&listed).chain(USUAL_PLACES.map(|d| home.join(d)));
+    let mine = std::env::current_exe().ok();
+    let mut seen: Vec<PathBuf> = mine
+        .and_then(|p| std::fs::canonicalize(p).ok())
+        .into_iter()
+        .collect();
+    let mut found = Vec::new();
+    for file in dirs.filter_map(|d| std::fs::canonicalize(d.join("plunge")).ok()) {
+        if !file.is_file() || seen.contains(&file) {
+            continue;
+        }
+        let program = file.to_string_lossy();
+        let said = sys::run_with_its_own_permissions(&program, &["--version"], VERSION_WAIT);
+        let version = said.and_then(|(_, out)| {
+            let text = String::from_utf8_lossy(&out);
+            let version = text.trim().strip_prefix("plunge ")?;
+            (version != env!("CARGO_PKG_VERSION")).then(|| guard::clean(version, 20))
+        });
+        found.extend(version.map(|v| (file.clone(), v)));
+        seen.push(file);
+    }
+    found
 }
 
 fn signing_note() -> String {
@@ -887,7 +1056,7 @@ fn listen(mut args: Args) -> Result<(), String> {
         start.elapsed().as_secs_f64() * 1000.0
     );
     args.rest.push(heard);
-    run(args)
+    main_thread::work_beside(move || run(args), finish)
 }
 
 fn run(mut args: Args) -> Result<(), String> {
@@ -923,7 +1092,9 @@ fn run(mut args: Args) -> Result<(), String> {
             return if reply["ok"] == true {
                 Ok(())
             } else {
-                Err(reply["error"].as_str().unwrap_or("failed").to_string())
+                let lines = reply["error"].as_str().unwrap_or("failed").lines();
+                let lines: Vec<String> = lines.map(|l| guard::clean(l, 2_000)).collect();
+                Err(lines.join("\n"))
             };
         }
     }
@@ -941,14 +1112,20 @@ fn run(mut args: Args) -> Result<(), String> {
     rebuilt.extend(yes.then(|| "--yes".to_string()));
     rebuilt.extend(verbose.then(|| "-v".to_string()));
     let mut args = Args { rest: rebuilt };
+    sys::end_cleanly_on_signals(None);
     let app = target(&mut args)?;
+    let model = model::Model::from_env()?;
+    eprintln!(
+        "plunge: {} at {} steers and gets the app's screen as text",
+        model.name,
+        model.host()
+    );
     let opts = Options {
         allow_saved_logins: default_model(),
+        model_host: model.host(),
         ..options(&mut args)?
     };
-    let model = model::Model::from_env()?;
     model.warm();
-    sys::stop_on_ctrl_c();
     let seen = app.snapshot();
     let report = agent::run(
         &app,
@@ -986,10 +1163,8 @@ fn speed(mut args: Args) -> Result<(), String> {
         .find(&sel, Want::Press)
         .cloned()
         .ok_or("selector matched nothing")?;
-    if guard::risky_text(&format!("{} {}", probe.label, probe.ident))
-        || app.is_dialog_default(&probe.el)
-    {
-        return Err("speed only presses harmless buttons".into());
+    if !app.nothing_to_lose() || app.dialog_open() || !ax::pressable(&probe.role) {
+        return Err("speed presses one button again and again without asking, so it works only on the buttons of Apple's Calculator".into());
     }
     let snaps: Vec<f64> = (0..20)
         .map(|_| app.snapshot().took.as_secs_f64() * 1000.0)
@@ -1061,8 +1236,9 @@ fn watch_goal(
 }
 
 fn bench(mut args: Args) -> Result<(), String> {
-    if !ax::trusted() {
-        return Err("this terminal has no Accessibility permission".into());
+    mcp::may_work()?;
+    if sys::only_a_person_counts() {
+        return Err("bench starts a program that you name, and it would get the permission that plunge holds itself here; run it from a terminal that has the permission".into());
     }
     let fixture = args
         .value("--fixture")
@@ -1096,7 +1272,8 @@ fn bench(mut args: Args) -> Result<(), String> {
                 .map_err(|e| format!("could not start {fixture}: {e}"))?;
             let pid = child.id() as i32;
             let ready = Instant::now();
-            while !ax::has_window(pid) && ready.elapsed() < Duration::from_secs(15) {
+            while !vision::owners(false).contains(&pid) && ready.elapsed() < Duration::from_secs(15)
+            {
                 std::thread::sleep(Duration::from_millis(50));
             }
             std::thread::sleep(Duration::from_millis(300));
@@ -1212,6 +1389,7 @@ fn bench(mut args: Args) -> Result<(), String> {
 }
 
 fn main() {
+    sys::nobody_waits_for_a_crash();
     let mut argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.is_empty() {
         println!("{USAGE}");
@@ -1219,12 +1397,30 @@ fn main() {
     }
     let sub = argv.remove(0);
     let args = Args { rest: argv };
+    let asks_for_help = args.rest.iter().any(|a| a == "--help" || a == "-h");
+    let usage = usage_of(&sub);
+    if asks_for_help && !usage.is_empty() {
+        println!("{usage}");
+        if sub == "act" {
+            println!("\n{}", mcp::ACT_LINES);
+        }
+        return;
+    }
+    if matches!(sub.as_str(), "doctor" | "tree" | "keychain") {
+        sys::end_quietly_when_the_reader_leaves();
+    }
+    if !usage.is_empty()
+        && let Err(e) = args.known(&sub)
+    {
+        eprintln!("plunge: {e}");
+        std::process::exit(1);
+    }
     let result = match sub.as_str() {
         "doctor" => doctor(args),
         "tree" => tree(args),
-        "act" => act(args),
-        "run" => run(args),
-        "serve" => serve(args),
+        "act" => main_thread::work_beside(move || act(args), finish),
+        "run" => main_thread::work_beside(move || run(args), finish),
+        "serve" => main_thread::work_beside(move || serve(args), finish),
         "stop" => stop(),
         "keychain" => keychain_cmd(args),
         "listen" => listen(args),
@@ -1236,7 +1432,8 @@ fn main() {
         "hud" => hud::serve(),
         "mcp" => {
             let mut args = args;
-            mcp::serve(args.flag("--here"))
+            let here = args.flag("--here");
+            main_thread::work_beside(move || mcp::serve(here), finish)
         }
         "speed" => speed(args),
         "bench" => bench(args),
@@ -1253,15 +1450,113 @@ fn main() {
             guard::clean(other, 40)
         )),
     };
-    if let Err(e) = result {
-        eprintln!("plunge: {e}");
-        std::process::exit(1);
-    }
+    finish(result)
+}
+
+fn finish(result: Result<(), String>) -> ! {
+    human::let_input_arrive();
+    std::process::exit(match result {
+        Ok(()) => 0,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "plunge: {e}");
+            1
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn args(given: &[&str]) -> Args {
+        Args {
+            rest: given.iter().map(|a| a.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_task_counts_only_from_the_program_that_answers_the_greeting() {
+        let said = |reply: fn(&str) -> String| {
+            let (server, client) = UnixStream::pair().unwrap();
+            let talk = std::thread::spawn(move || {
+                let early = reply("");
+                if !early.is_empty() {
+                    writeln!(&client, "{early}").unwrap();
+                }
+                let mut line = String::new();
+                BufReader::new(&client).read_line(&mut line).unwrap();
+                let hello = serde_json::from_str::<Value>(&line).unwrap()["hello"].clone();
+                if early.is_empty() {
+                    writeln!(&client, "{}", reply(hello.as_str().unwrap())).unwrap();
+                }
+                client
+            });
+            let got = asked(&server);
+            drop(talk.join().unwrap());
+            got.map(|(who, line)| (who.peer.pid, line))
+        };
+        let answered = said(|hello| match hello {
+            "" => String::new(),
+            _ => json!({"hello": hello, "task": "scroll"}).to_string(),
+        });
+        let (pid, line) = answered.unwrap();
+        assert_eq!(pid, std::process::id() as i32);
+        assert!(line.contains("scroll"));
+        assert!(said(|_| json!({"task": "scroll"}).to_string()).is_none());
+        let wrong = said(|hello| match hello {
+            "" => String::new(),
+            _ => json!({"hello": "0000000000000000", "task": "scroll"}).to_string(),
+        });
+        assert!(wrong.is_none());
+    }
+
+    #[test]
+    fn a_misspelled_option_is_refused() {
+        let e = args(&["--app", "Calculator", "--windw", "x"])
+            .known("tree")
+            .unwrap_err();
+        assert!(e.contains("--windw") && e.contains("--window"), "{e}");
+        assert!(
+            args(&["--app", "X", "--yes", "click \"1\""])
+                .known("act")
+                .is_ok()
+        );
+        assert!(
+            args(&["--app", "X", "type #1 \"--windw\""])
+                .known("act")
+                .is_ok()
+        );
+        assert!(args(&["--here"]).known("mcp").is_ok());
+        assert!(
+            args(&["--pid", "9", "--deadline", "5"])
+                .known("act")
+                .is_ok()
+        );
+        assert!(
+            args(&["--pid", "9", "--mode", "fast"])
+                .known("listen")
+                .is_ok()
+        );
+        assert!(args(&["add", "a.example", "kim"]).known("keychain").is_ok());
+        assert!(args(&["--app", "X", "2 -- 1"]).known("run").is_ok());
+    }
+
+    #[test]
+    fn a_misspelled_command_line_does_nothing() {
+        assert!(only_commands("click \"1\"\nwait 200").is_ok());
+        for lines in ["", "  \n", "click \"1\"\nexpct \"gone\"\nclick \"3\""] {
+            assert!(only_commands(lines).is_err(), "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn every_command_has_its_own_help() {
+        for sub in ["doctor", "tree", "act", "mcp", "run", "keychain"] {
+            assert!(usage_of(sub).contains(sub), "{sub}");
+        }
+        assert_eq!(usage_of("nope"), "");
+        assert!(mcp::ACT_HELP.contains(mcp::ACT_LINES));
+    }
 
     #[test]
     fn numbers_used_by_a_script_are_found() {

@@ -1,0 +1,128 @@
+word	skasuj.
+word	kasuj.
+word	wyczyść.
+word	wyślij.
+word	wysłać.
+word	prześlij.
+word	zapłaty.
+word	płacę.
+word	spłać.
+word	przejdź do płatności
+word	do kasy.
+word	kup.
+word	kupić.
+word	zakup.
+word	wykup.
+word	zamów.
+word	zamówić.
+word	zamawiam.
+word	złóż zamówienie
+word	publikuj.
+word	odpowiedz.
+word	przekaż.
+word	przelej.
+word	przelew.
+word	doładuj.
+word	dodaj środki
+word	zasil konto
+word	wesprzyj.
+word	wspieram.
+word	potwierdź.
+word	zatwierdź.
+word	zaakceptuj.
+word	przyjmij.
+word	zgadzam się
+word	wyrażam zgodę
+word	wyloguj
+word	zainstaluj.
+word	instaluj.
+word	odinstaluj.
+word	pozwól.
+word	pozwalaj.
+word	zezwól.
+word	zezwalaj.
+word	autoryzuj.
+word	subskrybuj.
+word	zasubskrybuj.
+word	anuluj subskrypcję
+word	anuluj zamówienie
+word	zrezygnuj.
+word	wypisz się
+word	do kosza.
+word	^kosz$
+word	opróżnij.
+word	nie zachowuj
+word	nie zapisuj
+word	hasło
+word	zresetuj.
+word	resetuj.
+word	wyzeruj.
+word	uruchom ponownie
+word	zarezerwuj.
+word	rezerwuj.
+word	zaproś.
+word	nadpisz.
+word	zamknij konto
+word	wyrejestruj
+word	usuń
+word	usuwa
+word	potwierdza
+word	akceptuj
+word	kupuj
+word	opublik
+word	zapłać
+word	wypłać
+word	opłać
+word	wymaż
+word	wpłac
+word	dopuszczaj.
+word	dopuść.
+word	wysyłaj.
+order	^wyłącz$
+order	^wyłącz mac
+order	^wyłącz komputer
+order	^zablokuj$
+order	^zablokuj użytkownika
+order	^zablokuj kontakt
+order	^zablokuj osobę
+order	^zablokuj nadawcę
+order	^odblokuj użytkownika
+order	^odblokuj kontakt
+order	^zgłoś.
+order	^opuść.
+order	^dołącz do.
+order	^przyłącz się
+order	^udostępnij$
+order	^udostępnij ekran
+order	^przestań udostępniać
+order	^odrzuć.
+order	^odmów.
+order	^cofnij zgodę
+order	^odbierz dostęp
+order	^zwróć.
+order	^zrealizuj
+order	^uruchom skrypt
+order	^zastąp$
+order	^zastąp plik
+order	^przywróć ustawienia
+order	^przywróć z.
+order	^dezaktywuj
+order	^wystaw.
+order	^licytuj
+order	^zagłosuj
+order	^obserwuj$
+order	^zadzwoń
+order	^zapisz się
+order	^załóż konto
+order	^utwórz konto
+order	^zarejestruj się
+order	^podpisz.
+order	^sprzedaj
+order	^złóż wniosek
+order	^anuluj rezerwację
+order	^porzuć
+order	^finalizuj
+order	^blokuj nadawcę
+order	^blokuj tego
+calm	opuść tryb
+calm	zgłoś błąd

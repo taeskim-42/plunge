@@ -1,0 +1,598 @@
+# What makes plunge ask before it presses a button. One rule per line: kind, tab, pattern.
+# word    asks wherever it stands in a label. Every word of 0.1.1 stays: a newer plunge never asks less.
+# (names, phrases that hold such a word by accident like "border" and "order", are the ones of 0.1.1, in 0.1.1.txt)
+# order   an instruction that asks when a part of the label starts or ends with it: "deploy", "block"
+# calm    a phrase in which an order is only a name ("deploy key"); it counts only where a part of the label ends with it, and never silences a word
+# Pattern: ^x starts the label, x$ ends it, x. ends the word; otherwise x may go on ("^restart" also finds "restarting").
+# A minus after the kind (word-) means x may also start inside a word, as in Korean, Japanese and Chinese.
+# For orders a label is cut at commas, slashes, dashes, arrows, line breaks and words such as "and"; every part is judged on its own.
+word-	send
+word-	delete
+word-	remove
+word-	pay
+word-	buy
+word-	purchase
+word-	order
+word-	transfer
+word-	password
+word-	erase
+word-	trash
+word-	submit
+word-	confirm
+word-	publish
+word-	checkout
+word-	post
+word-	reply
+word-	forward
+word-	signout
+word-	sign out
+word-	logout
+word-	log out
+word-	install
+word-	allow
+word-	unsubscribe
+word-	withdraw
+word-	approve
+word-	agree
+word-	subscribe
+word-	donate
+word-	accept
+word-	authorize
+word-	don't save
+word-	dont save
+word-	empty bin
+word-	move to bin
+word-	proceed
+word-	unsafe
+word-	discard
+word-	reset
+word-	overwrite
+word-	deactivate
+word-	wipe
+word-	close account
+word-	clear history
+word-	clear data
+word-	clear all
+word-	shut down
+word-	restart now
+word-	restart your
+word-	book now
+word-	place bid
+word-	bid now
+word-	tweet
+word-	terminate
+word-	revoke
+word-	send invite
+word-	invite people
+word-	invite friends
+word-	check out
+word-	make public
+word-	cancel subscription
+word-	cancel plan
+word-	share now
+word-	share post
+word	^share$
+word	^upload$
+word	^deploy$
+word-	passwd
+order	^share$
+order	^upload$
+order	^deploy$
+order	^deploy.
+order	^redeploy
+order	^re deploy
+order	^roll back
+order	^rollback
+order	^revert.
+order	^undeploy
+order	^merge.
+order	^auto merge
+order	^rebase.
+order	^squash.
+order	^force.
+order	^push to
+order	^push changes
+order	^go live
+order	^launch campaign
+order	^launch instance
+order	^ship it
+order	^release now
+order	^release to
+order	^promote.
+order	^demote.
+order	^run.
+order	^rerun
+order	^re run
+order	^trigger.
+order	^retry job
+order	^retry migration
+order	^retry pipeline
+order	^retry downstream
+order	^retry deployment
+order	^retry session
+order	^retry validation
+order	^restart.
+order	^reboot
+order	^start migration
+order	^start import
+order	^start cleanup
+order	^start merge
+order	^start sharing
+order	^start update
+order	^start instance
+order	^start server
+order	^start stream
+order	^start broadcast
+order	^start call
+order	^stop environment
+order	^stop unused
+order	^stop this
+order	^stop all
+order	^stop pipeline
+order	^stop delivery
+order	^stop server
+order	^stop instance
+order	^stop service
+order	^stop container
+order	^stop sharing
+order	^pause indexing
+order	^pause delivery
+order	^pause selected
+order	^pause subscription
+order	^pause campaign
+order	^cancel all
+order	^cancel your
+order	^cancel my
+order	^cancel the running
+order	^cancel this
+order	^cancel job
+order	^cancel run
+order	^cancel pipeline
+order	^cancel downstream
+order	^cancel build
+order	^cancel deployment
+order	^cancel import
+order	^cancel process
+order	^cancel auto
+order	^cancel account
+order	^cancel booking
+order	^cancel reservation
+order	^cancel appointment
+order	^cancel membership
+order	^cancel meeting
+order	^cancel event
+order	^cancel donation
+order	^complete cancellation
+order	^block.
+order	^unblock.
+order	^ban.
+order	^unban.
+order	^kick.
+order	^disinvite
+order	^suspend.
+order	^unsuspend
+order	^silence.
+order	^unsilence
+order	^undo suspension
+order	^undo limit
+order	^undo domain
+order	^report.
+order	^leave.
+order	^join.
+order	^ask to join
+order	^request access
+order	^request to
+order	^request admin
+order	^deny.
+order	^decline.
+order	^reject.
+order	^refuse.
+order	^grant.
+order	^give approval
+order	^give access
+order	^make admin
+order	^make owner
+order	^make primary
+order	^make all
+order	^make banner
+order	^make moderator
+order	^make host
+order	^make private
+order	^change ownership
+order	^change owner
+order	^assign role
+order	^unassign.
+order	^unlink.
+order	^unshare
+order	^unpair
+order	^unregister.
+order	^rotate access
+order	^rotate api
+order	^rotate key
+order	^rotate secret
+order	^rotate token
+order	^rotate encryption
+order	^rotate credential
+order	^rotate certificate
+order	^regenerate access
+order	^regenerate token
+order	^regenerate api
+order	^regenerate key
+order	^regenerate secret
+order	^regenerate credential
+order	^regenerate url
+order	^regenerate invite
+order	^regenerate link
+order	^regenerate recovery
+order	^invalidate
+order	^reissue
+order	^disable 2fa
+order	^disable two
+order	^disable mfa
+order	^disable account
+order	^disable user
+order	^disable feature
+order	^disable security
+order	^disable protection
+order	^disable auth
+order	^disable firewall
+order	^disable encryption
+order	^disable email token
+order	^disable sso
+order	^disable backup
+order	^turn off two
+order	^turn off 2fa
+order	^turn off protection
+order	^turn off firewall
+order	^turn off encryption
+order	^turn off find my
+order	^temporarily disable
+order	^enable maintenance
+order	^enable read only
+order	^enable auto dev
+order	^activate account
+order	^activate subscription
+order	^activate access
+order	^activate card
+order	^activate license
+order	^activate campaign
+order	^archive group
+order	^archive project
+order	^archive topic
+order	^archive repo
+order	^archive channel
+order	^archive organization
+order	^archive team
+order	^archive selected
+order	^archive design
+order	^unarchive.
+order	^restore.
+order	^close issue
+order	^close pull
+order	^close merge
+order	^close topic
+order	^close report
+order	^close milestone
+order	^close temporarily
+order	^close with
+order	^close ticket
+order	^close poll
+order	^close position
+order	^close discussion
+order	^close the account
+order	^close my account
+order	^reopen.
+order	^lock conversation
+order	^lock discussion
+order	^lock the
+order	^lock topic
+order	^lock account
+order	^lock user
+order	^lock issue
+order	^unlock conversation
+order	^unlock discussion
+order	^unlock topic
+order	^unlock account
+order	^unlock user
+order	^unlock file
+order	^purge.
+order	^truncate
+order	^drop table
+order	^drop database
+order	^drop index
+order	^flush
+order	^destroy
+order	^kill.
+order	^forget room
+order	^forget this
+order	^forget device
+order	^forget network
+order	^expunge
+order	^clean up environment
+order	^clear cache
+order	^clear runner
+order	^clear penalty
+order	^clear notifications
+order	^clear call
+order	^clear browsing
+order	^end poll
+order	^end group
+order	^end call
+order	^end meeting
+order	^end subscription
+order	^end membership
+order	^follow.
+order	^unfollow.
+order	^vote.
+order	^upvote.
+order	^downvote.
+order	^boost.
+order	^unboost.
+order	^reblog.
+order	^rsvp
+order	^notify.
+order	^warn.
+order	^call$
+order	^call me
+order	^call back
+order	^call again
+order	^call now
+order	^video call$
+order	^voice call$
+order	^audio call$
+order	^answer.
+order	^facetime$
+order	^sell.
+order	^trade.
+order	^swap.
+order	^stake.
+order	^unstake
+order	^deposit.
+order	^invest.
+order	^redeem.
+order	^claim.
+order	^refund.
+order	^charge.
+order	^cash out
+order	^top up
+order	^add funds
+order	^add money
+order	^borrow
+order	^lend.
+order	^bid.
+order	^place a
+order	^place bet
+order	^pledge.
+order	^leave a tip
+order	^reserve.
+order	^book a.
+order	^book appointment
+order	^book flight
+order	^book room
+order	^book table
+order	^book ticket
+order	^book hotel
+order	^renew.
+order	^reinstate
+order	^sign$
+order	^sign now
+order	^sign document
+order	^sign contract
+order	^sign here
+order	^e sign
+order	^create account
+order	^create an account
+order	^create my account
+order	^create your account
+order	^register$
+order	^register now
+order	^sign up$
+order	^sign up now
+order	^open an account
+order	^open account
+order	^convert to public
+order	^turn into memoriam
+order	^share again
+order	^share key.
+order	^share location
+order	^move followers
+order	^verify bank
+order	^commit.
+order	^sync fork
+order	^sync all
+order	^sync changes
+order	^import repositories
+order	^import group
+order	^FaceTime$
+order	^add tip
+order	^start membership
+order	^start my membership
+order	^start free trial
+order	^start your free trial
+order	^start my free trial
+order	^start trial
+order	^start your trial
+order	^try free
+order	^try for free
+order	^try it free
+order	^upgrade.
+order	^go premium
+order	^go pro$
+order	^get premium
+order	^extend subscription
+order	^extend plan
+order	^extend rental
+order	^bet$
+order	^bet now
+order	^place a bet
+order	^book$
+order	^book this
+order	^book your
+order	^rent$
+order	^rent now
+order	^rent this
+order	^rent movie
+order	^rent or
+order	^lease now
+order	^issue refund
+order	^request refund
+order	^request a refund
+order	^list item for sale
+order	^list for sale
+order	^list it for sale
+order	^exchange$
+order	^exchange now
+order	^exchange currency
+order	^convert currency
+order	^gift$
+order	^gift this
+order	^gift now
+order	^give as
+order	^apply now
+order	^apply for
+order	^format disk
+order	^format drive
+order	^format volume
+order	^format partition
+order	^format card
+order	^format sd
+order	^format usb
+order	^format storage
+order	^format device
+order	^reformat
+order	^shred
+order	^empty recycle
+order	^replace$
+order	^replace file
+order	^replace all
+order	^replace existing
+order	^replace anyway
+order	^forget$
+order	^forget all
+order	^comment$
+order	^add comment$
+order	^add a comment$
+order	^create share
+order	^create a share
+order	^create a new share
+order	^create public link
+order	^create a public link
+order	^create link$
+order	^save share
+order	^update share
+order	^share link$
+order	^share screen$
+order	^share your screen
+order	^share my screen
+order	^start live
+order	^hand in
+order	^turn in$
+order	^turn in assignment
+order	^release$
+order	^release version
+order	^set to public
+order	^set as public
+order	^change to public
+order	^invite.
+order	^dial$
+order	^dial now
+order	^cast vote
+order	^cast your vote
+order	^disconnect device
+order	^disconnect all device
+order	^open anyway
+order	^continue anyway
+order	^run anyway
+calm	deploy key
+calm	deploy token
+calm	deploy freeze
+calm	deploy option
+calm	deploy board
+calm	merge conflict
+calm	merge detail
+calm	merge option
+calm	merge check
+calm	merge cells
+calm	merge layers
+calm	merge request setting
+calm	merge method
+calm	run id
+calm	report a bug
+calm	report a problem
+calm	report an issue
+calm	report bug
+calm	report history
+calm	leave feedback
+calm	leave note
+calm	leave a comment
+calm	leave comment
+calm	leave a review
+calm	leave admin mode
+calm	block list
+calm	block editor
+calm	block quote
+calm	block domain list
+calm	follow link
+calm	follow system
+calm	follow request
+calm	follow recommendation
+calm	restore default
+calm	restore window
+calm	restore down
+calm	restore tab
+calm	restore zoom
+calm	commit graph
+calm	commit history
+calm	commit message
+calm	commit list
+calm	leave on server
+calm	leave at
+calm	run time
+calm	swap unit
+calm	swap column
+calm	swap row
+calm	report duration
+calm	follow up
+calm	follow focus
+calm	follow keyboard
+calm	join window
+calm	merge all windows
+calm	merge windows
+calm	force click
+calm	charge limit
+calm	cancel all download
+calm	restore initial
+calm	restore standard
+calm	reserve address
+calm	^merge requests
+calm	^merge request$
+calm	merge requests$
+calm	reopen closed
+calm	reopen last
+calm	reopen tab
+calm	reopen window
+calm	reopen all windows
+calm	reopen all tabs
+calm	^merge & center$
+calm	^merge and center$
+calm	^merge across$
+calm	refund policy
+calm	refund status
+calm	refund history
+calm	answer key
+calm	answer sheet
+calm	trade show
+calm	swap file
+calm	join line
+calm	join path
+calm	kick drum
+calm	block schedule
+calm	claim to fame
+calm	invite only
+calm	invite link
+calm	invite code
+calm	upgrade guide
+calm	upgrade note
+calm	upgrade history
+calm	upgrade instruction
+calm	restore default zoom

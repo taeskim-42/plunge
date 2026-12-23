@@ -1,0 +1,965 @@
+word	enviar
+word	envía.
+word	envíe.
+word	eliminar
+word	elimina.
+word	elimine.
+word	borrar
+word	borra.
+word	borre.
+word	suprimir
+word	suprime.
+word	suprima.
+word	quitar
+word	quita.
+word	quite.
+word	pagar
+word	paga.
+word	pague.
+word	pago.
+word	comprar
+word	compra.
+word	compre.
+word	pedido.
+word	hacer pedido
+word	pedir ahora
+word	pedir ya
+word	transferir
+word	transfiere.
+word	transfiera.
+word	contraseña
+word	papelera
+word	vaciar
+word	vacía.
+word	confirmar
+word	confirma.
+word	publicar
+word	^publica.
+word	publique.
+word	responder
+word	responde.
+word	responda.
+word	reenviar
+word	reenvía.
+word	reenvíe.
+word	cerrar sesión
+word	cerrar la sesión
+word	cierra sesión
+word	cierra la sesión
+word	^salir.
+word	salir de la cuenta
+word	salir de mi cuenta
+word	instalar
+word	instala.
+word	instale.
+word	permitir
+word	permite.
+word	permita.
+word	suscrib
+word	anular suscripción
+word	anular la suscripción
+word	cancelar suscripción
+word	cancelar la suscripción
+word	darse de baja
+word	dar de baja
+word	darme de baja
+word	retirar
+word	aprobar
+word	aprueba.
+word	apruebe.
+word	aceptar
+word	acepta.
+word	acepte.
+word	acepto.
+word	autorizar
+word	autoriza.
+word	autorice.
+word	donar
+word	dona.
+word	hacer una donación
+word	solicitar
+word	solicita.
+word	solicite.
+word	reservar
+word	^reserva.
+word	no guardar
+word	estoy de acuerdo
+word	tramitar
+word	finalizar compra
+word	no seguro
+word	descartar
+word	descarta.
+word	restablecer
+word	restablece.
+word	sobrescribir
+word	desactivar cuenta
+word	desactivar la cuenta
+word	cerrar cuenta
+word	cerrar la cuenta
+word	pujar
+word	regalar
+word	liquidar
+word	liquida.
+word	eliminación.
+word	borrado.
+word	envío de dinero
+word	invitar.
+word	hacer público
+word	^compartir$
+word	^comparte$
+word	^desplegar$
+word	^subir$
+order	^compartir$
+order	^comparte$
+order	^desplegar$
+order	^subir$
+order	^desplegar
+order	^redesplegar
+order	^implementar
+order	^reimplementar
+order	^pasar a producción
+order	^revertir
+order	^revierte.
+order	^fusionar
+order	^fusiona.
+order	^rebase
+order	^reorganizar rama
+order	^reorganizar sin
+order	^hacer push
+order	^hacer merge
+order	^hacer commit
+order	^hacer rollback
+order	^forzar
+order	^promover
+order	^promocionar
+order	^despublicar
+order	^cancelar publicación
+order	^anular publicación
+order	^deshacer cambios
+order	^deshacer fusión
+order	^deshacer despliegue
+order	^deshacer envío
+order	^deshacer impulso
+order	^deshacer suspensión
+order	^deshacer bloqueo
+order	^deshacer revocación
+order	^deshacer la revocación
+order	^deshacer formato wiki
+order	^volver a implementar
+order	^volver a desplegar
+order	^volver a lanzar
+order	^volver a ejecutar
+order	^volver a iniciar
+order	^volver a abrir
+order	^volver a llamar
+order	^volver a unirse
+order	^volver a generar
+order	^volver a intentar el
+order	^volver a intentar la
+order	^volver a la ubicación original
+order	^volver a$
+order	^volver al original
+order	^reintentar job
+order	^reintentar trabajo
+order	^reintentar sesión
+order	^reintentar pipeline
+order	^reintentar migración
+order	^reintentar validación
+order	^reintentar el.
+order	^reintentar la.
+order	^ejecutar
+order	^ejecuta.
+order	^ejecute.
+order	^relanzar
+order	^disparar
+order	^desencadenar
+order	^reiniciar
+order	^reinicia.
+order	^reinicie.
+order	^iniciar migración
+order	^iniciar la migración
+order	^iniciar importación
+order	^iniciar limpieza
+order	^iniciar el tren
+order	^iniciar tren
+order	^iniciar actualización
+order	^iniciar despliegue
+order	^iniciar pipeline
+order	^iniciar servi
+order	^iniciar el servi
+order	^iniciar instancia
+order	^iniciar contenedor
+order	^iniciar transmisión
+order	^iniciar directo
+order	^iniciar en vivo
+order	^iniciar llamada
+order	^iniciar videollamada
+order	^empezar a compartir
+order	^empezar a transmitir
+order	^detener entorno
+order	^detener este entorno
+order	^detener todo
+order	^detener pipeline
+order	^detener entrega
+order	^detener servi
+order	^detener el servi
+order	^detener instancia
+order	^detener contenedor
+order	^detener trabajo
+order	^detener job
+order	^parar entorno
+order	^parar servi
+order	^parar todo
+order	^parar de compartir
+order	^pausar indexa
+order	^pausar entrega
+order	^pausar selección
+order	^pausar suscripción
+order	^pausar campaña
+order	^pausar pipeline
+order	^pausar la aceptación
+order	^reanudar la aceptación
+order	^reanudar suscripción
+order	^reanudar campaña
+order	^reanudar entrega
+order	^cancelar todo
+order	^cancelar todas
+order	^cancelar el.
+order	^cancelar la.
+order	^cancelar este.
+order	^cancelar esta.
+order	^cancelar mi.
+order	^cancelar tu.
+order	^cancelar su.
+order	^cancelar job
+order	^cancelar trabajo
+order	^cancelar pipeline
+order	^cancelar ejecución
+order	^cancelar implementación
+order	^cancelar despliegue
+order	^cancelar importación
+order	^cancelar migración
+order	^cancelar proceso
+order	^cancelar autofusión
+order	^cancelar suscrip
+order	^cancelar cuenta
+order	^cancelar reserva
+order	^cancelar cita
+order	^cancelar vuelo
+order	^cancelar viaje
+order	^cancelar envío
+order	^cancelar reunión
+order	^cancelar evento
+order	^completar cancelación
+order	^activar cuenta
+order	^activar la cuenta
+order	^activar mi cuenta
+order	^activar tu cuenta
+order	^activar suscripción
+order	^activar acceso$
+order	^activar tarjeta
+order	^activar licencia
+order	^activar campaña
+order	^activar implementación
+order	^activar despliegue
+order	^activar conciliación
+order	^activar modo de mantenimiento
+order	^activar solo lectura
+order	^activar auto dev
+order	^desactivar 2fa
+order	^desactivar autentica
+order	^desactivar la autentica
+order	^desactivar la verificación
+order	^desactivar verificación
+order	^desactivar mi cuenta
+order	^desactivar tu cuenta
+order	^desactivar usuario
+order	^desactivar grupo
+order	^desactivar todos
+order	^desactivar todas
+order	^desactivar función
+order	^desactivar temporalmente
+order	^desactivar protección
+order	^desactivar cortafuegos
+order	^desactivar firewall
+order	^desactivar el firewall
+order	^desactivar encripta
+order	^desactivar cifrado
+order	^desactivar el cifrado
+order	^desactivar buscar mi
+order	^desactivar copia de seguridad
+order	^desactivar enlace
+order	^deshabilitar 2fa
+order	^deshabilitar autentica
+order	^deshabilitar la autentica
+order	^deshabilitar cuenta
+order	^deshabilitar usuario
+order	^deshabilitar todas las llaves
+order	^deshabilitar firewall
+order	^deshabilitar cifrado
+order	^sincronizar todo
+order	^sincronizar cambios
+order	^importar grupo
+order	^importar repositorio
+order	^desinstalar
+order	^desinstala.
+order	^bloquear
+order	^bloquea.
+order	^bloquee a.
+order	^bloquee este
+order	^bloquee al.
+order	^desbloquear.
+order	^desbloquea.
+order	^banear
+order	^desbanear
+order	^vetar
+order	^suspender
+order	^suspende.
+order	^denunciar
+order	^denuncia a
+order	^reportar
+order	^reporta.
+order	^informar
+order	^informa de
+order	^sancionar
+order	^advertir
+order	^degradar
+order	^ascender a.
+order	^echar
+order	^sácame
+order	^invita a.
+order	^silenciar usuario
+order	^silenciar a.
+order	^silenciar al.
+order	^silenciar cuenta
+order	^dejar de seguir
+order	^dejar de compartir
+order	^expulsar usuario
+order	^expulsar miembro
+order	^otorgar
+order	^conceder
+order	^concede.
+order	^conceda.
+order	^dar aprobación
+order	^dar acceso
+order	^dar permiso
+order	^desaprobar
+order	^denegar
+order	^deniega.
+order	^negar acceso
+order	^negar solicitud
+order	^rechazar
+order	^rechaza.
+order	^rechace.
+order	^declinar
+order	^prohibir
+order	^revocar
+order	^revoca.
+order	^desautorizar
+order	^asignar rol
+order	^desasignar
+order	^anular asignación
+order	^unirse
+order	^unirme
+order	^únete
+order	^únase
+order	^entrar en la llamada
+order	^entrar en el grupo
+order	^entrar al grupo
+order	^acceder a la llamada
+order	^acceder a la reunión
+order	^acceder a una red
+order	^pedir$
+order	^pedir acceso
+order	^pedir unirse
+order	^pedir cita
+order	^pedir hora
+order	^pedir turno
+order	^pedir comida
+order	^pedir un.
+order	^pedir una.
+order	^pedir taxi
+order	^pedir prestado
+order	^pedir préstamo
+order	^solicitud de seguimiento$
+order	^hacer admin
+order	^hacer propietario
+order	^hacer moderador
+order	^hacer principal
+order	^hacer todo principal
+order	^hacer privad
+order	^hacer pública
+order	^convertir en admin
+order	^convertir en propietario
+order	^convertir en moderador
+order	^convertir en memorial
+order	^convertir en tema
+order	^convertir en público
+order	^convertir el tema
+order	^elegir como principal
+order	^nombrar admin
+order	^nombrar moderador
+order	^designar
+order	^ceder
+order	^traspasar
+order	^cambiar propietario
+order	^cambiar el propietario
+order	^cambiar de propietario
+order	^cambiar titular
+order	^desvincular
+order	^desenlazar
+order	^desemparejar
+order	^olvidar dispositivo
+order	^olvidar este dispositivo
+order	^olvidar red
+order	^olvidar esta red
+order	^omitir dispositivo
+order	^omitir este dispositivo
+order	^omitir esta red
+order	^compartir clave
+order	^compartir ubicación
+order	^compartir mi ubicación
+order	^compartir hora de llegada
+order	^compartir la llegada
+order	^compartir de nuevo
+order	^migrar seguidores
+order	^mover seguidores
+order	^verificar cuenta bancaria
+order	^rotar token
+order	^rotar clave
+order	^rotar la clave
+order	^rotar secret
+order	^rotar credencial
+order	^rotar certificado
+order	^rotar llave
+order	^girar clave
+order	^girar token
+order	^regenerar
+order	^regenera.
+order	^invalidar
+order	^actualizar clave de cifrado
+order	^abandonar
+order	^abandona.
+order	^abandone.
+order	^dejar$
+order	^salir$
+order	^salir del.
+order	^salir de la.
+order	^sal del grupo
+order	^colgar.
+order	^dejar el grupo
+order	^dejar el proyecto
+order	^dejar el equipo
+order	^dejar la organización
+order	^dejar la conversación
+order	^dejar la llamada
+order	^dejar la reunión
+order	^dejar grupo
+order	^dejar proyecto
+order	^dejar organización
+order	^dejar equipo
+order	^dejar propina
+order	^cerrar tema
+order	^cerrar el tema
+order	^cerrar hilo
+order	^cerrar informe
+order	^cerrar denuncia
+order	^cerrar hito
+order	^cerrar incidencia
+order	^cerrar issue
+order	^cerrar ticket
+order	^cerrar caso
+order	^cerrar encuesta
+order	^cerrar la encuesta
+order	^cerrar votación
+order	^cerrar debate
+order	^cerrar discusión
+order	^cerrar solicitud de
+order	^cerrar temporalmente
+order	^cerrar posición
+order	^cerrar mi cuenta
+order	^cerrar tu cuenta
+order	^cerrar todas las sesiones
+order	^cerrar otras sesiones
+order	^finalizar
+order	^terminar
+order	^archivar
+order	^desarchivar
+order	^restaurar
+order	^restaura.
+order	^reabrir
+order	^recuperar el acceso
+order	^recuperar acceso
+order	^recuperar cuenta
+order	^reactivar
+order	^purgar
+order	^vacíe
+order	^destruir
+order	^limpiar entorno
+order	^limpiar notificaciones
+order	^limpiar caché
+order	^limpiar la caché
+order	^limpiar historial
+order	^limpiar el historial
+order	^limpiar datos
+order	^limpiar todo
+order	^limpiar registro de llamadas
+order	^seguir
+order	^sigue a.
+order	^siga a.
+order	^síguenos
+order	^sígueme
+order	^votar
+order	^vota.
+order	^vote.
+order	^impulsar
+order	^avisar
+order	^notificar
+order	^tuitear
+order	^retuitear
+order	^transmitir en
+order	^emitir en
+order	^llamar
+order	^llámame
+order	^llámanos
+order	^llama a.
+order	^llama ahora
+order	^llame.
+order	^llamada$
+order	^llamada de voz$
+order	^llamada de vídeo$
+order	^videollamada$
+order	^contestar
+order	^contesta.
+order	^atender
+order	^devolver
+order	^hacer una llamada
+order	^mandar.
+order	^manda.
+order	^mande.
+order	^vender
+order	^vende.
+order	^intercambiar
+order	^intercambia.
+order	^cambiar divisa
+order	^apuesta ahora
+order	^depositar
+order	^deposita.
+order	^deposite.
+order	^canjear
+order	^canjea.
+order	^canjee.
+order	^reclamar
+order	^reclama.
+order	^reembolsar
+order	^cobrar
+order	^prestar
+order	^tomar prestado
+order	^amortizar
+order	^renovar
+order	^renueva.
+order	^renueve.
+order	^firmar
+order	^firma aquí
+order	^firma ahora
+order	^firme aquí
+order	^adquirir
+order	^adquiere.
+order	^adquiera.
+order	^contratar
+order	^contrata.
+order	^contrate.
+order	^abonar
+order	^ofertar
+order	^invertir en
+order	^invertir ahora
+order	^invertir dinero
+order	^invierte.
+order	^invierta.
+order	^ingresar dinero
+order	^ingresar saldo
+order	^ingresar fondos
+order	^ingresar efectivo
+order	^recargar saldo
+order	^recargar cuenta
+order	^recargar la cuenta
+order	^recargar tarjeta
+order	^recargar mi.
+order	^recargar crédito
+order	^recargar móvil
+order	^recargar celular
+order	^añadir saldo
+order	^añadir fondos
+order	^añadir dinero
+order	^agregar saldo
+order	^agregar fondos
+order	^agregar dinero
+order	^cargar saldo
+order	^hacer una oferta
+order	^hacer una puja
+order	^hacer una apuesta
+order	^hacer una reserva
+order	^hacer staking
+order	^hacer check in
+order	^hacer bizum
+order	^realizar una reserva
+order	^realizar reserva
+order	^efectuar
+order	^proceder
+order	^pasar por caja
+order	^ordenar ahora
+order	^ordenar comida
+order	^agendar cita
+order	^programar cita
+order	^reserve.
+order	^crear cuenta
+order	^crear una cuenta
+order	^crear mi cuenta
+order	^crear tu cuenta
+order	^crear nueva cuenta
+order	^abrir cuenta
+order	^abrir una cuenta
+order	^registrarse
+order	^registrarme
+order	^regístrate
+order	^regístrese
+order	^inscribirse
+order	^inscribirme
+order	^inscríbete
+order	^darse de alta
+order	^date de alta
+order	^apúntate
+order	^apuntarse
+order	^lanzar a producción
+order	^lanzar ahora
+order	^lanzar campaña
+order	^lanzar la campaña
+order	^lanzar instancia
+order	^lanzar versión
+order	^subir a producción
+order	^cambiar propiedad.
+order	^cambiar la propiedad.
+order	^cambiar de titular
+order	^cancelar orden.
+order	^anular la.
+order	^anular el.
+order	^anular mi.
+order	^anular tu.
+order	^anular su.
+order	^anular reserva
+order	^anular cita
+order	^anular billete
+order	^anular factura
+order	^cancelar las.
+order	^cancelar los.
+order	^cancelar plan
+order	^cancelar contrato
+order	^cancelar membresía
+order	^cancelar donación
+order	^cancelar servicio
+order	^cancelar inscripción
+order	^cancela tu.
+order	^cancela la.
+order	^cancela el.
+order	^cancele su.
+order	^deja de seguir
+order	^deja de compartir
+order	^eliminal
+order	^borral
+order	^bloqueal
+order	^denuncial
+order	^reportal
+order	^compral
+order	^pagal
+order	^envial
+order	^publical
+order	^reserval
+order	^cancelal
+order	^siguel
+order	^retira tu
+order	^retire su
+order	^extraer dinero
+order	^extraer efectivo
+order	^firma el.
+order	^firma la.
+order	^firma tu.
+order	^firme el.
+order	^firme la.
+order	^firme su.
+order	^crea tu cuenta
+order	^crea una cuenta
+order	^cree su cuenta
+order	^cree una cuenta
+order	^abre tu cuenta
+order	^abre una cuenta
+order	^abra su cuenta
+order	^abra una cuenta
+order	^registrar cuenta
+order	^registrar una cuenta
+order	^registrarte
+order	^apuntarme
+order	^unirte
+order	^entrar en la reunión
+order	^entrar a la reunión
+order	^entrar a la llamada
+order	^ingresar a la reunión
+order	^ingresar a la llamada
+order	^ingresar al grupo
+order	^marcar número
+order	^cortar llamada
+order	^cortar la llamada
+order	^girar dinero
+order	^domiciliar
+order	^pedir reembolso
+order	^pedir devolución
+order	^pedir la devolución
+order	^republicar
+order	^rescindir
+order	^consignar
+order	^aportar
+order	^hacer donación
+order	^hacer depósito
+order	^hacer un depósito
+order	^hacer un retiro
+order	^hacer retiro
+order	^hacer una recarga
+order	^hacer un aporte
+order	^hacer un bizum
+order	^recargar monedero
+order	^recargar billetera
+order	^poner en venta
+order	^poner a la venta
+order	^alquilar.
+order	^rentar.
+order	^ir a la caja$
+order	^ir a caja$
+order	^expulsar a.
+order	^expulsar al.
+order	^expulsar de
+order	^expulsar jugador
+order	^expulsar participante
+order	^disolver el.
+order	^disolver la.
+order	^disolver grupo
+order	^disolver equipo
+order	^matar proceso
+order	^arrancar servi
+order	^arrancar el servi
+order	^arrancar instancia
+order	^arrancar la instancia
+order	^detener la instancia
+order	^detener máquina
+order	^detener la máquina
+order	^detener el contenedor
+order	^detener el trabajo
+order	^detener el pipeline
+order	^detener el entorno
+order	^parar el servi
+order	^parar instancia
+order	^parar la instancia
+order	^iniciar la instancia
+order	^iniciar máquina
+order	^iniciar la máquina
+order	^iniciar el contenedor
+order	^salir de esta conversación
+order	^salir de esta llamada
+order	^salir de esta reunión
+order	^salir de este grupo
+order	^salir de este canal
+order	^salir de este servidor
+order	^salir en directo
+order	^salir en vivo
+order	^dejar el servidor
+order	^dejar servidor
+order	^dejar el canal
+order	^dejar canal
+order	^dejar la comunidad
+order	^dejar comunidad
+order	^rotar las claves
+order	^rotar los secretos
+order	^rotar las credenciales
+order	^transmitir ahora
+order	^hacer dueño
+order	^hacer anfitrión
+order	^desactivar file vault
+order	^desactivar el cortafuegos
+order	^formatear disco
+order	^formatear el disco
+order	^formatear unidad
+order	^cerrar pull
+order	^cerrar merge
+order	^cerrar la solicitud de
+order	^cerrar la incidencia
+order	^cerrar el ticket
+order	^hazte socio
+order	^hazte premium
+order	^hazte miembro
+order	^iniciar prueba
+order	^empezar prueba
+order	^comenzar prueba
+order	^prueba gratis$
+order	^prueba gratuita$
+order	^probar gratis
+order	^mejorar plan
+order	^mejorar el plan
+order	^mejorar a.
+order	^actualizar plan
+order	^actualizar el plan
+order	^pasar a pro
+order	^pasar a premium
+order	^pásate a
+order	^hacer oferta
+order	^hacer apuesta
+order	^arrendar
+order	^limpiar dispositivo
+order	^formatear
+order	^reemplazar
+order	^sustituir$
+order	^olvidar
+order	^cerrar esta sesión
+order	^comentar$
+order	^twittear
+order	^crear enlace
+order	^crear un enlace
+order	^crear un nuevo enlace
+order	^crear recurso compartido
+order	^crear un recurso compartido
+order	^guardar recurso compartido
+order	^actualizar recurso compartido
+order	^entregar$
+order	^entregar tarea
+order	^entregar trabajo
+order	^lanzar$
+order	valores de fábrica
+order	^marcar ahora
+order	^iniciar periodo de prueba
+order	^iniciar período de prueba
+order	^ampliar almacenamiento
+order	^ampliar el almacenamiento
+order	^compartir enlace
+order	^compartir el enlace
+order	^compartir mi.
+order	^compartir con.
+order	^abrir igualmente
+order	^abrir de todos modos
+order	^abrir de todas formas
+order	^continuar igualmente
+order	^continuar de todos modos
+order	^continuar de todas formas
+calm-	salir del modo
+calm	cancelar la descarga
+calm	cancelar la edición
+calm	cancelar la selección
+calm	cancelar la búsqueda
+calm	cancelar todas las descargas
+calm	restaurar valores$
+calm	restaurar valores predeterminados
+calm	restaurar valores por defecto
+calm	restaurar tamaño
+calm	restaurar tipos de letra
+calm	restaurar descarga
+calm	restaurar ventana
+calm	restaurar pestaña
+calm	restaurar zoom
+calm	restaurar el zoom
+calm	restaurar el factor
+calm	finalizar$
+calm	finalizar edición
+calm	finalizar navegación
+calm	finalizar pausa
+calm	finalizar configuración
+calm	terminar$
+calm	terminar edición
+calm	terminar navegación
+calm	terminar configuración
+calm	terminar de.
+calm	terminar más tarde
+calm	archivar$
+calm	archivar mensaje
+calm	archivar correo
+calm	archivar chat
+calm	archivar conversación
+calm	seguir leyendo
+calm	seguir viendo
+calm	seguir escuchando
+calm	seguir usando
+calm	seguir jugando
+calm	seguir comprando
+calm	seguir editando
+calm	seguir actualizando
+calm	seguir duplicando
+calm	seguir compartiendo
+calm	seguir el foco
+calm	seguir con
+calm	seguir sin
+calm	seguir enlace
+calm	seguir sistema
+calm	fusionar todas las ventanas
+calm	fusionar ventanas
+calm	fusionar celdas
+calm	fusionar capas
+calm	reiniciar zoom
+calm	reiniciar filtro
+calm	reiniciar cronómetro
+calm	intercambiar colores
+calm	intercambiar unidades
+calm	intercambiar la fila
+calm	bloquear desplazamiento
+calm	bloquear pantalla
+calm	bloquear nota
+calm	bloquear la app
+calm	bloquear diario
+calm	bloquear orientación
+calm	bloquear columna
+calm	bloquear capa
+calm	desbloquear nota
+calm	desbloquear para ver
+calm	desbloquear pantalla
+calm	desbloquear capa
+calm	desplegar menú
+calm	desplegar lista
+calm	desplegar opciones
+calm	desplegar detalles
+calm	informar de un problema
+calm	informar de un error
+calm	informar de un fallo
+calm	informa de un problema
+calm	reportar un problema
+calm	reportar un error
+calm	reportar problema
+calm	reportar error
+calm	denunciar un error
+calm	firmar para ejecutar
+calm	abandonar sesión de control
+calm	desplegar todo$
+calm	cancelar los cambios
+calm	anular la selección
+calm	anular la edición
+calm	anular la búsqueda
+calm	cancelar las descargas
+calm	seguir navegando
+calm	seguir buscando
+calm	seguir esperando
+calm	seguir explorando
+calm	seguir aprendiendo
+calm	seguir trabajando
+calm	seguir escribiendo
+calm	seguir grabando
+calm	seguir en la.
+calm	seguir en el.
+calm	seguir aquí
+calm	seguir las instrucciones
+calm	siga las instrucciones
+calm	volver a abrir pestaña
+calm	volver a abrir la pestaña
+calm	volver a abrir la última pestaña
+calm	volver a abrir última
+calm	volver a abrir las pestañas
+calm	volver a abrir ventana
+calm	volver a abrir la ventana
+calm	volver a abrir todas las ventanas
+calm	reabrir pestaña
+calm	reabrir la pestaña
+calm	reabrir ventana
+calm	^combinar y centrar$
+calm	seguir reproduciendo

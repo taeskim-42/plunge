@@ -1,0 +1,37 @@
+class Plunge < Formula
+  desc "Fast computer use for macOS through the accessibility tree, as an MCP server"
+  homepage "https://github.com/taeskim-42/plunge"
+  url "https://github.com/taeskim-42/plunge/releases/download/v@VERSION@/plunge-macos-universal.tar.gz"
+  sha256 "@SHA256@"
+  license any_of: ["MIT", "Apache-2.0"]
+
+  depends_on macos: :sonoma
+
+  def install
+    bin.install "plunge"
+    pkgshare.install "licenses"
+  end
+
+  def caveats
+    <<~EOS
+      plunge needs a permission. This command opens the right page of System Settings:
+        open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+      Turn on the program that runs plunge there: your terminal, or the app that
+      hosts your agent. Run `plunge doctor` from there to see its name. Everything
+      that runs in that program can then control the apps on this Mac, too.
+
+      `plunge --version` must print #{version}. If it prints an older number, an
+      older copy comes first in your PATH: remove it (`cargo uninstall plunge`),
+      then add plunge to your agent again. If you had 0.1.0 or 0.1.1, do both even
+      when the number is right: your agent starts the file it was given.
+
+      To add plunge to Claude Code:
+        claude mcp add --scope user plunge -- #{opt_bin}/plunge mcp --here
+    EOS
+  end
+
+  test do
+    ask = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+    assert_match '"observe"', pipe_output("#{bin}/plunge mcp --here", "#{ask}\n", 0)
+  end
+end

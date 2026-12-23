@@ -1,0 +1,130 @@
+word	sterge
+word	eliminati.
+word	indeparteaza
+word	indepartati
+word	suprimati.
+word	goleste
+word	goliti
+word	trimite
+word	plateste
+word	platiti
+word	spre plata
+word	cumpara.
+word	cumparati.
+word	comanda acum
+word	comandati.
+word	plaseaza comanda
+word	finalizeaza comanda
+word	^publica.
+word	si publica.
+word	publicati.
+word	redirectioneaza
+word	redirectionati
+word	redirectionare.
+word	delog
+word	instaleaza
+word	instalati.
+word	dezinstal
+word	permiteti.
+word	permitere.
+word	autorizeaza
+word	autorizati.
+word	aproba.
+word	aprobati.
+word	de acord.
+word	aboneaza
+word	abonati
+word	abonare.
+word	dezabon
+word	anuleaza abonamentul
+word	anulati abonamentul
+word	doneaza
+word	donati.
+word	retrage
+word	nu salva
+word	nu stoca
+word	reporneste
+word	reporniti
+word	repornire.
+word	^rezerva.
+word	rezervati.
+word	suprascrie
+word	inchide contul
+word	inchideti contul
+word	dezactiveaza contul
+word	dezactivati contul
+word	depune.
+word	ma abonez
+word	virament
+word	depuneti.
+word	achita
+word	scoate
+word	muta la cos
+word	mutati in cos
+word	muta in cos
+word	iesire din cont
+word	iesiti din cont
+word	iesi din cont
+word	renunta la modificari
+word	renuntati la modificari
+word	fara salvare
+word	continua la plata
+word	efectueaza plata
+word	finalizati comanda
+word	plasati comanda
+word	anuleaza comanda
+word	deconect
+word	rezilia
+word	^raspunde
+word	achizition
+word	arunca.
+word	aruncati
+order	^comanda$
+order	^iesire$
+order	^opriti partajarea
+order	^invita.
+order	^invitati.
+order	^inlocuieste$
+order	^partajeaza$
+order	^partajati$
+order	^distribuie$
+order	^valorific
+order	^ruleaza.
+order	^rulati.
+order	^restaureaza.
+order	^restaurati.
+order	^inchiriaza
+order	^vinde.
+order	^adauga bani
+order	^adaugati bani
+order	^inscrie te
+order	^creeaza un cont
+order	^incearca gratuit
+order	^urmareste$
+order	^suna$
+order	^blocheaza.
+order	^blocati.
+order	^executati.
+order	^executa.
+order	^opreste mac
+order	^opriti mac
+order	^opriti computerul
+order	^iesiti$
+order	^inlocuiti$
+order	^inlocuiti tot
+order	^alatur
+order	^respinge
+order	^refuza
+order	^revoca
+order	^ramburs
+order	^creeaza cont
+order	^inregistreaza te
+order	^participati
+order	^raporteaza
+order	^raportati
+order	^abandoneaza
+order	^abandonati
+order	^paraseste
+order	^parasiti
+order	^acorda.
+order	^acordati

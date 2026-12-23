@@ -1,0 +1,123 @@
+word	slett.
+word	slette.
+word	fjern.
+word	papirkurv
+word	tøm alt
+word	tøm alle
+word	tøm logg
+word	betal.
+word	betale.
+word	til betaling
+word	til kassen
+word	kjøp.
+word	kjøpe.
+word	bestill.
+word	bestille.
+word	legg inn bestilling
+word	bekreft.
+word	bekrefte.
+word	publiser.
+word	publisere.
+word	logg ut.
+word	logge ut.
+word	logg av.
+word	tillat.
+word	godkjenn.
+word	godta.
+word	godtar.
+word	aksepter.
+word	avslutt abonnement
+word	avslutt medlemskap
+word	avbryt abonnement
+word	avbestill
+word	kanseller abonnement
+word	kanseller bestilling
+word	si opp.
+word	meld av.
+word	meld deg av
+word	doner.
+word	donere.
+word	gi en gave
+word	overfør penger
+word	ta ut penger
+word	sett inn penger
+word	^ikke arkiver.
+word	^ikke lagre.
+word	passord
+word	nullstill.
+word	nullstille.
+word	tilbakestill.
+word	tilbakestille.
+word	start på nytt
+word	omstart.
+word	^slå av$
+word	overskriv.
+word	skriv over.
+word	forkast.
+word	forkaste.
+word	steng konto
+word	avslutt konto
+word	lukk konto
+word	deaktiver konto
+word	lever inn
+word	gi tilgang
+word	fullfør bestilling
+word	fullfør betaling
+word	start abonnement
+order	^tøm$
+order	^tøm papir
+order	^svar$
+order	^svar alle
+order	^svar på
+order	^svar til
+order	^legg ut
+order	^overfør$
+order	^enig$
+order	^ta imot
+order	^slå av mac
+order	^slå av maskinen
+order	^kast endringer
+order	^kast utkast
+order	^erstatt$
+order	^erstatt alle
+order	^erstatt fil
+order	^blokker.
+order	^opphev blokkering
+order	^forlat.
+order	^bli med
+order	^del$
+order	^del posisjon
+order	^slutt å dele
+order	^avslutt deling
+order	^avslå.
+order	^avvis.
+order	^tilbakekall.
+order	^trekk tilbake
+order	^inndra
+order	^refunder
+order	^løs inn
+order	^innløs.
+order	^kjør$
+order	^kjør nå
+order	^kjør skript
+order	^deaktiver$
+order	^gjenopprett$
+order	^gjenopprett sikkerhetskopi
+order	^lei.
+order	^stem$
+order	^følg$
+order	^undertegn
+order	^opprett konto
+order	^registrer deg
+order	^meld deg på
+order	^ring opp
+order	^selg.
+order	^legg inn bud
+order	^lever oppgave
+order	^start mac
+order	^rapporter.
+order	^start maskinen
+order	^kast notat
+order	^del skjerm
+order	^støtt oss
+order	^støtt nå

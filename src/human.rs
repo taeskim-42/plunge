@@ -13,11 +13,15 @@ const HID_STATE: i32 = 1;
 const ANY_INPUT: u32 = u32::MAX;
 pub const KEY_DOWN: u32 = 10;
 const FLAGS_CHANGED: u32 = 12;
+const MOUSE_DOWNS: [u32; 3] = [1, 3, 25];
+const TYPING_AND_MOVING: [u32; 12] = [2, 4, 5, 6, 7, KEY_DOWN, 11, FLAGS_CHANGED, 22, 26, 27, 14];
 const OWN_SLACK: f64 = 0.05;
 const STEP: Duration = Duration::from_millis(50);
 pub const SESSION_TAP: u32 = 1;
 pub const TAIL_APPEND: u32 = 1;
 pub const LISTEN_ONLY: u32 = 1;
+
+const TRAVEL: Duration = Duration::from_millis(150);
 
 static LAST_POST: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -70,6 +74,17 @@ fn since_human(input: Input) -> f64 {
     }
 }
 
+pub fn holds(flags: u64) -> bool {
+    unsafe { CGEventSourceFlagsState(HID_STATE) & flags != 0 }
+}
+
+pub fn clicked_or_swiped(within: f64) -> bool {
+    let last = since(ANY_INPUT);
+    let least = |kinds: &[u32]| kinds.iter().map(|k| since(*k)).fold(f64::MAX, f64::min);
+    let pressed = least(&MOUSE_DOWNS) < within;
+    pressed || last < within && last + OWN_SLACK < least(&TYPING_AND_MOVING)
+}
+
 fn since_ours() -> Option<f64> {
     LAST_POST
         .lock()
@@ -103,8 +118,15 @@ pub fn tag(ev: CGEventRef) {
     }
 }
 
+pub fn let_input_arrive() {
+    let sent = LAST_POST.lock().ok().and_then(|t| *t);
+    let rest = sent.and_then(|t| TRAVEL.checked_sub(t.elapsed()));
+    std::thread::sleep(rest.unwrap_or_default());
+}
+
 extern "C" fn on_key(_: *mut c_void, kind: u32, ev: CGEventRef, info: *mut c_void) -> CGEventRef {
-    if !ev.is_null() && stray_key(kind, unsafe { CGEventGetIntegerValueField(ev, USER_DATA) }) {
+    let from = || unsafe { CGEventGetIntegerValueField(ev, USER_DATA) };
+    if kind == KEY_DOWN && !ev.is_null() && stray_key(kind, from()) {
         unsafe { &*(info as *const AtomicUsize) }.fetch_add(1, Ordering::SeqCst);
     }
     ev
@@ -180,6 +202,17 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_end_waits_for_what_was_just_sent() {
+        *LAST_POST.lock().unwrap() = Some(Instant::now());
+        let start = Instant::now();
+        let_input_arrive();
+        assert!(start.elapsed() >= TRAVEL * 9 / 10);
+        let again = Instant::now();
+        let_input_arrive();
+        assert!(again.elapsed() < TRAVEL / 2);
+    }
 
     #[test]
     fn a_recent_event_that_is_not_ours_means_someone_is_there() {

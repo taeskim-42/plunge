@@ -1,6 +1,8 @@
 mod common;
 
-use common::{Mcp, full_access, hold_clipboard, launch, launch_cold, launch_site, set_clipboard};
+use common::{
+    Mcp, full_access, hold_clipboard, launch, launch_cold, launch_site, set_clipboard, to_front,
+};
 use serde_json::json;
 use std::time::Duration;
 
@@ -101,6 +103,7 @@ fn chrome_pages_are_read_pressed_and_checked() {
         "the number pointed somewhere else after the hold:\n{out}"
     );
 
+    to_front(pid);
     let held = hold_clipboard();
     set_clipboard("2027 시험 제목");
     let (refused, out) = mcp.call(
@@ -145,6 +148,7 @@ fn opening_another_page_counts_as_a_change() {
         json!({"pid": pid, "lines": "click \"여기서 열기\"\nexpect \"둘째 쪽 글\""}),
     );
     assert!(!err, "{out}");
+    to_front(pid);
     let (err, out) = mcp.call("act", json!({"pid": pid, "lines": "front\npress cmd+left\nwait \"새 탭으로 열기\"", "confirm": true}));
     assert!(!err, "{out}");
     let (err, out) = mcp.call(
@@ -184,6 +188,7 @@ fn another_app_turning_full_access_off_does_not_stop_presses() {
     let chrome = launch("flag", LONG);
     let mut mcp = Mcp::start();
     let pid = chrome.pid;
+    to_front(pid);
     let (err, tree) = mcp.call("observe", json!({"pid": pid}));
     assert!(!err && tree.contains("하나 더"), "{tree}");
     for round in 1..=3 {
@@ -200,4 +205,34 @@ fn another_app_turning_full_access_off_does_not_stop_presses() {
         tree.contains("text \"3\""),
         "three presses, not more:\n{tree}"
     );
+}
+
+const COUNTS_KEYS: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>plunge last key</title></head><body>
+<p id="count">0 keys</p>
+<script>
+let n=0;
+addEventListener('keydown',e=>{if(e.key==='Escape'){document.getElementById('count').textContent=(++n)+' keys'}});
+</script></body></html>"#;
+
+#[test]
+#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
+fn a_key_sent_by_the_last_line_arrives_although_plunge_ends() {
+    let chrome = launch("lastkey", COUNTS_KEYS);
+    to_front(chrome.pid);
+    for _ in 0..12 {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_plunge"))
+            .args(["act", "--pid", &chrome.pid.to_string(), "--yes"])
+            .arg("press escape")
+            .env("PLUNGE_HUD", "off")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+    let mut mcp = Mcp::start();
+    let (_, tree) = mcp.call("observe", json!({"pid": chrome.pid}));
+    assert!(tree.contains("12 keys"), "{tree}");
 }

@@ -1,0 +1,128 @@
+word	sil.
+word	silin.
+word	silmek.
+word	kaldır.
+word	kaldırın.
+word	kaldir.
+word	takipçiyi çıkar
+word	kişiyi çıkar
+word	üyeyi çıkar
+word	gruptan çıkar
+word	temizle.
+word	gönder.
+word	gönderin.
+word	öde.
+word	ödeyin.
+word	ödeme yap
+word	ödemeyi
+word	ödemeye
+word	satın al
+word	satin al
+word	hemen al.
+word	alışverişi tamamla
+word	sipariş ver
+word	sipariş et
+word	siparişi ver
+word	siparişi tamamla
+word	siparişi iptal
+word	onayla.
+word	onaylayın.
+word	onaylıyorum
+word	yayınla.
+word	yayınlayın.
+word	yayımla.
+word	yanıtla.
+word	yanıtlayın.
+word	yanıt yaz
+word	cevapla.
+word	ilet.
+word	oturumu kapat.
+word	oturumu kapatın
+word	oturum kapat.
+word	çıkış yap.
+word	çıkış yapın
+word	cikis yap
+word	hesaptan çık
+word	izin ver.
+word	izin verin.
+word	izin verilsin
+word	kabul et
+word	kabul edin
+word	kabul ediyorum
+word	abone ol
+word	aboneliği iptal
+word	aboneliğimi iptal
+word	aboneliği sonlandır
+word	aboneliği yenile
+word	abonelikten
+word	üyeliği iptal
+word	üyeliğimi iptal
+word	bağış
+word	para çek
+word	para yatır
+word	para aktar
+word	havale
+word	çöpe at
+word	çöpe taşı
+word	çöp sepeti
+word	çöp kutusu
+word	boşalt.
+word	parolayı
+word	şifreyi
+word	sıfırla.
+word	sifirla
+word	yeniden başlat.
+word	yeniden başlatın
+word	rezervasyon yap
+word	rezervasyonu iptal
+word	randevu al.
+word	davet et.
+word	davet edin
+word	üzerine yaz.
+word	değişiklikleri at
+word	değişikliklerden vazgeç
+word	kaydetmeden
+word	kaydedilmesin
+word	hesabı kapat
+word	hesabımı kapat
+word	hesabı devre dışı
+word	hesabımı devre dışı
+word	hesabı dondur
+word	hesabımı dondur
+word	reddet.
+word	yine de değiştir
+word	tümünü değiştir
+word	cevap yaz
+word	şifremi değiştir
+word	şikayet et
+word	iade et.
+word	teslim et.
+word	^takip et$
+word	aboneliği bitir
+word	erişimi iptal
+word	erişimini iptal
+word	değişiklikleri iptal
+word	sıfırlayın
+order	^kaydetme$
+order	^çıkış$
+order	yükle$
+order	yükleyin$
+order	^kur$
+order	şimdi kur$
+order	^sat$
+order	engelle$
+order	bildir$
+order	ayrıl$
+order	katıl$
+order	yetkilendir$
+order	çalıştır$
+order	sistemi kapat$
+order	bilgisayarı kapat$
+order	oy ver$
+order	başvur$
+order	^kaydol$
+order	kayıt ol$
+order	üye ol$
+order	hesap oluştur$
+calm	yeniden yükle
+calm	daha fazla yükle

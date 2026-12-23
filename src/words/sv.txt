@@ -1,0 +1,130 @@
+word	ta bort.
+word	radera.
+word	rensa alla
+word	rensa allt
+word	rensa historik
+word	rensa data
+word	skicka.
+word	sänd nu
+word	sänd meddelande
+word	betala.
+word	köpa.
+word	slutför köp
+word	genomför köp
+word	bekräfta.
+word	beställ.
+word	beställa.
+word	till kassan
+word	publicera.
+word	svara.
+word	vidarebefordra
+word	logga ut.
+word	tillåt.
+word	tillåta.
+word	godkänn.
+word	godkänna.
+word	godkänner.
+word	auktorisera.
+word	prenumerera.
+word	abonnera.
+word	avsluta prenumeration
+word	avsluta abonnemang
+word	avsluta medlemskap
+word	avbryt prenumeration
+word	avbryt abonnemang
+word	säg upp.
+word	avprenumerera.
+word	avbeställ
+word	avboka.
+word	donera.
+word	skänk.
+word	swisha.
+word	överför pengar
+word	ta ut pengar
+word	sätt in pengar
+word	papperskorg
+word	spara inte
+word	lösenord
+word	nollställ.
+word	nollställa.
+word	återställ.
+word	återställa.
+word	starta om.
+word	omstart.
+word	boka.
+word	bjud in.
+word	skriv över.
+word	kassera.
+word	förkasta.
+word	ignorera ändring
+word	ångra ändringar
+word	stäng konto
+word	stäng mitt konto
+word	avsluta konto
+word	avaktivera konto
+word	inaktivera konto
+word	lämna in.
+word	gör inlägg
+word	till betalning
+word	genomför betalning
+word	slutför beställning
+word	slutför betalning
+word	ge en gåva
+order	^köp.
+order	^töm alla
+order	^töm allt
+order	^töm varukorg
+order	^rensa$
+order	^lägg beställning
+order	^lägg upp
+order	^skapa inlägg
+order	^för över.
+order	^överför$
+order	^ta ut$
+order	^släng bort
+order	^stäng av$
+order	^stäng av datorn
+order	^stäng av mac
+order	^ersätt$
+order	^ersätt alla
+order	^ersätt fil
+order	^blockera.
+order	^avblockera.
+order	^anmäl.
+order	^lämna$
+order	^gå med
+order	^delta i.
+order	^anslut dig
+order	^dela$
+order	^sluta dela
+order	^neka.
+order	^avvisa.
+order	^avböj.
+order	^tacka ja
+order	^tacka nej
+order	^återkalla.
+order	^dra tillbaka
+order	^ge åtkomst
+order	^bevilja.
+order	^återbetala
+order	^lös in
+order	^kör$
+order	^kör nu
+order	^kör skript
+order	^inaktivera$
+order	^hyr.
+order	^rösta$
+order	^följ$
+order	^skriv under
+order	^skapa konto
+order	^registrera dig
+order	^ring upp
+order	^sälj.
+order	^lägg bud
+order	^rapportera.
+order	^lämna grupp
+order	^lämna samtal
+order	^signera.
+order	^stoppa delning
+order	^släng$
+order	^släng ändringar

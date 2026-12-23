@@ -1,10 +1,117 @@
 #![allow(dead_code)]
 
 use serde_json::{Value, json};
+use std::ffi::{CString, c_char, c_void};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn GetFrontProcess(psn: *mut [u32; 2]) -> i32;
+    fn GetProcessPID(psn: *const [u32; 2], pid: *mut i32) -> i32;
+    fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *const c_void;
+    fn CFArrayGetCount(array: *const c_void) -> isize;
+    fn CFArrayGetValueAtIndex(array: *const c_void, at: isize) -> *const c_void;
+    fn CFDictionaryGetValue(dict: *const c_void, key: *const c_void) -> *const c_void;
+    fn CFNumberGetValue(number: *const c_void, kind: isize, out: *mut i64) -> bool;
+    fn CFStringCreateWithCString(a: *const c_void, s: *const c_char, e: u32) -> *const c_void;
+    fn CFRelease(object: *const c_void);
+}
+
+fn in_front() -> i32 {
+    let (mut psn, mut pid) = ([0u32; 2], 0);
+    unsafe {
+        GetFrontProcess(&mut psn);
+        GetProcessPID(&psn, &mut pid);
+    }
+    pid
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub owner: i64,
+    pub id: i64,
+    pub layer: i64,
+}
+
+pub fn windows_front_to_back() -> Vec<Shown> {
+    unsafe {
+        let text = |s: &str| {
+            let s = CString::new(s).unwrap();
+            CFStringCreateWithCString(std::ptr::null(), s.as_ptr(), 0x0800_0100)
+        };
+        let keys = ["kCGWindowOwnerPID", "kCGWindowNumber", "kCGWindowLayer"].map(text);
+        let list = CGWindowListCopyWindowInfo(1, 0);
+        let all = (0..CFArrayGetCount(list))
+            .map(|i| {
+                let window = CFArrayGetValueAtIndex(list, i);
+                let [owner, id, layer] = keys.map(|key| {
+                    let mut n = 0i64;
+                    CFNumberGetValue(CFDictionaryGetValue(window, key), 4, &mut n);
+                    n
+                });
+                Shown { owner, id, layer }
+            })
+            .collect();
+        CFRelease(list);
+        keys.iter().for_each(|k| CFRelease(*k));
+        all
+    }
+}
+
+fn plain_order() -> Vec<Shown> {
+    let all = windows_front_to_back().into_iter();
+    all.filter(|w| w.layer == 0).collect()
+}
+
+pub struct ScreenWatch {
+    done: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<Vec<String>>,
+}
+
+impl ScreenWatch {
+    pub fn on(target: i32) -> ScreenWatch {
+        let done = Arc::new(AtomicBool::new(false));
+        let stop = done.clone();
+        let (front, top) = (in_front(), plain_order().first().cloned());
+        assert_ne!(front, target, "the app under test is in front already");
+        let thread = std::thread::spawn(move || {
+            let mut changes: Vec<String> = Vec::new();
+            let mut note = |what: String| {
+                if changes.last() != Some(&what) {
+                    changes.push(what);
+                }
+            };
+            let mut before = front;
+            while !stop.load(Ordering::SeqCst) {
+                let now = in_front();
+                if now != front && now == before {
+                    note(format!("process {now} stayed in front, not {front}"));
+                }
+                before = now;
+                let order = plain_order();
+                if order.first() != top.as_ref() {
+                    note(format!(
+                        "the top window is {:?}, not {top:?}",
+                        order.first()
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(3));
+            }
+            changes
+        });
+        ScreenWatch { done, thread }
+    }
+
+    pub fn changes(self) -> Vec<String> {
+        self.done.store(true, Ordering::SeqCst);
+        self.thread.join().unwrap()
+    }
+}
 
 pub struct Browser {
     pub pid: i32,
@@ -16,6 +123,57 @@ impl Drop for Browser {
         let _ = Command::new("/bin/kill").arg(self.pid.to_string()).status();
         std::thread::sleep(Duration::from_millis(800));
         let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+pub struct SafariPage {
+    dir: PathBuf,
+    pub pid: i32,
+    started_here: bool,
+}
+
+impl Drop for SafariPage {
+    fn drop(&mut self) {
+        if self.started_here {
+            let _ = Command::new("/bin/kill").arg(self.pid.to_string()).status();
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn safari() -> Option<i32> {
+    let out = Command::new("/usr/bin/pgrep")
+        .args(["-x", "Safari"])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+pub fn open_safari(html: &str) -> SafariPage {
+    let already = safari();
+    assert!(
+        already.is_none() || std::env::var("PLUNGE_TEST_IN_OPEN_SAFARI").is_ok(),
+        "Safari runs already and is left alone; set PLUNGE_TEST_IN_OPEN_SAFARI=1 to let this test open a tab in it, and close that tab yourself"
+    );
+    let dir = std::env::temp_dir().join(format!("plunge-safari-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("page.html");
+    std::fs::write(&page, html).unwrap();
+    Command::new("/usr/bin/open")
+        .args(["-g", "-a", "Safari"])
+        .arg(&page)
+        .status()
+        .unwrap();
+    let start = Instant::now();
+    while safari().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    SafariPage {
+        dir,
+        pid: safari().unwrap(),
+        started_here: already.is_none(),
     }
 }
 
@@ -64,12 +222,74 @@ pub fn launch_url(name: &str, url: &str) -> Browser {
     browser
 }
 
+pub struct Secure {
+    pub browser: Browser,
+    server: Child,
+}
+
+impl Drop for Secure {
+    fn drop(&mut self) {
+        let _ = self.server.kill();
+        let _ = self.server.wait();
+    }
+}
+
+pub fn launch_https(name: &str, html: &str) -> Secure {
+    let dir = std::env::temp_dir().join(format!("plunge-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("page.html"), html).unwrap();
+    let openssl = |args: &[&str]| {
+        let mut command = Command::new("/usr/bin/openssl");
+        command.args(args).current_dir(&dir);
+        command.stdout(Stdio::null()).stderr(Stdio::null());
+        command
+    };
+    let made = openssl(&[
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        "key.pem",
+        "-out",
+        "cert.pem",
+        "-days",
+        "2",
+        "-subj",
+        "/CN=localhost",
+    ])
+    .status()
+    .unwrap();
+    assert!(made.success());
+    let port = (20_000 + std::process::id() % 20_000).to_string();
+    let server = openssl(&[
+        "s_server", "-accept", &port, "-cert", "cert.pem", "-key", "key.pem", "-WWW",
+    ])
+    .stdin(Stdio::null())
+    .spawn()
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let page = format!("https://localhost:{port}/page.html");
+    let browser = open_chrome_with(dir, &page, &["--ignore-certificate-errors"]);
+    std::thread::sleep(Duration::from_secs(3));
+    Secure { browser, server }
+}
+
+const NO_COPY_OF_CHROME: &str = "--disable-features=MacAppCodeSignClone";
+
 fn open_chrome(dir: PathBuf, url: &str) -> Browser {
+    open_chrome_with(dir, url, &[])
+}
+
+fn open_chrome_with(dir: PathBuf, url: &str, more: &[&str]) -> Browser {
     let profile = dir.join("profile");
     Command::new("/usr/bin/open")
         .args(["-gna", "Google Chrome", "--args"])
         .arg(format!("--user-data-dir={}", profile.display()))
         .args(["--no-first-run", "--no-default-browser-check"])
+        .arg(NO_COPY_OF_CHROME)
+        .args(more)
         .arg(url)
         .status()
         .unwrap();
@@ -84,6 +304,21 @@ fn open_chrome(dir: PathBuf, url: &str) -> Browser {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+pub fn open_tab(browser: &Browser, url: &str) {
+    Command::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        .arg(format!(
+            "--user-data-dir={}",
+            browser.dir.join("profile").display()
+        ))
+        .arg(NO_COPY_OF_CHROME)
+        .arg(url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(2));
 }
 
 fn main_pid(profile: &Path) -> Option<i32> {
@@ -111,10 +346,14 @@ impl Mcp {
     }
 
     pub fn start_with(env: &[(&str, &str)]) -> Mcp {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_plunge"))
-            .args(["mcp", "--here"])
-            .env("PLUNGE_CONFIRM", "caller")
-            .env("PLUNGE_HUD", "off")
+        let quiet = [("PLUNGE_CONFIRM", "caller"), ("PLUNGE_HUD", "off")];
+        let env = [&quiet, env].concat();
+        Mcp::start_program(env!("CARGO_BIN_EXE_plunge"), &["mcp", "--here"], &env)
+    }
+
+    pub fn start_program(program: &str, args: &[&str], env: &[(&str, &str)]) -> Mcp {
+        let mut child = Command::new(program)
+            .args(args)
             .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -192,6 +431,16 @@ pub fn front_pid() -> i32 {
         .collect::<String>()
         .parse()
         .unwrap()
+}
+
+pub fn to_front(pid: i32) {
+    let out = Command::new(env!("CARGO_BIN_EXE_plunge"))
+        .args(["act", "--pid", &pid.to_string(), "--yes", "front"])
+        .env("PLUNGE_HUD", "off")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{said}");
 }
 
 pub fn finder_in_front() -> i32 {

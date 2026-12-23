@@ -1,0 +1,130 @@
+word	שלח.
+word	שלחו.
+word	שליחת
+word	שליחה.
+word	לתשלום.
+word	לקופה
+word	פרסם.
+word	פרסמ
+word	רוקן.
+word	הגש.
+word-	מחק.
+word-	מחיק
+word-	למחוק
+word-	הסר.
+word-	הסרת
+word-	הסרה
+word-	להסיר
+word-	לשלוח
+word-	לשלם
+word-	בצע תשלום
+word-	ביצוע תשלום
+word-	קנה עכשיו
+word-	קניי
+word-	לקנות
+word-	ביצוע הזמנה
+word-	בצע הזמנה
+word-	הזמן עכשיו
+word-	ביטול הזמנה
+word-	לאשר.
+word-	לפרסם
+word-	העבר הלאה
+word-	העבר כסף
+word-	העברה בנקאית
+word-	ביצוע העברה
+word-	התנתקות
+word-	יציאה מהחשבון
+word-	התקנת
+word-	התקנה
+word-	התקן עכשיו
+word-	הרשה.
+word-	אפשר גישה
+word-	אני מסכי
+word-	הירשם
+word-	הירשמ
+word-	בטל מינוי
+word-	בטל את המינוי
+word-	ביטול מינוי
+word-	ביטול המינוי
+word-	ביטול הרשמה
+word-	תרום
+word-	תרומה
+word-	הוספת כסף
+word-	לפח.
+word-	אשפה
+word-	לרוקן
+word-	ריקון
+word-	אל תשמ
+word-	לא לשמור
+word-	ללא שמירה
+word-	סיסמ
+word-	איפוס
+word-	הפעל מחדש
+word-	הפעלה מחדש
+word-	דרוס
+word-	סגור חשבון
+word-	סגירת חשבון
+word-	השבתת חשבון
+word-	בטל שינויים
+word-	ביטול השינוי
+word-	ניקוי הכ
+word-	נקה הכ
+word-	נקה היסטורי
+word-	ביטול מנוי
+word-	ביטול המנוי
+word-	בטל מנוי
+word-	רכיש
+word-	העברת כס
+word-	ביטול הרישום
+order	^תשלום.
+order	^שלם.
+order	^קנה$
+order	^קנה את
+order	^רכוש.
+order	^אשר.
+order	^השב.
+order	^תגובה$
+order	^התנתק.
+order	^התקן$
+order	^הרשאת
+order	^אפשר$
+order	^מסכים$
+order	^מסכימ
+order	^קבל.
+order	^הרשמה
+order	^הזמן$
+order	^חסימ
+order	^ביטול חסימ
+order	^ביטול החסימ
+order	^דווח.
+order	^דיווח.
+order	^עזוב.
+order	^עזיב
+order	^הצטרף.
+order	^הצטרפות
+order	^שתף$
+order	^שיתוף$
+order	^סירוב
+order	^דחה.
+order	^דחיי
+order	^מימוש
+order	^החלף.
+order	^החלפת הכ
+order	^אני מאשר
+order	^אפס.
+order	^העבר$
+order	^לאפשר
+order	^פרסום.
+order	^משיכת
+order	^אישור.
+order	^יציאה$
+order	^יציאה מה
+order	^הזמנ
+order	^הפסקת שיתוף
+order	^הפסקת השיתוף
+order	^הגשת
+order	^הגשה.
+order	^תשובה.
+order	^שיתוף המ
+calm	^אישור$
+calm	הזמנות

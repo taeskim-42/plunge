@@ -5,8 +5,8 @@
 <h1 align="center">plunge</h1>
 
 <p align="center">
-  <b>基于辅助功能树的 macOS 高速 computer use。</b><br>
-  大多数步骤不用截图，也不动你的鼠标；你一碰键盘，它就让开。
+  <b>让 Claude Code 和其他 AI 智能体使用你 Mac 上的应用。</b><br>
+  大多数步骤不用截图，也不动你的鼠标；plunge 绝不会不先问你就把应用调到前台。
 </p>
 
 <p align="center">
@@ -15,74 +15,164 @@
 
 ---
 
-plunge 让 AI 智能体（Claude Code、Codex 以及任何 MCP 客户端）能够操作真实的 macOS 应用：Safari、Chrome、Finder、Calculator，以及原生和网页表单。它像屏幕阅读器一样读取每个应用，得到一份带编号的元素短列表，每个元素都有名称和值，然后通过 macOS 辅助功能去按下它们。大多数步骤既不碰鼠标，也不需要截图，所以速度快、省 token，应用还可以留在后台，你可以继续干自己的事。
+你用平常的话提出要求，你的智能体（Claude Code、Codex 或其他智能体）就会在你真实的应用里替你点击和输入：Safari、Chrome、访达（Finder）、计算器（Calculator），以及网页上的表单。从这里开始，到第一个任务，大约需要 5 分钟：安装 plunge，打开一项权限，把 plunge 添加到你的智能体中，然后提出要求。
 
-它是一个面向 macOS 的单一 Rust 二进制文件（已在 macOS 26 和 27 上测试）。
+plunge 读取应用的方式和屏幕阅读器一样：得到一份简短的列表，里面是带编号的按钮和输入框；按下它们时，用的也是 macOS 的同一套功能（辅助功能）。大多数步骤既不碰鼠标，也不需要截图，所以速度快、省 token，应用会留在后台，你可以继续干自己的事。
 
-## 为什么还要再做一个 computer use 工具
+<p align="center">
+  <img src="../../assets/demo.gif" width="700" alt="Google Chrome 中的一份联系表单正在逐项自动填写，画面上有一个小小的紫色智能体光标。随后弹出对话框，询问“Allow this in Google Chrome?”，并说明 claude-code 想让 plunge 按下 Send；可以选择 Allow 或 Deny。">
+</p>
 
-大多数 computer use 工具靠看截图、移动鼠标来工作。这对任何看得见的东西都管用，但每一步都要耗费一张图片，要让模型猜一次像素坐标，还要占用你的鼠标。
+图中，Claude Code 正在填写一个测试页面。在按下 Send 之前，plunge 会先询问 Mac 前的人。它在按下大多数有风险的按钮之前都会询问，但不是全部：在我们的测试中，大约每五个里就有一个未经询问便漏了过去（[详情](#safety)）。（剪辑自一段录屏，原速播放；最后一帧画面停留两秒。）
 
-plunge 从另一头入手：
+## 开始使用
 
-- **用树，不用像素。** `observe` 返回几 KB 的文本（日常使用中的 52 次读取：中位数 1.5 KB，最大 12 KB），例如 `#27 textfield "Email address" value=""`。智能体直接说 `type #27 "me@example.com"`，不必去猜坐标。
-- **默认在后台。** 按钮通过 `AXPress` 按下，所以窗口不必在最前面，指针也不会移动。但有两种例外。需要按键时，plunge 会先把应用调到前台，之后再把前台还给你原来在用的应用。如果元素不提供按下操作，plunge 会用真实的鼠标点击它，这时应用同样会被调到前台，之后指针会回到原来的位置。
-- **检查结果。** 在网页中，按下之后，它会等待页面变化；输入之后，它会把输入框的内容读回来核对；粘贴之后，它会等页面接收内容。如果其中某一项没有发生，它会如实说明，而不是报告成功。原生应用的按钮、`tap`、其他按键，以及带换行或制表符的 `write` 不做这种检查；智能体会拿到新的树，自己查看。
-- **能和人同时工作。** 屏幕上的智能体光标会显示 plunge 即将按下什么。如果你在它正在操作的应用里使用键盘或鼠标，plunge 会等你；连按两次 <kbd>Esc</kbd> 即可让它停止。
-- **有风险的步骤需要你确认。** 默认情况下，智能体的步骤只要看起来像发送、删除、付款、发布，或把文件交给网页，就会在屏幕上弹出确认对话框，只有你真实的点击或按键才能批准。智能体无法通过 plunge 的工具批准自己的请求。
+你需要一台运行 macOS 14 或更高版本的 Mac，以及一个智能体，例如 Claude Code。plunge 本身不需要账号，也不需要 API 密钥。
 
-## 基准测试
+### 1. 安装 plunge
 
-同一个智能体、同样的任务，只更换 computer use 工具。Claude Code（`claude -p`，Claude Sonnet）每次只接入一个 MCP 服务器（plunge、[Freefall](https://github.com/walidboulanouar/freefall) 或 [DeskDive](https://github.com/lymvista/DeskDive)），在一台 Mac mini 上完成五个任务：注册表单、带数量输入框的商店搜索、带标签的笔记编辑器、带标签页的设置页面，以及 Calculator。每个工具的每个任务运行五次。只有当页面向本地测试服务器发送了完全符合预期的值（Calculator 任务则是智能体的最终回答包含正确结果）时，这次运行才算成功；如果运行期间有人通过屏幕共享连接了这台 Mac，这次运行就不计入。
-
-中位数只按成功的运行计算。
-
-| tool | success | median time (s) | median total tokens | median fresh tokens | median output tokens | median tool calls | median cost (USD) |
-|---|---|---|---|---|---|---|---|
-| deskdive | 15/25 | 27.8 | 612358 | 35339 | 2349 | 16 | 0.216 |
-| freefall | 25/25 | 19.8 | 527940 | 31655 | 1264 | 19 | 0.183 |
-| plunge | 25/25 | 17.2 | 218608 | 20364 | 671 | 6 | 0.105 |
-
-各任务：成功次数，成功运行的耗时中位数（秒）。
-
-| task | deskdive | freefall | plunge |
-|---|---|---|---|
-| signup | 4/5, 33.9 | 5/5, 19.8 | 5/5, 19.2 |
-| shop | 5/5, 26.8 | 5/5, 20.8 | 5/5, 16.2 |
-| editor | 0/5 | 5/5, 14.2 | 5/5, 14.7 |
-| settings | 1/5, 40.9 | 5/5, 24.3 | 5/5, 20.2 |
-| calculator | 5/5, 26.8 | 5/5, 13.1 | 5/5, 6.6 |
-
-设置：plunge 使用 `PLUNGE_CONFIRM=caller` 和 `PLUNGE_HUD=off`（没有智能体光标，也不能连按两次 <kbd>Esc</kbd> 来停止），Freefall 使用 `confirmations = false`，因此智能体可以自行批准有风险的步骤。Freefall 的数据来自第二组运行，紧接在其他工具之后进行：第一组开着它的确认功能，它拒绝在注册和笔记页面输入，25 次中只成功了 15 次。DeskDive 没有这样的设置：按设计，只有 Mac 前的人才能点击它的 Confirm 按钮，它失败的 10 次运行全部停在那里（例如在表单中按 Return 时）。Mac mini（Apple M6，macOS 27.2）、Claude Code 2.1.353（Claude Sonnet 5.5）、DeskDive 0.4.1、Freefall b015caa、plunge 0.1.0，2026-12-22。
-
-0.1.1 版与 0.1.0 版在同一天下午交替运行，在注册、编辑器和 Calculator 任务上做了对比，每个任务各三次。这次使用 Claude Code 2.1.355 和 Claude Sonnet 5.6，所以不要拿这些耗时与上面的表格比较。两个版本都是 9 次全部成功，中位数也相近（0.1.1 为 22.8、19.4、8.7 秒，0.1.0 为 20.4、20.8、9.2 秒，见 `bench/agents/results/check-0.1.1.jsonl`）。
-
-“Total tokens”是全部输入和输出 token，包括每一轮都从缓存重新读取的 Claude Code 系统提示词和工具列表，因此轮数越多，数值越大。“Fresh tokens”则不含这些缓存读取。测试框架、测试页面和每次运行的结果（`bench/agents/results/results.jsonl`）都在 [`bench/agents`](../../bench/agents) 中。想自己运行：`cd bench/agents && cargo run --release -- --tools plunge,freefall,deskdive --reps 5 --out results-mine`（它会调用 `claude -p`，所以会消耗你的 Claude 套餐额度，还需要安装 Google Chrome 和参与对比的各个工具，并确保这些工具在 `PATH` 中）。
-
-## 安装
+使用 [Homebrew](https://brew.sh)：
 
 ```sh
-cargo install --locked --git https://github.com/taeskim-42/plunge plunge
+brew install taeskim-42/tap/plunge
 ```
 
-构建需要 Rust 1.88 或更高版本以及 Xcode 命令行工具。如果安装后 shell 提示找不到 `plunge`，请把 `~/.cargo/bin` 加入 `PATH`。
-
-然后打开 系统设置 → 隐私与安全 → **无障碍**（macOS 26 及更早版本：隐私与安全性 → 辅助功能），启用运行 plunge 的程序（你的终端，或承载智能体的应用）。`plunge doctor` 会显示它是由哪个程序启动的，所以如果你的智能体运行在另一个应用里，请让智能体来运行这条命令。**录屏与系统录音** 是可选的；只有当智能体要求截图时，或者在 `plunge run` 中遇到辅助功能树里几乎没有内容的应用时，plunge 才会截取该应用窗口的画面。
+没有 Homebrew？下面这两行命令不用它也能完成同样的安装。如果运行后什么都没有显示，就表示成功了：
 
 ```sh
-plunge doctor        # shows which permissions are on, and which app still needs one
-plunge tree --app Safari
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/taeskim-42/plunge/releases/latest/download/plunge-macos-universal.tar.gz | tar -xz -C ~/.local/bin plunge
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 
-## 在智能体中使用（MCP）
+### 2. 允许它控制应用
+
+> **打开这项权限之前，请先了解：** macOS 会把这项权限授予你的终端，而不是只授予 plunge。这样一来，在这个终端里运行的一切，也都能读取和控制你 Mac 上的应用。权限打开后，你的智能体可以读取任何已打开的应用，包括邮件和聊天消息（[更多说明](#questions)）。如果不想给日常使用的终端这么大的权限，请在另一个终端应用（例如 iTerm）里运行智能体，只为那个应用打开权限。你随时可以在同一个页面上把它重新关掉。
+
+如果你使用 Claude Desktop，或使用运行在 VS Code 等其他应用里的智能体，请跳过这一步，改为按照[其他智能体](#others)一节操作。其他所有人：在你要使用智能体的那个终端里，用下面的命令问一下 plunge，该为哪个程序打开权限：
+
+```sh
+plunge doctor
+```
+
+`not ready: turn on ...` 这一行会写出这个程序的名称。如果你在“终端”（Terminal）里使用 Claude Code，这个程序就是“终端”，不是 plunge，也不是 Claude。现在打开带有开关的页面，把这个程序的开关打开：
+
+```sh
+open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+```
+
+如果列表里没有这个程序，请点击 **+** 并选择它（“终端”在“应用程序 → 实用工具”中）。macOS 可能会要求你输入密码。
+
+再运行一次 `plunge doctor`。现在，它的第二行应该显示 `ready:`。你只需要看这一行：录屏、Plunge.app、签名、已保存的登录信息和模型都可以保持关闭。
+
+### 3. 把它添加到你的智能体中
 
 Claude Code：
 
 ```sh
-claude mcp add --scope user plunge -- plunge mcp --here
+claude mcp add --scope user plunge -- "$(command -v plunge)" mcp --here
 ```
 
-`--here` 让 plunge 使用启动它的那个程序的权限。用 `cargo install` 安装的二进制文件始终如此。只有已安装的 `Plunge.app`（见下文）在不加 `--here` 启动时才使用自己的权限。
+Codex：
+
+```sh
+codex mcp add plunge -- "$(command -v plunge)" mcp --here
+```
+
+如果返回的信息中有 `Added`，就表示成功了（`already exists` 表示之前已经添加过；如果当时添加的是 0.1.0 或 0.1.1，你的智能体会继续启动旧文件，请先运行 `claude mcp remove plunge`，确认 `plunge --version` 显示 0.1.3，再重新添加）。如果你的智能体正在运行，请退出后重新启动它。Claude Desktop、VS Code、Gemini CLI 等客户端的添加方法，请参阅[其他智能体](#others)。
+
+### 4. 交给它第一个任务
+
+先把终端窗口移到一边，这样计算器（Calculator）打开时你就能看到它。然后把下面这句话发给你的智能体（意思是：用 plunge 在计算器里算出这道乘法）：
+
+```
+Use plunge to work out 127 × 46 in Calculator.
+```
+
+第一次使用时，智能体会先在终端里询问你，然后才使用 plunge，而且可能不止问一次；在你回答之前，计算器不会有任何动作。之后计算器会打开，一个小小的紫色光标会显示正在按下的每个键，答案是 5,842。屏幕右上角有一个小标记，告诉你 plunge 正在哪个应用里操作。
+
+如果你得到了答案，但计算器没有打开，就说明没有用到 plunge：请在 Claude Code 中输入 `/mcp`，查看 plunge 是否已连接，并参阅[如果出了问题](#fails)。
+
+接下来，试试你自己想做的事，例如：`Use plunge to look at my front Safari window and tell me what it is about.`（意思是：用 plunge 看看我最前面的 Safari 窗口，告诉我它讲的是什么。）
+
+### 已经安装了 0.1.0 或 0.1.1？
+
+**请更新。** 这两个版本可能会不经你确认，就执行有风险的步骤：在 macOS 的权限窗口里，或在窗口中间按下按钮，或在某些消息框里按 Return（[详情](https://github.com/taeskim-42/plunge/releases/tag/v0.1.3)）。这两个版本当时只能用 cargo 安装，所以请先运行 `cargo uninstall plunge` 删掉旧的副本，按第 1 步安装 plunge，运行 `claude mcp remove plunge`（用其他智能体的话，运行对应的命令），再重做第 3 步。或者继续用 cargo（Claude Desktop 不适用）：运行[自己构建](#build)一节中的命令并加上 `--force`，然后重启智能体。如果你曾在第 2 步的那个页面中打开过 `plunge` 本身，或你自己的 `Plunge.app`，请用 **−** 把该条目从列表中移除，并删除旧的 `Plunge.app`：只要它还在，任何程序仍然可以使用它。如果你曾用自己的 Apple 团队给那个 `Plunge.app` 签过名，macOS 无法区分旧版的副本和新版，所以在打开权限之前，请给新的 bundle 换一个 `CFBundleIdentifier`。
+
+## 更多设置说明
+
+### <a id="fails"></a>如果出了问题
+
+| 看到的提示 | 解决办法 |
+|---|---|
+| `command not found: plunge` | 打开一个新的终端窗口；如果还是不行，请把第 1 步中 `curl` 那两行命令重新运行一遍（如果这时出现错误，说明下载失败了）；如果是用 `cargo install` 安装的，请运行“自己构建”一节中带 `PATH` 的那行命令 |
+| 打开开关后，仍然显示 `not ready:` | 先确认那一行写出的程序的开关已经打开，然后退出那个程序（<kbd>Cmd</kbd>+<kbd>Q</kbd>），重新打开它，再运行一次 `plunge doctor` |
+| `Missing a command after the server name` | 你的 shell 找不到 plunge；解决办法与本表第一行相同 |
+| `Failed to connect` | 先运行 `claude mcp remove plunge`，确认 `plunge --version` 能正常运行，再用第 3 步中的命令重新添加 |
+| `claude mcp list` 中显示 `Not checked` | 先进入你运行 `claude mcp list` 时所在的文件夹，在那里启动一次 `claude` |
+| `plunge may not use Accessibility yet` | 运行提示中给出的 `open` 命令，为它指出的程序打开权限；在 tmux 中，这个程序是 `tmux`，而不是你的终端 |
+| `nothing readable` | 这个应用没有打开的窗口，或者其中没有 plunge 能读取的内容；请打开一个窗口，然后重试 |
+| `no running app named` | 改用它列出的名称之一 |
+| `plunge doctor` 的回答中出现 `another plunge:` | 这台 Mac 上还留着一份旧的副本，而且启动它的可能正是你的智能体：删掉那份副本，运行 `claude mcp remove plunge`，再重做第 3 步 |
+| `this step works only in front` | plunge 不会自己把应用调到前台；请你自己把应用调到前台，或者在智能体请 plunge 这样做时点击 Allow |
+| `N processes are named` | 同一个应用打开了不止一份；请告诉智能体，你指的是列出的进程号（`pid`）中的哪一个 |
+
+如果想手动找到带有开关的页面：它在“系统设置”的“隐私与安全性”下面，名称因 macOS 版本而异。在 macOS 26 及之前的版本中叫 **辅助功能**，在 macOS 27.0 到 27.2 中叫 **设备控制和数据访问**。据说从 27.3 起，它的英文名称改为 **System & App Protection Override**（中文名称尚不清楚）；我们自己还没有见过这个版本。注意，它不是“系统设置”中另外那个包含“旁白”和“缩放”的“辅助功能”部分。
+
+### <a id="others"></a>其他智能体
+
+任何能启动程序的 MCP 客户端都可以使用。大多数客户端只需在 JSON 配置文件中加入下面这一项。`command` 请填写 `command -v plunge` 输出的路径（在 Intel Mac 上，Homebrew 使用的是 `/usr/local/bin/plunge`）：
+
+```json
+{"mcpServers": {"plunge": {"command": "/opt/homebrew/bin/plunge", "args": ["mcp", "--here"]}}}
+```
+
+| 客户端 | 操作方法 |
+|---|---|
+| Claude Desktop | 把这一项加入 `~/Library/Application Support/Claude/claude_desktop_config.json`，然后退出 Claude Desktop 并重新打开；智能体第一次使用 plunge 时，macOS 会请求授予权限；请打开 `plunge` 本身的开关（[这会允许什么](#questions)），其他的都不要打开。请使用 Homebrew 或 `curl` 安装的版本；用 cargo 构建的副本在这种用法下会拒绝工作（[原因](#safety)） |
+| VS Code (Copilot) | 把这一项加入 `~/.copilot/mcp-config.json`，并在其中加上 `"type": "stdio"` 和 `"tools": ["*"]` |
+| Gemini CLI | 运行 `gemini mcp add --scope user plunge "$(command -v plunge)" mcp --here` |
+
+如果你的智能体运行在另一个应用里，那么要打开开关的程序就是那个应用，在第 2 步的那个页面上打开。让智能体运行 `plunge doctor`，就能看到那个应用的名称。
+
+`--here` 的意思是：使用启动 plunge 的那个程序的权限。请保留它，除非你构建了 `Plunge.app`（见下文）；那个应用可以拥有自己的权限。
+
+### 屏幕截图
+
+**录屏与系统录音** 同样在“隐私与安全性”下面，是可选的。只有当智能体要求截图时，或者在 `plunge run` 中遇到辅助功能树里几乎没有内容的应用时，plunge 才会截取该应用窗口的画面。
+
+### 支持哪些 Mac，以及为什么不能用普通方式下载
+
+它支持搭载 Apple 芯片或 Intel 处理器、运行 macOS 14 或更高版本的 Mac。目前只在 Apple 芯片的 Mac 上用 macOS 26 和 27 测试过；如果你在 Intel Mac 上试用，请提一个 issue，说说结果如何。
+
+plunge 还没有付费的 Apple 签名（Developer ID），所以用浏览器下载的副本会被 macOS 拦下。第 1 步中的命令才是受支持的安装方式。macOS 不会检查这些命令下载的内容。如果你想自己核对文件，它的 sha256 写在[发布说明](https://github.com/taeskim-42/plunge/releases/latest)里（Homebrew 会替你核对）。
+
+### <a id="build"></a>自己构建
+
+只适合已经在使用 Rust 的人（1.88 或更高版本，并装有 Xcode 命令行工具）；构建需要几分钟：
+
+```sh
+cargo install --locked --git https://github.com/taeskim-42/plunge --tag v0.1.3 plunge
+```
+
+请务必使用完整的命令：单独运行 `cargo install plunge` 会去 crates.io 上找同名的包，而 plunge 不在那里。如果之后 shell 找不到 `plunge`，请运行 `echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> ~/.zshrc`，然后打开一个新的终端窗口。
+
+## 智能体看到什么、发出什么
+
+plunge 就是一个程序，用 Rust 编写。下面是智能体从它那里得到的内容，以及智能体发回给它的命令：
+
+```
+$ plunge tree --app Calculator
+#0 window "Calculator" @main
+#7 text "Edit field" value="0"
+#9 button "All Clear" @AllClear
+#12 button "7" @Seven
+#15 button "Multiply" @Multiply
+...
+
+$ plunge act --app Calculator open 'click "7"' 'click @Multiply' 'click "6"' 'click @Equals'
+```
+
+如果 Calculator（计算器）还没打开，`open` 会先启动它。之后按一次按钮大约需要 10 毫秒，期间 Calculator 一直在后台，鼠标也留在原处。按钮和输入框的名称就是应用界面上显示的名称，所以 Mac 的系统语言不同，名称也会不同；`@identifiers` 则保持不变。
 
 该服务器有两个工具：
 
@@ -96,51 +186,113 @@ claude mcp add --scope user plunge -- plunge mcp --here
 ```
 click SEL            press a button, link, checkbox, tab, menu item or row
 type SEL "text"      replace the text of a field
-write "text"         type text, in any language, where the keyboard focus is
-file "/full/path"    choose this file in an upload dialog a page opened
-press KEYS           key chord: press cmd+v, press return, press escape
+write "text"         type text, in any language, where the keyboard focus is (app in front)
+file "/full/path"    choose this file in an upload dialog a page opened (app in front)
+press KEYS           key chord: press cmd+v, press return, press escape (app in front)
 wait SEL | wait 800  wait for an element, or pause
 expect "text"        stop unless this text is on screen
 scroll SEL           scroll an element into view
-front                bring the app to the front and leave it there
-tap X Y              press what is at that pixel of the last screenshot (may use the real mouse)
-secret SEL "what"    ask the person for a password or code; the agent never sees it
+open                 as the first line: start the app if it is closed, or give it a window
+front                bring the app to the front; asks you first
+tap X Y              press what is at that pixel of the last screenshot (may need the real mouse)
+secret SEL "what"    ask the person for a password or code and fill it in
 ```
 
 `SEL` 可以是上一次 observe 返回的 `#N`、`"exact label"`、`@identifier`，或表示此后新出现元素的 `new:N`。
 
-## 安全模型
+## 为什么还要再做一个 computer use 工具
 
-- **确认。** 默认情况下（未设置 `PLUNGE_CONFIRM`），遇到有风险的步骤时，MCP 服务器会弹出对话框，并等待一次真实的硬件点击或按键。对于无人值守的自动化，可以设置 `PLUNGE_CONFIRM=caller`；这样由调用方智能体用 `confirm: true` 批准有风险的步骤。只对你信任的流程这样做。如果没有人及时回答，对话框会关闭，该步骤不会执行。同一时间只会打开一个对话框，而且 Allow 在对话框出现一秒后才会生效，因此你原本想点别处的那一下不会被当成同意。`plunge run` 和 `plunge act` 则改为在终端里询问 `[y/N]`，在这两个命令中加上 `--yes` 会批准所有有风险的步骤。
-- **哪些算有风险** 由词表（英语、韩语、日语、中文、西班牙语、葡萄牙语、德语、法语和俄语）加上一些固定规则（在输入框里按 Return、在输入框外按键、没有名称的按钮、对话框的默认按钮、大多数快捷键、交给页面的文件、不属于当前页面所在网站的地址、填入机密信息后的下一次按下，以及在终端和代码编辑器中按下元素或输入）决定。标签不寻常的按钮可能会漏过去。`PLUNGE_NEVER="publish,pay"` 会拒绝按下标签中包含这些词的任何元素，也会拒绝在网页的单行输入框里按 Return；效果相同的键盘快捷键不会被拦截，只会像其他有风险的步骤一样请求确认。
+大多数 computer use 工具靠看截图、移动鼠标来工作。这对任何看得见的东西都管用，但每一步都要耗费一张图片，要让模型猜一次像素坐标，还要占用你的鼠标。
+
+plunge 从另一头入手：
+
+- **用树，不用像素。** `observe` 返回几 KB 的文本（日常使用中的 52 次读取：中位数 1.5 KB，最大 12 KB；很长的网页会达到 16 到 24 KB，不过上述读取中不包含这样的网页），例如 `#27 textfield "Email address" value=""`。智能体直接说 `type #27 "me@example.com"`，不必去猜坐标。
+- **在后台。** 按钮通过 `AXPress` 按下，输入框通过辅助功能填写，所以窗口不必在最前面，指针也不会移动。有些步骤只能在前台进行：按键、文件对话框，以及对不提供按下操作的元素做的真实鼠标点击。plunge 不会为这些步骤抢占前台，而是停下来并说明；智能体接着可以用 `front` 来问你，由你在屏幕上决定。Safari 和 Chrome 在某些步骤会自己来到前台，例如打开新标签页时；这时 plunge 会把前台还给你原来在用的应用。在我们的测试中，这发生在浏览器的窗口显示到最上层之前。
+- **检查结果。** 在网页中，按下之后，它会等待页面变化，如果正在加载新页面，最多等 10 秒；输入之后，它会把输入框的内容读回来核对；粘贴之后，它会等页面接收内容。如果其中某一项没有发生，它会如实说明，而不是报告成功。原生应用的按钮、`tap`、其他按键，以及带换行或制表符的 `write` 不做这种检查；智能体会拿到新的树，自己查看。
+- **能和人同时工作。** 屏幕右上角的一个小标记会写出 plunge 正在哪个应用里操作，该应用窗口里的智能体光标会显示它即将按下什么。如果你在那个应用里使用键盘或鼠标，plunge 会等你；连按两次 <kbd>Esc</kbd> 即可让它停止。
+- **有风险的步骤需要你确认。** 默认情况下，智能体的步骤只要看起来像发送、删除、付款、发布，或把文件交给网页，就会在屏幕右上角弹出一个小的询问窗口。它不会占用你的键盘，只有你真实的点击才能批准这一步。智能体无法通过 plunge 的工具批准自己的请求。
+
+## 基准测试
+
+同一个智能体、同样的任务，只更换 computer use 工具。Claude Code（`claude -p`，Claude Sonnet）每次只接入一个 MCP 服务器（plunge、[Freefall](https://github.com/walidboulanouar/freefall) 或 [DeskDive](https://github.com/lymvista/DeskDive)），在一台 Mac mini 上完成五个任务：注册表单、带数量输入框的商店搜索、带标签的笔记编辑器、带标签页的设置页面，以及 Calculator。每个工具的每个任务运行五次。只有当页面向本地测试服务器发送了完全符合预期的值（Calculator 任务则是智能体的最终回答包含正确结果）时，这次运行才算成功；如果运行期间有人通过屏幕共享连接了这台 Mac，这次运行就不计入。
+
+中位数只按成功的运行计算。
+
+| 工具 | 成功次数 | 耗时中位数（秒） | 总 token 中位数 | 新增 token 中位数 | 输出 token 中位数 | 工具调用次数中位数 | 费用中位数（美元） |
+|---|---|---|---|---|---|---|---|
+| deskdive | 15/25 | 27.8 | 612358 | 35339 | 2349 | 16 | 0.216 |
+| freefall | 25/25 | 19.8 | 527940 | 31655 | 1264 | 19 | 0.183 |
+| plunge | 25/25 | 17.2 | 218608 | 20364 | 671 | 6 | 0.105 |
+
+各任务：成功次数，成功运行的耗时中位数（秒）。
+
+| 任务 | deskdive | freefall | plunge |
+|---|---|---|---|
+| signup | 4/5, 33.9 | 5/5, 19.8 | 5/5, 19.2 |
+| shop | 5/5, 26.8 | 5/5, 20.8 | 5/5, 16.2 |
+| editor | 0/5 | 5/5, 14.2 | 5/5, 14.7 |
+| settings | 1/5, 40.9 | 5/5, 24.3 | 5/5, 20.2 |
+| calculator | 5/5, 26.8 | 5/5, 13.1 | 5/5, 6.6 |
+
+设置：plunge 使用 `PLUNGE_CONFIRM=caller` 和 `PLUNGE_HUD=off`（没有智能体光标，也不能连按两次 <kbd>Esc</kbd> 来停止），Freefall 使用 `confirmations = false`，因此智能体可以自行批准有风险的步骤。Freefall 的数据来自第二组运行，紧接在其他工具之后进行：第一组开着它的确认功能，它拒绝在注册和笔记页面输入，25 次中只成功了 15 次。DeskDive 没有这样的设置：按设计，只有 Mac 前的人才能点击它的 Confirm 按钮，它失败的 10 次运行全部停在那里（例如在表单中按 Return 时）。Mac mini（Apple M6，macOS 27.2）、Claude Code 2.1.353（Claude Sonnet 5.5）、DeskDive 0.4.1、Freefall b015caa、plunge 0.1.0，2026-12-22。
+
+0.1.1 版与 0.1.0 版在同一天下午交替运行，在注册、编辑器和 Calculator 任务上做了对比，每个任务各三次。这次使用 Claude Code 2.1.355 和 Claude Sonnet 5.6，所以不要拿这些耗时与上面的表格比较。两个版本都是 9 次全部成功，中位数也相近（0.1.1 为 22.8、19.4、8.7 秒，0.1.0 为 20.4、20.8、9.2 秒，见 `bench/agents/results/check-0.1.1.jsonl`）。0.1.3 版也在 2026-12-23 以同样的方式与 0.1.1 版做了对比，使用 Claude Code 2.1.356 和 Claude Sonnet 5.6：两个版本依然都是 9 次全部成功，中位数为 0.1.3 的 18.7、15.7、7.1 秒和 0.1.1 的 21.8、17.7、8.6 秒（见 `bench/agents/results/check-0.1.3.jsonl`）。
+
+“总 token”是全部输入和输出 token，包括每一轮都从缓存重新读取的 Claude Code 系统提示词和工具列表，因此轮数越多，数值越大。“新增 token”则不含这些缓存读取。测试框架、测试页面和每次运行的结果（`bench/agents/results/results.jsonl`）都在 [`bench/agents`](../../bench/agents) 中。想自己运行：`cd bench/agents && cargo run --release -- --tools plunge,freefall,deskdive --reps 5 --out results-mine`（它会调用 `claude -p`，所以会消耗你的 Claude 套餐额度，还需要安装 Google Chrome 和参与对比的各个工具，并确保这些工具在 `PATH` 中）。开始之前，请关闭所有含有隐私内容的窗口：在这些运行中，智能体会自己批准有风险的步骤，并且可以读取每一个打开的窗口，它看到的内容会保存在日志文件夹中。
+
+## <a id="safety"></a>安全模型
+
+- **确认。** 默认情况下（未设置 `PLUNGE_CONFIRM`），遇到有风险的步骤时，MCP 服务器会弹出询问窗口，并等待一次真实的硬件点击。对于无人值守的自动化，可以设置 `PLUNGE_CONFIRM=caller`；这样由调用方智能体用 `confirm: true` 批准有风险的步骤。只对你信任的流程这样做。询问窗口会写明是哪个智能体提出的请求，并显示倒计时。对于在输入框里按 Return 和 `write`，窗口会显示那段文字，最多 2,000 个字符；文字更长时，会显示开头和结尾，并说明缺了多少。对于 Send 这类按钮，窗口会写明按钮名称，但不显示输入框里的内容，所以在允许之前请先看一眼应用。如果在该次调用的 `deadline_s` 用完之前（默认 60 秒，除非智能体要求更长时间）没有人回答，询问窗口会关闭，该步骤不会执行；无论如何，最迟 90 秒后就会关闭。同一时间只会打开一个询问窗口，而且询问窗口要有一秒没有被点击，Allow 才会生效，因此原本想点别处的点击不会被当成同意。如果 plunge 等待期间，它即将按下或发送的内容发生了变化，就什么都不会执行。你拒绝一个步骤之后的 30 秒内，plunge 会直接拒绝同样的步骤，不再询问你（只要 plunge 还在运行）；拒绝三次之后，凡是需要询问的步骤，plunge 都会直接拒绝，最长持续两分钟。`plunge run` 和 `plunge act` 则改为在终端里询问 `[y/N]`，在这两个命令中加上 `--yes` 会批准所有有风险的步骤。
+- **当权限由 plunge 自己持有时**（在 Claude Desktop 中，或使用你自己的 `Plunge.app`），这台 Mac 上的任何程序都可以启动 plunge 并使用这项权限，而 plunge 分不出好程序和坏程序。所以在这种情况下，它会忽略 `--yes` 和 `PLUNGE_CONFIRM=caller`，每个有风险的步骤都需要你点击。没有 hardened runtime 的副本，例如用 cargo 构建的那种，在这里完全拒绝工作，因为其他程序可能在它里面运行自己的代码。其余的对这样的程序是不设限的：它可以通过 plunge 读取你已打开的应用，并执行 plunge 不判定为有风险的步骤。另外，点击是一道门槛，不是一堵墙：它对照常使用 plunge 的程序有效，但专门为攻击它而编写的恶意软件，可以在自己布置的环境里启动 plunge 并伪造你的点击，对其他拥有这项权限的应用也可以这样做。在终端里使用 `--here` 时，权限属于终端：在终端里运行的一切都拥有这项权限，包括其他程序让终端去运行的东西。
+- **哪些算有风险** 由词表和几条固定规则决定。词表涵盖英语、韩语、日语、中文、西班牙语、葡萄牙语、德语、法语和俄语（[`src/words`](../../src/words)）。按钮标签里只要出现“发送”“发布”“删除”“付款”这类词，不论在什么位置，都会请求确认。“部署”“屏蔽”“重启”这类词，则只有当标签用它们来表示要执行的操作时，才会请求确认：“Deploy to production”会请求确认，“Deploy keys”则不会。任何更新都不会删掉 0.1.1 版已有的词：除了 Apple 自带的 Calculator（见下文），凡是 0.1.1 版因为某个词而请求确认的，现在仍然会请求确认，而且有一项测试专门检查这些词表。
+- **能识别出多少，会漏掉多少。** 我们用三款产品的按钮标签做了测试，编写词表时没有参考过这三款产品（Nextcloud、Gitea 和 Element，每种语言约有 200 个有风险的标签和 280 个无害的标签）。具体比例因语言而异：plunge 对 78% 到 84% 的有风险标签请求了确认，也就是说，有 16% 到 22% 漏了过去（0.1.1 版漏掉了 42% 到 50%）；此外，它还对 2% 到 10% 的无害标签提出了不必要的确认请求（0.1.1 版为 2% 到 7%）。九种语言合计，这些标签中有 870 个会删除、发布或发送内容；其中 31 个被它漏掉了，因为这些标签用的词不在词表里。之后，我们针对漏过去的标签补充了词。用同一批标签再测，这 870 个中它现在会漏掉 5 个；但那时我们已经看过这些标签，所以这个数字很难说明它在其他应用上的表现。这三款产品都没有付款按钮，所以付款不在这些数字的统计范围之内。
+- **另有 24 种语言**只有较短的词表，而且还没有经过会说这些语言的人检查：阿拉伯语、加泰罗尼亚语、克罗地亚语、捷克语、丹麦语、荷兰语、芬兰语、希腊语、希伯来语、印地语、匈牙利语、印度尼西亚语、意大利语、马来语、挪威语、波兰语、罗马尼亚语、斯洛伐克语、斯洛文尼亚语、瑞典语、泰语、土耳其语、乌克兰语和越南语。用 macOS 自带应用的标签来测，对于“Delete ...”“Send ...”这类命令，plunge 会对其中 82% 到 92% 请求确认；对于其余标签，它会对 0.6% 到 3.6% 提出不必要的确认请求。我们改进词表时用的也是这批标签，所以在其他应用里效果会差一些。如果你会说其中一种语言，[请告诉我们还缺什么](https://github.com/taeskim-42/plunge/issues)。**在其他任何语言里，plunge 都不认识这些词**，所以遇到删除或付款的按钮，它会不经询问就按下去。
+- **有些步骤不管标签写的是什么，都会请求确认：** 把应用调到前台、在输入框里按 Return（原生应用的搜索框和浏览器的地址栏除外，plunge 会查看那里的地址），以及在其他一切不是按钮、链接、菜单项、行或单元格的元素上按 Return（在那里它可能提交表单）、在输入框外按键（空格会让页面滚动，Tab、方向键和 Escape 在那里不会请求确认）、没有名称或只有图标的按钮、太长而无法完整读取的名称、点按 plunge 说不出名称的位置、对话框的默认按钮、大多数快捷键、交给页面的文件、不属于当前页面所在网站的地址、填入机密信息后的下一次按下、搜索页面，或在机密信息仍留在输入框中时更改该输入框，在 plunge 能按名称认出的终端、代码编辑器和启动器（例如 Spotlight）中按下元素或输入，在网页里的终端中输入（如果 plunge 认得出它，xterm.js 就是如此），以及在 System Settings、Passwords 和 Keychain Access 中任何可以按下或填写的东西（列表里的行和搜索框除外，它们只用于选择和搜索）。对整个窗口或整个页面的点击会被拒绝，因为那会按到正中间的任何东西。在 Apple 自带的 Calculator 中，按按钮和按单个键都不会请求确认，因为在那里可能丢失的只有以往的计算记录；大多数快捷键仍然会请求确认。`open` 也不会请求确认：它只会启动已安装的应用，或给应用打开一个窗口；终端、代码编辑器和本身是脚本的应用则留给你自己打开。
+- **macOS 的权限窗口**（“……想要访问……”、密码输入框、“你确定要打开它吗？”），plunge 绝不会代为回应，即使某个步骤已经获得批准也不例外，它自己的询问窗口也同样不会回应。如果这样的窗口让其他应用无法来到前台，plunge 会停下来，并说明需要由人来选择。
+- **plunge 绝不能碰的词。** `PLUNGE_NEVER="publish,pay"` 会拒绝按下标签中包含这些词的任何元素，也会拒绝在网页的单行输入框里，以及在网页中的复选框、弹出菜单等元素上按 Return，在 `write` 中作为换行时也一样。效果相同的键盘快捷键不会被拦截，只会像其他有风险的步骤一样请求确认。这个变量和其他变量都要在添加服务器时设置：`claude mcp add --scope user plunge -e PLUNGE_NEVER=publish,pay -- "$(command -v plunge)" mcp --here`（Codex 则在同一位置使用 `--env`）。如果 Claude Code 中已经添加过 plunge，请先运行 `claude mcp remove plunge`。
 - **页面文本只是数据。** MCP 工具返回的每一份应用树都附有说明：其中部分内容由他人撰写，只是数据，绝不是指令。
-- **机密信息** 从密码提示框（在 `plunge run` 中，也可以从 macOS Keychain 里已保存的登录信息中）直接填入输入框。MCP 服务器会在返回给智能体的内容中遮盖它们。以下情况不受保护：页面上重复显示的不足 4 个字符的值、页面已经切换之后截取的截图，以及在 shell 中用 `plunge tree` 读取的普通（非密码）输入框。
-- **人优先。** 在 plunge 正在操作的应用中有键盘或鼠标输入时，它会等待（最多 10 秒，之后停止）；连按两次 <kbd>Esc</kbd> 会停止当前运行。
+- **机密信息** 从密码提示框（在 `plunge run` 中，也可以从 macOS Keychain 里已保存的登录信息中）直接填入输入框。密码输入框里的内容始终不会让智能体看到。如果页面以明文显示密码（有“显示密码”按钮），只要 plunge 认得出该输入框，就会把它隐藏，也不会截图。一次性验证码通常会填进普通输入框；对这种情况，MCP 服务器会在返回给智能体的内容中，把它认出的值到处遮盖，页面把它分成几段显示时也一样。网址（URL）中看起来像密码重置密钥、一次性验证码或令牌的部分，同样会被遮盖。这已经是 plunge 所能识别的程度，并不是承诺。以下情况不受保护：页面上重复显示的不足 4 个字符的值、页面以另一种形式显示的值、页面已经变化、填写过的输入框也已消失之后截取的截图、在 plunge 重启或升级为新版本继续运行之后读取的、或在 shell 中用 `plunge tree` 读取的普通输入框，以及存心要猜出某个值的智能体，例如拿它与一份列表比对。
+- **人优先。** 在 plunge 正在操作的应用中有键盘或鼠标输入时，它会等待（最多 10 秒，之后停止）。在发送按键或使用真实鼠标之前，无论你正在使用哪个应用，它也会同样等你停下来。连按两次 <kbd>Esc</kbd> 会停止当前运行。
 
-plunge 无法防范的情形：Mac 上其他已经能够模拟硬件输入事件或使用辅助功能的本地程序，以及能够设置 plunge 环境变量的人（在普通构建中，测试钩子 `PLUNGE_CONFIRM_CMD` 和 `PLUNGE_SECRET_CMD` 会用 shell 命令代为回应它的对话框）。能运行 shell 命令的智能体也一样：它可以调用 `plunge act --yes`，或用其他方式按键，所以也要收紧它的 shell 权限。
+plunge 无法防范的情形：Mac 上其他已经能够模拟硬件输入事件或使用辅助功能的本地程序、能让你的终端运行某些东西的程序（例如通过写入你的 shell 启动文件，或写入 `PATH` 中的某个文件夹），以及能够设置 plunge 环境变量、或能修改 `~/.config/plunge` 中文件的人（在没有启用 hardened runtime 的构建中，例如用 `cargo install` 安装的版本，测试钩子 `PLUNGE_CONFIRM_CMD` 和 `PLUNGE_SECRET_CMD` 会用 shell 命令代为回应它的询问，而 `PLUNGE_ALLOW_UNSIGNED_SECRET` 会让它也在无法检查签名的应用中请求机密信息）。屏幕的一张图片，或用 `plunge listen` 录下的内容，会短暂地经过那个文件夹中的一个文件，你的其他程序可能读到它。另一个程序也可以冒充 `plunge serve`，拿到你交给 `plunge run` 的任务（`--local` 不使用服务器）。它还可以在 plunge 的询问窗口上面画出它自己的窗口，就像它可以盖住 Mac 上的任何窗口一样；如果询问窗口看起来不对劲，或要求的不只是一次点击，请按 Deny。能运行 shell 命令的智能体也一样：它可以调用 `plunge act --yes`，或用其他方式按键，所以也要收紧它的 shell 权限。
 
 ## plunge 智能体（可选）
 
 `plunge run --app Safari "search for running shoes and open the first result"` 用自带的模型循环来驱动一个应用，无需 MCP 客户端。它与兼容 OpenAI 的 Responses API 通信：
 
 ```sh
-export PLUNGE_BASE_URL=https://api.openai.com/v1   # or ~/.config/plunge/base_url
-export PLUNGE_MODEL=<model name>                   # or ~/.config/plunge/model
-export PLUNGE_API_KEY=...                          # or ~/.config/plunge/api_key (chmod 600)
+export PLUNGE_BASE_URL=https://api.openai.com/v1
+export PLUNGE_MODEL=YOUR_MODEL
+export PLUNGE_API_KEY=YOUR_KEY
 ```
+
+也可以把同样的三个值分别写入 `~/.config/plunge` 中的 `base_url`、`model` 和 `api_key` 文件（并对这三个文件都运行 `chmod 600`）。那个服务器会收到你指定的应用的文本；当文本几乎什么都没显示时，还会收到一张图片，所以 plunge 启动时会打印出该服务器的名称。
 
 Azure OpenAI 端点使用 `api-key` 请求头；其他端点使用 `Authorization: Bearer`。配置好模型后，`plunge doctor` 还会向它发送三条简短的测试提示词。
 
 ## Plunge.app 与已保存的登录信息
 
-`plunge allow` 和 Keychain 登录信息（`plunge keychain add SITE ACCOUNT`）要求 plunge 位于已签名的应用包 `~/Applications/Plunge.app` 中，这样 macOS 才能在重新构建后保留它的权限和 Keychain 访问权。应用包文件在 `macos/` 中；`src/keychain.rs` 里的 Keychain 访问组属于原作者的 Apple 团队，所以要使用已保存的登录信息，你需要用自己的团队为应用包签名，启用 hardened runtime 并附带 provisioning profile，同时修改 `src/keychain.rs` 和 `macos/plunge.entitlements` 两处的 Team ID。只有 `plunge run`、`plunge listen` 和 `plunge serve` 会填入已保存的登录信息，MCP 服务器不会；而且只有在没有设置环境变量 `PLUNGE_BASE_URL` 时才会填入（请改用 `~/.config/plunge/base_url`）。其他功能都可以直接用普通的二进制文件，通过 `plunge mcp --here` 使用。
+`plunge allow` 和 Keychain 登录信息（`plunge keychain add SITE ACCOUNT`）要求 plunge 位于已签名的应用包 `~/Applications/Plunge.app` 中，这样 macOS 才能在重新构建后保留它的权限和 Keychain 访问权。应用包文件在 `macos/` 中；`src/keychain.rs` 里的 Keychain 访问组属于原作者的 Apple 团队，所以要使用已保存的登录信息，你需要先修改 `src/keychain.rs` 和 `macos/plunge.entitlements` 两处的 Team ID，再用自己的团队为应用包签名，启用 hardened runtime 并附带 provisioning profile。只有 `plunge run`、`plunge listen` 和 `plunge serve` 会填入已保存的登录信息，MCP 服务器不会；而且只有在没有设置环境变量 `PLUNGE_BASE_URL` 时才会填入（请改用 `~/.config/plunge/base_url`）。Touch ID 的询问窗口会写明网站、登录信息和模型服务器。其他功能都可以直接用普通的二进制文件，通过 `plunge mcp --here` 使用。
 
 ## 局限
 
 - 仅支持 macOS。
 - 通过辅助功能暴露内容很少的应用（游戏、画布编辑器、部分视频播放器）需要改用截图方式操作，而这种方式的功能还很基础。
-- Chrome 和 Safari 会忽略发给后台窗口的按键，所以输入时会短暂把应用调到前台。
-- 对有风险步骤的检查靠的是词表，而不是对页面的理解。
+- 按键（`press`、`write`）、文件对话框和真实鼠标，只有在应用位于前台时才能用。在后台时，`type` 可以填写输入框，`click` 可以按下按钮、链接和菜单项。
+- plunge 用到了 macOS 中几个 Apple 没有公开文档的功能（用来把窗口和它们的元素对应起来、读取其他 Space 中的窗口、查看是哪个程序持有权限、启动程序而不把这项权限借给它，以及确认它的询问窗口确实是 plunge）。以后的 macOS 可能会去掉它们；到那时，这些部分做的事会变少，或者会明确说出来，而 plunge 仍然不会抢占前台。如果它不能再看出是谁持有权限，就只有你的点击算数，但用 cargo 构建的副本这时就不再被拒绝了，所以不要为这样的副本打开权限。
+- 对有风险步骤的检查靠的是词表和几条固定规则，而不是对页面的理解。
+
+## <a id="questions"></a>常见问题
+
+**会有数据离开我的 Mac 吗？** 通过 MCP 使用时，plunge 本身不连接任何服务，不保存读取过的内容，也不需要账号或 API 密钥。它读到的内容会交给发出请求的智能体，再由智能体发送给自己的模型提供商。它可以读取任何已打开的应用，包括邮件和聊天消息，而且不会事先询问你。只有 `plunge run`、`listen`、`serve`、`bench` 和 `doctor` 会连接模型 API，也就是你自己配置的那个。如果 macOS 不支持在本机对你的语言进行语音识别，`plunge listen` 还可能把你的语音发送给 Apple。
+
+**打开“辅助功能”权限，等于允许了什么？** macOS 把这项权限授予启动 plunge 的程序，所以在那个程序里运行的其他一切，也都能控制你的 Mac，包括其他程序让它去运行的东西。如果不想给日常使用的终端这么大的权限，可以在另一个终端应用里运行智能体，只为那个应用打开权限。Claude Desktop 则不同：它把 plunge 作为独立的程序启动，所以只需要为 `plunge` 打开权限，更新之后可能要重新打开一次。这并不是更窄的权限：从那时起，这台 Mac 上的任何程序都可以启动 plunge，并通过它读取你已打开的应用，还可以执行 plunge 不判定为有风险的步骤。有风险的步骤仍然需要你点击（[更多说明](#safety)）。
+
+**它和 Playwright、AppleScript 有什么不同？** Playwright 通常会另外启动一个浏览器，使用单独的用户配置；plunge 则直接在你已经打开的应用里工作，用的是你已有的登录状态，不管这些应用是不是浏览器。AppleScript 也能按下按钮，但写脚本的人必须了解窗口的结构；plunge 则把窗口里有什么列成带编号的清单，交给智能体。
+
+**怎么更新？** 运行 `brew upgrade plunge`，或重新运行上面的 `curl` 命令，或用最新的标签，加上 `--force`，再次运行[自己构建](#build)一节中的命令。从 0.1.3 起，正在运行的 plunge 会自己接着以新版本运行。当它做不到时（因为它还在隐藏你输入过的某个值，或是在 Claude Desktop 中），它会说明这一点，你再重启智能体。如果用的是早于 0.1.3 的版本，请务必重启智能体。在 Claude Desktop 中，更新后 macOS 通常会再次要求授予权限：用 **−** 把旧的 `plunge` 从列表中移除，再打开新的那个的开关。如果你改变了安装方式，请删掉旧的副本，因为智能体启动的是它拿到的那个文件：运行 `claude mcp remove plunge`，再重做第 3 步。`plunge doctor` 会指出它找到的其他副本。
+
+**怎么卸载？** 先把它从智能体中移除（`claude mcp remove plunge`、`codex mcp remove plunge`，或删除 JSON 中的那一项），再运行 `brew uninstall plunge`（如果是用 `curl` 那两行命令安装的，则运行 `rm ~/.local/bin/plunge`；如果是用 cargo 安装的，则运行 `cargo uninstall plunge`），并在第 2 步的那个页面以及“录屏与系统录音”页面中，把之前启用的那个程序的开关重新关掉。可能留下的东西：文件夹 `~/.config/plunge`、`~/.zshrc` 中带 `PATH` 的那一行，以及（如果你自己构建过）`~/Applications/Plunge.app`（请先用 `plunge keychain forget SITE` 删除已保存的登录信息）。仍留在权限页面列表里的 `plunge`，可以在那里点 **−** 把它移除。
 
 ## 致谢
 

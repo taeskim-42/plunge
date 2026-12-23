@@ -1,6 +1,7 @@
 use crate::ffi::*;
 use crate::human;
 use crate::layout::{Layout, Stroke};
+use crate::main_thread;
 
 pub const CMD: u64 = 0x10_0000;
 pub const SHIFT: u64 = 0x2_0000;
@@ -59,11 +60,17 @@ fn keycode(name: &str) -> Option<u16> {
 }
 
 pub const V: u16 = 9;
+pub const A: u16 = 0;
 pub const RETURN: u16 = 36;
 pub const TAB: u16 = 48;
 pub const SPACE: u16 = 49;
 pub const DELETE: u16 = 51;
 pub const FORWARD_DELETE: u16 = 117;
+
+pub fn moves_the_page(code: u16) -> bool {
+    const MOVES: [u16; 9] = [SPACE, 115, 116, 119, 121, 123, 124, 125, 126];
+    MOVES.contains(&code)
+}
 
 fn typed_key(chord: &str) -> Option<char> {
     let key = chord.rsplit('+').next()?.trim().to_lowercase();
@@ -78,13 +85,22 @@ pub fn stroke(chord: &str) -> Result<Stroke, String> {
         flags,
         text: None,
     };
-    let (Some(key), Some(layout)) = (typed_key(chord), Layout::current()) else {
+    let Some(key) = typed_key(chord) else {
         return Ok(as_is);
     };
-    layout.stroke(key, code, flags).ok_or_else(|| {
+    let on_this_keyboard = move || {
+        let layout = Layout::current()?;
+        Some((layout.stroke(key, code, flags), layout.name()))
+    };
+    let looked = main_thread::run_there(on_this_keyboard).map_err(
+        |_| "plunge could not read the keyboard layout in time, so nothing was pressed; try again",
+    )?;
+    let Some((there, name)) = looked.flatten() else {
+        return Ok(as_is);
+    };
+    there.ok_or_else(|| {
         format!(
-            "the keyboard layout in use ({}) has no plain {key:?} key, so apps here use another shortcut than {chord}; nothing was pressed. Click the button or menu item instead",
-            layout.name()
+            "the keyboard layout in use ({name}) has no plain {key:?} key, so apps here use another shortcut than {chord}; nothing was pressed. Click the button or menu item instead"
         )
     })
 }
@@ -98,7 +114,10 @@ pub fn parse(chord: &str) -> Result<(u16, u64), String> {
     let flags = mods
         .iter()
         .map(|m| modifier(m).ok_or(format!("unknown modifier {m}")))
-        .try_fold(0u64, |acc, m| m.map(|m| acc | m))?;
+        .try_fold(0u64, |acc, m| match m? {
+            m if acc & m != 0 => Err("that key chord names a modifier twice".to_string()),
+            m => Ok(acc | m),
+        })?;
     let code = keycode(key).ok_or(format!("unknown key {key}"))?;
     Ok((code, flags))
 }
@@ -148,8 +167,8 @@ pub fn write(pid: i32, text: &str) -> Result<(), String> {
     write_to(To::App(pid), text)
 }
 
-pub fn post(pid: i32, chord: &str) -> Result<(), String> {
-    post_to(To::App(pid), chord)
+pub fn post(pid: i32, stroke: Stroke) -> Result<(), String> {
+    post_to(To::App(pid), stroke)
 }
 
 const PIECE: usize = 16;
@@ -204,8 +223,8 @@ pub fn write_to(to: To, text: &str) -> Result<(), String> {
     result
 }
 
-pub fn post_to(to: To, chord: &str) -> Result<(), String> {
-    let Stroke { code, flags, text } = stroke(chord)?;
+pub fn post_to(to: To, stroke: Stroke) -> Result<(), String> {
+    let Stroke { code, flags, text } = stroke;
     let held: Vec<(u64, u16)> = MODIFIER_KEYS
         .into_iter()
         .filter(|(f, _)| flags & f != 0)
@@ -235,6 +254,13 @@ pub fn post_to(to: To, chord: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chord_cannot_fill_the_question_with_repeated_modifiers() {
+        assert!(parse(&format!("{}return", "cmd+".repeat(2_000))).is_err());
+        assert!(parse("cmd+command+a").is_err());
+        assert!(parse("cmd+shift+alt+ctrl+a").is_ok());
+    }
 
     #[test]
     fn written_text_is_cut_where_nothing_turns_into_a_key() {
@@ -268,6 +294,6 @@ mod tests {
         assert!(parse("hyper+x").is_err());
         assert!(parse("return+").is_err());
         assert!(parse("+return").is_err());
-        assert_eq!(parse("shift+shift+a").unwrap(), (0, SHIFT));
+        assert!(parse("shift+shift+a").is_err());
     }
 }

@@ -1,0 +1,818 @@
+word-	보내
+word-	전송
+word-	삭제
+word-	지우
+word-	제거
+word-	결제
+word-	구매
+word-	구입
+word-	주문
+word-	송금
+word-	이체
+word-	휴지통
+word-	비우기
+word-	게시
+word-	발행
+word-	등록
+word-	올리기
+word-	승인
+word-	동의
+word-	탈퇴
+word-	로그아웃
+word-	설치
+word-	허용
+word-	출금
+word-	신청
+word-	제출
+word-	예약
+word-	해지
+word-	답장
+word-	전달
+word-	안전하지 않
+word-	계속 진행
+word-	비밀번호
+word-	암호
+word-	초기화
+word-	시스템 종료
+word-	재시동
+word-	폐기
+word-	버리기
+word-	덮어쓰
+word-	계정 비활성
+word-	입찰
+word-	응모
+word-	입금
+word-	양도
+word-	선물하기
+word-	보냅
+word-	저장 안 함
+word-	저장하지 않
+word-	저장 안함
+word-	수락
+word-	기부
+word-	구독
+word-	초대하기
+word-	전체 공개
+word-	공개로
+word-	지금 공유
+word	확인.
+word	^공유$
+word	^업로드$
+word	^배포$
+word	^공유하기$
+word	^업로드하기$
+word	^배포하기$
+word	보낼게
+word	보낼래
+order-	^공유$
+order-	^업로드$
+order-	^배포$
+order-	^공유하기$
+order-	^업로드하기$
+order-	^배포하기$
+order-	배포$
+order-	배포하
+order-	롤백$
+order-	롤백하
+order-	되돌리기$
+order-	병합$
+order-	병합하
+order-	머지$
+order-	머지하
+order-	리베이스$
+order-	리베이스하
+order-	승격$
+order-	승격하
+order-	강등$
+order-	강등하
+order-	재시작$
+order-	재시작하
+order-	재부팅$
+order-	재부팅하
+order-	재실행하
+order-	트리거$
+order-	트리거하
+order-	차단$
+order-	차단하
+order-	신고$
+order-	신고하
+order-	강퇴$
+order-	강퇴하
+order-	추방$
+order-	추방하
+order-	거부$
+order-	거부하
+order-	거절$
+order-	거절하
+order-	참여$
+order-	참여하
+order-	참가$
+order-	참가하
+order-	가입$
+order-	가입하
+order-	철회$
+order-	철회하
+order-	판매$
+order-	판매하
+order-	매도$
+order-	매도하
+order	매수$
+order-	매수하
+order-	교환$
+order-	교환하
+order-	스왑$
+order-	스왑하
+order-	환전$
+order-	환전하
+order-	스테이킹$
+order-	스테이킹하
+order-	예치$
+order-	예치하
+order-	투자$
+order-	투자하
+order-	환불$
+order-	환불하
+order-	반품$
+order-	반품하
+order-	인출$
+order-	인출하
+order-	베팅$
+order-	베팅하
+order-	예매$
+order-	예매하
+order-	갱신$
+order-	갱신하
+order-	납부$
+order-	납부하
+order	입장$
+order-	입장하
+order-	팔로우$
+order-	팔로우하
+order-	맞팔$
+order-	맞팔하
+order-	투표$
+order-	투표하
+order-	부스트$
+order-	부스트하
+order-	리포스트$
+order-	리포스트하
+order-	트윗$
+order-	트윗하
+order-	통지$
+order-	통지하
+order-	발송$
+order-	발송하
+order-	복원$
+order-	복원하
+order-	복구$
+order-	복구하
+order-	아카이빙$
+order-	아카이빙하
+order-	퍼지$
+order-	퍼지하
+order-	허가$
+order-	허가하
+order-	커밋$
+order-	커밋하
+order-	푸시$
+order-	푸시하
+order-	무효화$
+order-	무효화하
+order-	재설정$
+order-	재설정하
+order-	초대$
+order-	초대하
+order	상환$
+order	상환하
+order-	충전하
+order-	^충전$
+order-	잔액 충전$
+order-	캐시 충전$
+order-	포인트 충전$
+order-	실행$
+order-	매입$
+order-	승급$
+order-	되돌립니다$
+order-	다시 시작$
+order-	다시 시작하
+order-	실행하기$
+order-	강제 실행
+order-	다시 열기$
+order-	나가기$
+order-	거래하기$
+order-	스테이킹 해제
+order-	언스테이킹
+order-	경고하기$
+order-	쏘기$
+order-	서명 완료
+order-	^경고$
+order-	알리기$
+order-	서명하기$
+order-	문서 서명$
+order-	계약서 서명$
+order-	전자 서명$
+order-	전자서명$
+order-	계약하기$
+order-	계약 체결
+order-	청약하기$
+order-	전화하기$
+order-	전화 걸기
+order-	전화 받기
+order-	다시 걸기$
+order-	통화하기$
+order-	음성 통화$
+order-	음성통화$
+order-	통화 걸기
+order-	통화걸기
+order-	영상 통화$
+order-	영상통화$
+order-	화상 통화$
+order-	화상통화$
+order-	그룹 통화$
+order-	나에게 전화$
+order-	^응답$
+order-	응답하기$
+order-	으로 응답$
+order-	전화 응답$
+order-	통화로 받기$
+order-	팔기$
+order-	빌리기$
+order-	빌려주기$
+order-	대출 받기$
+order-	갚기$
+order-	현금화
+order-	쿠폰 사용하기$
+order-	쿠폰 받기$
+order-	보상 받기$
+order-	리워드 받기$
+order-	잔액 추가
+order-	후원하기$
+order-	호출하기$
+order-	택시 호출$
+order-	택시 부르기$
+order-	공개하기$
+order-	라이브 시작
+order-	인증하기$
+order-	컴퓨터 인증$
+order-	사용자 인증$
+order-	앱 인증$
+order-	계좌 인증$
+order-	차단 해제
+order-	정지 해제
+order-	제한 해제
+order-	할당 해제
+order-	연동 해제
+order-	페어링 해제
+order-	링크 해제
+order-	팔로우 해제
+order-	인증 해제
+order-	세션 해제
+order-	권한 해제
+order-	아카이브 해제
+order-	아카이빙 해제
+order-	보관 해제
+order-	공유 해제
+order-	친구 해제
+order-	관리자 해제
+order-	차단을 해제
+order-	연동을 해제
+order-	연결 끊기
+order-	연결을 끊
+order-	할당 안 함$
+order-	계정 잠금
+order-	사용자 잠금
+order-	토론 잠금
+order-	대화 잠금 해제
+order-	주제 잠금
+order-	글 잠금
+order-	스레드 잠그기$
+order-	대화 잠그기$
+order-	계정 잠그기$
+order-	토론 잠그기$
+order-	이슈 잠금
+order-	파일 잠금 해제
+order-	취소$
+order-	취소하기$
+order-	마이그레이션 시작$
+order-	가져오기 시작$
+order-	공유 시작$
+order-	스트리밍 시작$
+order-	방송 시작$
+order-	서버 시작$
+order-	서비스 시작$
+order-	인스턴스 시작$
+order-	컨테이너 시작$
+order-	배포 시작$
+order-	트레인 시작$
+order-	통화 시작$
+order-	회의 시작$
+order-	정리 시작$
+order-	캠페인 시작$
+order-	파이프라인 시작$
+order-	방송하기$
+order-	서버 사용 중지
+order-	방송 중단
+order-	서비스 중단
+order-	배송 중단
+order-	이용 중단
+order-	중지 환경$
+order-	강제 종료
+order-	통화 종료
+order-	통화 끊기
+order-	전화 끊기
+order-	그룹 종료
+order-	투표 종료
+order-	티켓 종료
+order-	문의 종료
+order-	이슈 종료
+order-	거래 종료
+order-	투표 마감
+order-	회의 종료
+order-	방송 종료
+order-	라이브 종료
+order-	프로세스 종료
+order-	서버 종료
+order-	세션 종료
+order-	임시로 종료$
+order-	계정 정지$
+order-	계정정지$
+order-	사용자 정지$
+order-	이용 정지$
+order-	영구 정지$
+order-	활동 정지$
+order-	카드 정지$
+order-	정지하기$
+order-	선택 항목 일시 정지$
+order-	항목 일시정지$
+order-	인덱싱 일시 정지$
+order-	배송 일시 정지$
+order-	재시도$
+order-	세션 다시 시도
+order-	^롤백
+order-	^재배포
+order-	변경 사항 복귀$
+order-	원본으로 복귀$
+order-	버전으로 복귀$
+order-	^트리거 조정
+order-	리베이스 소스
+order-	모두 동기화$
+order-	변경사항 동기화$
+order-	변경 사항 동기화$
+order-	포크 동기화$
+order-	리포지토리 가져오기$
+order-	저장소 가져오기$
+order-	그룹 가져오기$
+order-	권한 부여
+order-	권한을 부여
+order-	권한 주기$
+order-	액세스 요청$
+order-	접근 요청$
+order-	팔로우 요청$
+order-	연결 요청$
+order-	관리자로 설정$
+order-	관리자로 지정$
+order-	관리자로 만들기$
+order-	관리자 지정$
+order-	방장 위임
+order-	방장 넘기
+order-	방장으로
+order-	으로 임명$
+order-	관리자로 임명$
+order-	소유자로 만들기$
+order-	소유자로 지정$
+order-	소유자 변경$
+order-	소유자를 변경
+order-	소유권 변경
+order-	소유권 이전
+order-	소유권 넘기
+order-	기본으로 만들기$
+order-	그룹 이전$
+order-	프로젝트 이전$
+order-	저장소 이전$
+order-	계정 이전$
+order-	퇴장시키기$
+order-	작성자 금지$
+order-	링크 금지$
+order-	사용자 금지$
+order-	팔로워 이동$
+order-	고인의 계정으로
+order-	민감함 강제$
+order-	위치 공유$
+order-	키 공유$
+order-	다시 공유$
+order-	메시지 리포트$
+order-	정보 리포트$
+order-	스팸으로 표시$
+order-	재생성$
+order-	재생성하기$
+order-	로테이션$
+order-	키 교체
+order-	토큰 교체
+order-	인증서 교체
+order-	키 회전$
+order-	키 공유하
+order-	인증 비활성화$
+order-	2FA 비활성화$
+order-	사용자 비활성화$
+order-	보안 비활성화$
+order-	보호 비활성화$
+order-	방화벽 비활성화$
+order-	기능 비활성화$
+order-	모두 비활성화$
+order-	전부 비활성화$
+order-	키 비활성화$
+order-	인증을 비활성화
+order-	계정을 비활성화
+order-	^비활성화$
+order-	인증 끄기$
+order-	방화벽 끄기$
+order-	vault 끄기$
+order-	보호 끄기$
+order-	나의 찾기 끄기$
+order-	계정 활성화$
+order-	카드 활성화$
+order-	라이선스 활성화$
+order-	유지 관리 모드 활성화$
+order-	읽기 전용 활성화$
+order-	DevOps 활성화$
+order-	이슈 닫기$
+order-	티켓 닫기$
+order-	마일스톤 닫기$
+order-	주제 닫기$
+order-	토픽 닫기$
+order-	신고 닫기$
+order-	투표 닫기$
+order-	요청 닫기$
+order-	리퀘스트 닫기$
+order-	계정 닫기$
+order-	계좌 닫기$
+order-	프로젝트 아카이브$
+order-	저장소 아카이브$
+order-	아카이브 선택
+order-	이슈 재개$
+order-	계정 만들기$
+order-	계정 생성$
+order-	계정 열기$
+order-	계정 개설
+order-	계좌 개설
+order-	계좌 만들기$
+order-	모임 만들기$
+order-	공개 주제로 변환$
+order-	배너 주제 생성$
+order	파기$
+order	파기하
+order	rebase$
+order-	를 rebase$
+order-	을 rebase$
+order-	환경 중지$
+order-	파이프라인 중지$
+order-	강제 중지$
+order-	서버 중지$
+order-	서비스 중지$
+order-	인스턴스 중지$
+order-	컨테이너 중지$
+order-	작업 중지$
+order-	배포 중지$
+order-	공유 중지$
+order-	방송 중지$
+order-	스트리밍 중지$
+order-	이용 중지$
+order-	배송 중지$
+order-	캠페인 중지$
+order-	캠페인 일시 중지$
+order-	캠페인 일시중지$
+order-	계정 사용 중지
+order-	카드 사용 중지
+order-	사용자 사용 중지
+order-	인증 사용 중지
+order-	보호 사용 중지
+order-	방화벽 사용 중지
+order-	글 보관$
+order-	주제 보관$
+order-	토픽 보관$
+order-	프로젝트 보관$
+order-	저장소 보관$
+order-	그룹 보관$
+order-	채널 보관$
+order-	조직 보관$
+order-	팀 보관$
+order-	글 보관하기$
+order-	주제 보관하기$
+order-	프로젝트 보관하기$
+order-	저장소 보관하기$
+order-	그룹 보관하기$
+order-	채널 보관하기$
+order-	공유 중단$
+order-	공유 중단하기$
+order-	환불 요청$
+order-	환불 요청하
+order-	환불요청$
+order-	취소 요청$
+order-	취소 요청하
+order-	취소요청$
+order-	권한 요청$
+order-	권한 요청하
+order-	권한요청$
+order-	참여 요청$
+order-	참여 요청하
+order-	참여요청$
+order-	참가 요청$
+order-	참가 요청하
+order-	참가요청$
+order-	가입 요청$
+order-	가입 요청하
+order-	가입요청$
+order-	입장 요청$
+order-	입장 요청하
+order-	입장요청$
+order-	정산 요청$
+order-	정산 요청하
+order-	정산요청$
+order-	재발급$
+order-	재발급하
+order-	재발급받기$
+order-	재발급 받기$
+order-	차단해제
+order-	정지해제
+order-	연동해제
+order-	페어링해제
+order-	팔로우해제
+order-	공유해제
+order-	강제종료
+order-	통화종료$
+order-	회의종료$
+order-	권한부여
+order-	권한을 주기$
+order-	연결끊기
+order-	계좌개설
+order-	계정개설
+order-	계정생성$
+order-	계정만들기$
+order-	다시시작$
+order-	다시열기$
+order-	다시시도$
+order-	소유권이전$
+order-	전화걸기
+order-	전화받기
+order-	전화끊기
+order-	비활성화하고
+order-	나갈게요$
+order-	나갈래요$
+order-	팔게요$
+order-	팔래요$
+order-	환불받기$
+order-	환불 받기$
+order-	환불받을
+order-	이스톡$
+order-	이스톡 걸기$
+order-	이스톡하기$
+order-	무료통화$
+order-	무료 통화$
+order-	통화 시작하기$
+order-	^끊기$
+order-	돈 찾기$
+order-	현금 찾기$
+order-	정산하기$
+order-	접수$
+order-	접수하
+order-	청구하기$
+order-	보험금 청구$
+order-	납입$
+order-	납입하
+order-	중도상환
+order-	조기상환
+order-	확정$
+order-	확정하
+order-	발권$
+order-	발권하
+order-	유료로 전환
+order-	유료 플랜으로
+order-	공개 계정으로 전환
+order-	언팔$
+order-	언팔하
+order-	친구 끊기$
+order-	해체$
+order-	해체하
+order-	해산$
+order-	해산하
+order-	계정 폐쇄$
+order-	계좌 폐쇄$
+order-	폐쇄하
+order	제명$
+order-	제명하
+order-	쫓아내기$
+order-	내쫓기$
+order-	강제 퇴장
+order-	강제퇴장
+order-	소유자로 추가$
+order-	관리자로 추가$
+order-	호스트로 만들기$
+order-	호스트로 지정$
+order-	역할 부여$
+order-	역할 할당$
+order-	권한 회수$
+order-	권한 박탈$
+order-	인스턴스 종료
+order-	컨테이너 종료
+order-	^서비스 종료$
+order-	환경 종료$
+order-	계약 종료$
+order-	컴퓨터 종료$
+order-	PC 종료$
+order-	셧다운$
+order-	서버 끄기$
+order-	컴퓨터 끄기$
+order-	전원 끄기$
+order-	포맷하기$
+order-	디스크 포맷$
+order-	드라이브 포맷$
+order-	방송 시작하기$
+order-	배포 시작하기$
+order-	^복귀$
+order-	판매 종료
+order-	콜 시작$
+order-	PR 닫기$
+order-	서명하고
+order-	서명하세요
+order-	서명하러
+order-	실행하고
+order-	실행하세요
+order-	실행하러
+order-	계약하고
+order-	계약하세요
+order-	거래하고
+order-	청약하고
+order-	취소하고
+order-	취소 후.
+order-	버리고
+order-	저장 안 하고
+order-	무료 체험 시작
+order-	무료 체험하기$
+order-	무료체험 시작
+order-	무료체험하기$
+order-	무료로 시작하기$
+order-	체험판 시작
+order-	플랜 업그레이드$
+order-	요금제 업그레이드$
+order-	요금제 변경$
+order-	업그레이드하기$
+order-	지금 업그레이드$
+order-	으로 업그레이드$
+order-	^업그레이드$
+order-	방 업그레이드$
+order-	연장하기$
+order-	기간 연장$
+order-	배팅하기$
+order-	^배팅$
+order-	대여하기$
+order-	^대여$
+order-	렌트하기$
+order-	^렌트$
+order-	지원하기$
+order-	디스크 포맷
+order-	드라이브 포맷
+order-	카드 포맷
+order-	볼륨 포맷
+order-	^대치$
+order-	모두 대치$
+order-	모두 바꾸기$
+order-	파일 바꾸기$
+order-	대체하기$
+order-	^바꾸기$
+order-	잊기$
+order-	출판하기$
+order-	글쓰기 완료$
+order-	^작성 완료$
+order-	댓글 달기$
+order-	댓글 작성$
+order-	댓글 쓰기$
+order-	공유 링크 만들기$
+order-	공유 링크 생성$
+order-	공유 만들기$
+order-	공유 생성$
+order-	공유 저장$
+order-	공유 업데이트$
+order-	화면 공유하기$
+order-	화면 공유 시작
+order-	화면 공유를 시작
+order-	출시하기$
+order-	릴리스하기$
+order-	^회신$
+order-	회신하기$
+order-	전체 회신$
+order-	^초대$
+order-	^통화$
+order-	기기 연결 해제$
+order-	이전 수행$
+order-	업그레이드$
+order-	링크 공유$
+order-	링크 공유하기$
+order-	나의 화면 공유$
+order-	내 화면 공유$
+order-	대치$
+order-	^그래도 열기
+order-	^그래도 계속
+order-	^무시하고 계속
+calm-	^취소$
+calm-	^취소하기$
+calm-	편집 취소
+calm-	선택 취소
+calm-	선택을 취소
+calm-	검색 취소
+calm-	입력 취소
+calm-	다운로드 취소
+calm-	업로드 취소
+calm-	저장 취소
+calm-	설정 취소
+calm-	변경 취소
+calm-	이동 취소
+calm-	정렬 취소
+calm-	말하기 취소
+calm-	받아쓰기 취소
+calm-	즐겨찾기 취소
+calm-	좋아요 취소
+calm-	하트 취소
+calm-	실행 취소
+calm-	^다시 실행$
+calm-	맞춤법 검사 실행
+calm-	백업 및 복원
+calm-	앱 실행
+calm-	앱 자동 실행
+calm-	스톱워치 재시작
+calm-	처음부터 다시 시작
+calm-	답변 재생성
+calm-	응답 재생성
+calm-	이미지 재생성
+calm-	보기 재설정
+calm-	확대 재설정
+calm-	축소 재설정
+calm-	크기 재설정
+calm-	레이아웃 재설정
+calm-	기본값 복원
+calm-	기본값으로 복원
+calm-	윈도우 복원
+calm-	창 복원
+calm-	탭 복원
+calm-	문제 신고
+calm-	버그 신고
+calm-	전체 화면 나가기
+calm-	전체화면 나가기
+calm-	화면에서 나가기
+calm-	모드 나가기
+calm-	모드에서 나가기
+calm-	셀 병합
+calm-	레이어 병합
+calm-	윈도우 병합
+calm-	창 병합
+calm-	시작 시 실행
+calm-	로그인 시 실행
+calm-	추천 팔로우
+calm-	새 배포
+calm-	모든 배포
+calm-	최근 배포
+calm-	실행취소
+calm-	고정 취소
+calm-	음소거 취소
+calm-	알람 취소
+calm-	타이머 취소
+calm-	스캔 취소
+calm-	숨기기 취소
+calm-	숨김 취소
+calm-	인쇄 취소
+calm-	프린트 취소
+calm-	프린트 작업 취소
+calm-	복사 취소
+calm-	글쓰기 취소
+calm-	작성 취소
+calm-	녹음 취소
+calm-	녹화 취소
+calm-	로그인 취소
+calm-	동기화 취소
+calm-	강조 취소
+calm-	확대 취소
+calm-	다운로드 재시도
+calm-	인쇄 매수
+calm-	총 매수
+calm-	용지 매수
+calm-	최대 매수
+calm-	일시정지하기
+calm-	일시 정지하기
+calm-	음악 정지하기
+calm-	음악을 정지하기
+calm-	재생 정지하기
+calm-	영상 정지하기
+calm-	타이머 정지하기
+calm-	알람 정지하기
+calm-	^재시도$
+calm-	업로드 재시도
+calm-	연결 재시도
+calm-	로드 재시도
+calm-	^되돌리기$
+calm-	입력 되돌리기
+calm-	탭 다시 열기
+calm-	탭을 다시 열기
+calm-	윈도우 다시 열기
+calm-	창 다시 열기
+calm-	^병합하고 가운데 맞춤$
+calm-	^병합하고 가운데맞춤$
+calm-	^병합하고 가운데로$

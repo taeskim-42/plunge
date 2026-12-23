@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Mcp, launch};
+use common::{Mcp, launch, to_front};
 use serde_json::json;
 
 const PAGE: &str = r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>plunge quiet paths</title></head><body>
@@ -35,6 +35,7 @@ fn no_quiet_way_around_the_question() {
     let chrome = launch("quiet", PAGE);
     let mut mcp = Mcp::start();
     let pid = chrome.pid;
+    to_front(pid);
     let (_, tree) = mcp.call("observe", json!({"pid": pid}));
     let blank = format!("click {}", unnamed_button(&tree));
     let mut slipped = Vec::new();

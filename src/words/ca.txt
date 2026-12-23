@@ -1,0 +1,127 @@
+word	suprimeix
+word	supressio.
+word	esborra
+word	treu.
+word	tramet.
+word	trametre
+word	abona.
+word	al pagament
+word	fes el pagament
+word	realitza el pagament
+word	fes la comanda
+word	fer la comanda
+word	finalitza la comanda
+word	demana ara
+word	^publica.
+word	i publica.
+word	publica ho
+word	publica ara
+word	^respon.
+word	respondre
+word	tanca la sessio
+word	tanca sessio
+word	tancar la sessio
+word	tancar sessio
+word	surt del compte
+word	surt de tots
+word	^permet.
+word	permet ho
+word	permetre
+word	aprova.
+word	estic d acord
+word	subscriu
+word	anul la la subscripcio
+word	cancel la la subscripcio
+word	cancel la subscripcio
+word	donatiu
+word	fes una donacio
+word	retira diners
+word	paperera
+word	^buida.
+word	buidar.
+word	no guardis
+word	no ho desis
+word	no desis
+word	no desar
+word	sense desar
+word	sense guardar
+word	contrasenya
+word	restableix
+word	restablir
+order	^reinicia.
+word	sobreescriu
+word	tanca el compte
+word	tancar el compte
+word	desactiva el compte
+word	presenta la
+word	reserva ara
+word	tramita la
+word	tramitar
+word	autoritza.
+word	autoritzar
+word	instal la.
+word	instal lar
+word	desinstal la.
+word	desinstal lar
+word	treure.
+order	^surt$
+order	^surt del grup
+order	^convida.
+order	^substitueix$
+order	^substitueix ho
+order	^substitueix tot
+order	^substitueix el fitxer
+order	^substitueix l arxiu
+order	^desbloqueja l usuari
+order	^desbloqueja el contacte
+order	^denuncia.
+order	^informa d un
+order	^informa del
+order	^abandona.
+order	^deixa la trucada
+order	^deixa el grup
+order	^deixa de compartir
+order	^deixa de seguir
+order	^uneix te
+order	^uneix$
+order	^comparteix$
+order	^comparteix la ubicacio
+order	^comparteix la pantalla
+order	^rebutja.
+order	^refusa.
+order	^denega.
+order	^revoca.
+order	^concedeix.
+order	^reemborsa
+order	^bescanvia
+order	^desconnecta$
+order	^desconnecta t
+order	^restaura.
+order	^retira.
+order	^afegeix diners
+order	^afegeix saldo
+order	^afegeix fons
+order	^recarrega el saldo
+order	^lloga.
+order	^signa$
+order	^signa ara
+order	^registra t
+order	^inscriu te
+order	^renova.
+order	^prova gratis
+order	^vota$
+order	^segueix$
+order	^truca$
+order	^truca ara
+order	^penja$
+order	^puja$
+order	^lliura$
+order	^lliura la
+order	^obre igualment
+order	^bloqueja.
+order	^executa.
+order	^crea un compte$
+order	^surt de la trucada
+order	^uneix t hi
+order	^posa a la venda
+calm	bloqueja la pantalla

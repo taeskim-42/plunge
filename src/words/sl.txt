@@ -1,0 +1,130 @@
+word	izbriši
+word	izbris.
+word	zbriši
+word	brisanje.
+word	odstrani
+word	počisti vse
+word	počisti zgodovino
+word	pošlji
+word	plačaj
+word	plačil
+word	na blagajno
+word	kupi.
+word	kupite.
+word	nakup.
+word	naroči.
+word	naročite.
+word	naročim.
+word	oddaj naročilo
+word	naročilo in
+word	prekliči naročilo
+word	prekliči rezervacijo
+word	potrdi.
+word	potrdite.
+word	objavi
+word	odgovori vsem
+word	posreduj
+word	odjava.
+word	odjavi
+word	izpiši se
+word	izpišite se
+word	izpiši me
+word	namesti.
+word	namestite.
+word	namestitev.
+word	dovoli.
+word	dovolite.
+word	omogoči dostop
+word	pooblasti.
+word	odobri.
+word	odobrite.
+word	sprejmi
+word	sprejmem
+word	strinjam
+word	soglašam
+word	prekliči naročnino
+word	preklic naročnine
+word	odpovej
+word	odpoved naročnine
+word	doniraj
+word	donacij
+word	daruj
+word	prispevaj
+word	prenesi denar
+word	prenesi sredstva
+word	nakaži
+word	dvigni denar
+word	dvig denarja
+word	dodaj denar
+word	v koš.
+word	v smeti.
+word	smetnjak
+word	izprazni
+word	ne shrani
+word	brez shranjevanja
+word	zavrzi
+word	opusti spremembe
+word	geslo
+word	ponastavi
+word	tovarniške nastavitve
+word	znova zaženi
+word	ponovno zaženi
+word	ponovni zagon
+word	rezerviraj
+word	prepiši
+word	zapri račun
+word	ukini
+word	poravnaj račun
+word	zaženi znova
+order	^oddaj.
+order	^odgovori.
+order	^izpiši$
+order	^objava$
+order	^dvigni$
+order	^blokiraj
+order	^odblokiraj
+order	^zapusti$
+order	^zapusti skupino
+order	^zapusti pogovor
+order	^deli$
+order	^deli povezavo
+order	^deli lokacijo
+order	^deli zaslon
+order	^delite.
+order	^ustavi deljenje
+order	^prenehaj deliti
+order	^zavrni.
+order	^zavrnite
+order	^prekliči dostop
+order	^prekliči pooblastilo
+order	^prekliči povabilo
+order	^prijavi težavo
+order	^prijavi zlorabo
+order	^prijavi uporabnika
+order	^prijavi neželen
+order	^zamenjaj vse
+order	^zamenjaj datotek
+order	^zamenjaj obstoječ
+order	^vrni denar
+order	^unovči
+order	^izklopi$
+order	^izklopi mac
+order	^zaustavi$
+order	^izpis$
+order	^registriraj
+order	^ustvari račun
+order	^pokliči
+order	^podpiši
+order	^glasuj
+order	^sledi$
+order	^predloži.
+order	^vračilo denarja
+order	^prodaj.
+order	^potrditev
+order	^pošiljanje
+order	^deaktiviraj
+order	^prijavi$
+order	^izpis iz.
+order	^povabi.
+order	^povabite
+order	^pridruži

@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Mcp, hold_clipboard, launch, launch_site, number_of, set_clipboard};
+use common::{Mcp, hold_clipboard, launch, launch_site, number_of, set_clipboard, to_front};
 use serde_json::json;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -87,6 +87,7 @@ fn a_blog_editor_flow_recovers_from_what_goes_wrong() {
     assert!(!tree.contains("작성 중인 글이 있습니다"), "{tree}");
     assert!(!tree.contains("도움말 닫기"), "{tree}");
 
+    to_front(pid);
     let held = hold_clipboard();
     set_clipboard("2027 연습 제목");
     let (err, out) = act(&mut mcp, "front\nclick \"제목\"\npress cmd+v", true);
@@ -148,6 +149,7 @@ fn a_blog_editor_flow_recovers_from_what_goes_wrong() {
         err && out.contains("not allowed in this session"),
         "PLUNGE_NEVER must hold even with confirm:\n{out}"
     );
+    to_front(pid);
     let _ = act(&mut guarded, "click \"단추 고르기\"", false);
     for key in ["press space", "press return"] {
         let (err, out) = act(&mut guarded, key, true);
@@ -185,6 +187,7 @@ fn an_editor_inside_an_iframe_is_read_pressed_and_checked() {
     let (err, out) = act(&mut mcp, "click \"저장\"", false);
     assert!(err && out.contains("disabled"), "{out}");
 
+    to_front(pid);
     let held = hold_clipboard();
     set_clipboard("틀 안 제목");
     let (err, out) = act(&mut mcp, "front\nclick \"제목\"\npress cmd+v", true);

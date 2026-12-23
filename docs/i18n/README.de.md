@@ -5,8 +5,8 @@
 <h1 align="center">plunge</h1>
 
 <p align="center">
-  <b>Schnelles Computer Use für macOS, auf Basis des Accessibility-Baums.</b><br>
-  Die meisten Schritte brauchen weder Screenshot noch Maus, und plunge tritt zurück, sobald du die Tastatur anfasst.
+  <b>Lass Claude Code und andere KI-Agenten die Apps auf deinem Mac benutzen.</b><br>
+  Die meisten Schritte brauchen weder Screenshot noch Maus, und plunge holt nie eine App nach vorn, ohne dich zu fragen.
 </p>
 
 <p align="center">
@@ -15,74 +15,164 @@
 
 ---
 
-plunge lässt einen KI-Agenten (Claude Code, Codex, jeden MCP-Client) echte macOS-Apps bedienen: Safari, Chrome, Finder, Calculator, native und Web-Formulare. Es liest jede App so wie ein Screenreader, als kurze Liste nummerierter Elemente mit Namen und Werten, und betätigt sie über die Bedienungshilfen von macOS. Die meisten Schritte kommen ohne Maus und ohne Screenshot aus, sind also schnell und sparsam bei Tokens, und die App kann im Hintergrund bleiben, während du weiterarbeitest.
+Du sagst in einfachen Worten, was du willst, und dein Agent (Claude Code, Codex oder ein anderer) übernimmt das Klicken und Tippen in deinen echten Apps: Safari, Chrome, Finder, Rechner (Calculator), Formulare auf Webseiten. Von hier bis zur ersten Aufgabe dauert es etwa 5 Minuten: plunge installieren, eine Berechtigung aktivieren, plunge zu deinem Agenten hinzufügen und die Aufgabe stellen.
 
-Es ist eine einzelne Rust-Binary für macOS (getestet unter macOS 26 und 27).
+plunge liest eine App so wie ein Screenreader, als kurze Liste nummerierter Buttons und Felder, und betätigt sie über denselben Teil von macOS (die Bedienungshilfen). Die meisten Schritte kommen ohne Maus und ohne Screenshot aus, sind also schnell und verbrauchen wenige Tokens, und die App bleibt im Hintergrund, während du weiterarbeitest.
 
-## Warum noch ein Computer-Use-Tool
+<p align="center">
+  <img src="../../assets/demo.gif" width="700" alt="Ein Kontaktformular in Google Chrome füllt sich Feld für Feld von selbst aus, dabei ist ein kleiner violetter Agenten-Cursor zu sehen. Dann fragt ein Dialog: Allow this in Google Chrome? claude-code möchte, dass plunge auf Send drückt. Zur Wahl stehen Allow und Deny.">
+</p>
 
-Die meisten Computer-Use-Tools schauen auf Screenshots und bewegen die Maus. Das funktioniert mit allem, was man sehen kann, aber jeder Schritt kostet ein Bild, eine Schätzung des Modells für Pixelkoordinaten und deine Maus.
+Hier füllt Claude Code eine Testseite aus. Bevor plunge auf Send drückt, fragt es die Person am Mac. Es fragt bei den meisten riskanten Buttons nach, nicht bei allen: In unserem Test kam etwa jeder fünfte ohne Nachfrage durch ([Details](#safety)). (Ausschnitt aus einer einzigen Aufnahme, in Originalgeschwindigkeit; das letzte Bild bleibt zwei Sekunden lang stehen.)
 
-plunge setzt am anderen Ende an:
+## Erste Schritte
 
-- **Der Baum, nicht Pixel.** `observe` liefert einige KB Text (52 Abfragen im Alltag: Median 1,5 KB, Maximum 12 KB) wie `#27 textfield "Email address" value=""`. Der Agent sagt `type #27 "me@example.com"`, statt Koordinaten zu raten.
-- **Standardmäßig im Hintergrund.** Buttons werden mit `AXPress` gedrückt, das Fenster muss also nicht im Vordergrund sein und der Mauszeiger bewegt sich nicht. Es gibt zwei Ausnahmen. Für Tastenanschläge holt plunge die App nach vorn und gibt den Vordergrund danach an die App zurück, die du benutzt hast. Elemente, die sich nicht über die Bedienungshilfen drücken lassen, bekommen einen echten Mausklick, ebenfalls mit der App im Vordergrund; danach springt der Mauszeiger an seine vorherige Position zurück.
-- **Geprüfte Schritte.** Auf Webseiten wartet es nach dem Drücken eines Elements, bis sich die Seite ändert; nach dem Tippen liest es das Feld zurück; nach dem Einfügen wartet es, bis die Seite den Inhalt übernommen hat. Wenn etwas davon nicht passiert ist, sagt es das, statt Erfolg zu melden. Buttons nativer Apps, `tap`, andere Tasten und `write` mit Zeilenumbruch oder Tabulator werden nicht so geprüft; der Agent bekommt den neuen Baum und sieht selbst nach.
-- **Arbeitet neben einem Menschen.** Ein Agenten-Cursor auf dem Bildschirm zeigt, was plunge gleich drücken wird. Wenn du in der gesteuerten App Tastatur oder Maus benutzt, wartet plunge auf dich; drücke zweimal <kbd>Esc</kbd>, um es zu stoppen.
-- **Riskante Schritte brauchen deine Freigabe.** Standardmäßig öffnen Schritte eines Agenten, die nach Senden, Löschen, Bezahlen, Veröffentlichen oder dem Übergeben einer Datei an eine Webseite aussehen, eine Bestätigung auf dem Bildschirm, und nur ein echter Klick oder Tastendruck von dir gibt sie frei. Über die Tools von plunge kann der Agent seine eigene Anfrage nicht freigeben.
+Du brauchst einen Mac mit macOS 14 oder neuer und einen Agenten wie Claude Code. plunge selbst braucht kein Konto und keinen API-Schlüssel.
 
-## Benchmarks
+### 1. plunge installieren
 
-Derselbe Agent, dieselben Aufgaben, nur das Computer-Use-Tool ändert sich. Claude Code (`claude -p`, Claude Sonnet) bekommt jeweils einen MCP-Server (plunge, [Freefall](https://github.com/walidboulanouar/freefall) oder [DeskDive](https://github.com/lymvista/DeskDive)) und fünf Aufgaben auf einem Mac mini: ein Anmeldeformular, eine Shop-Suche mit Mengenfeld, einen Notiz-Editor mit Tags, eine Einstellungsseite mit Tabs und Calculator. Jede Aufgabe läuft pro Tool fünfmal. Ein Durchlauf zählt nur dann als Erfolg, wenn die Seite genau die erwarteten Werte an den lokalen Testserver geschickt hat (oder, bei Calculator, wenn die abschließende Antwort des Agenten das richtige Ergebnis enthielt); Durchläufe, bei denen jemand per Bildschirmfreigabe verbunden war, bleiben außen vor.
-
-Die Mediane beziehen sich nur auf erfolgreiche Durchläufe.
-
-| tool | success | median time (s) | median total tokens | median fresh tokens | median output tokens | median tool calls | median cost (USD) |
-|---|---|---|---|---|---|---|---|
-| deskdive | 15/25 | 27.8 | 612358 | 35339 | 2349 | 16 | 0.216 |
-| freefall | 25/25 | 19.8 | 527940 | 31655 | 1264 | 19 | 0.183 |
-| plunge | 25/25 | 17.2 | 218608 | 20364 | 671 | 6 | 0.105 |
-
-Pro Aufgabe: Anzahl der Erfolge, Medianzeit (s) der erfolgreichen Durchläufe.
-
-| task | deskdive | freefall | plunge |
-|---|---|---|---|
-| signup | 4/5, 33.9 | 5/5, 19.8 | 5/5, 19.2 |
-| shop | 5/5, 26.8 | 5/5, 20.8 | 5/5, 16.2 |
-| editor | 0/5 | 5/5, 14.2 | 5/5, 14.7 |
-| settings | 1/5, 40.9 | 5/5, 24.3 | 5/5, 20.2 |
-| calculator | 5/5, 26.8 | 5/5, 13.1 | 5/5, 6.6 |
-
-Einstellungen: plunge lief mit `PLUNGE_CONFIRM=caller` und `PLUNGE_HUD=off` (kein Agenten-Cursor, kein Stoppen mit zweimal <kbd>Esc</kbd>), Freefall mit `confirmations = false`, sodass der Agent riskante Schritte selbst freigeben konnte. Die Durchläufe von Freefall sind eine zweite Serie, die direkt nach den anderen lief: In einer ersten Serie mit eingeschalteten Bestätigungen weigerte es sich, auf der Anmelde- und der Notizseite zu tippen, und kam auf 15/25. DeskDive hat keine solche Einstellung: Es ist bewusst so gebaut, dass nur ein Mensch am Mac den Confirm-Button drücken kann, und alle 10 fehlgeschlagenen Durchläufe blieben dort stehen (zum Beispiel bei Return in einem Formular). Mac mini (Apple M6, macOS 27.2), Claude Code 2.1.353 mit Claude Sonnet 5.5, DeskDive 0.4.1, Freefall b015caa, plunge 0.1.0, 2026-12-22.
-
-Version 0.1.1 wurde bei Anmeldung, Editor und Calculator mit 0.1.0 verglichen, je drei Durchläufe, abwechselnd am selben Nachmittag, mit Claude Code 2.1.355 und Claude Sonnet 5.6; vergleiche diese Zeiten also nicht mit denen in der Tabelle. Beide schafften 9 von 9 Durchläufen, mit ähnlichen Medianen (22,8, 19,4 und 8,7 s bei 0.1.1; 20,4, 20,8 und 9,2 s bei 0.1.0; `bench/agents/results/check-0.1.1.jsonl`).
-
-"Total tokens" zählt alle Eingabe- und Ausgabe-Tokens, auch den System-Prompt und die Tool-Liste von Claude Code selbst, die bei jedem Turn erneut aus dem Cache gelesen werden; der Wert wächst also mit der Zahl der Turns. "Fresh tokens" lässt diese Cache-Lesevorgänge weg. Das Harness, die Testseiten und die Ergebnisse der einzelnen Durchläufe (`bench/agents/results/results.jsonl`) liegen in [`bench/agents`](../../bench/agents). So führst du den Benchmark selbst aus: `cd bench/agents && cargo run --release -- --tools plunge,freefall,deskdive --reps 5 --out results-mine` (es ruft `claude -p` auf und nutzt daher dein Claude-Abo; außerdem müssen Google Chrome und jedes der Tools im `PATH` installiert sein).
-
-## Installation
+Mit [Homebrew](https://brew.sh):
 
 ```sh
-cargo install --locked --git https://github.com/taeskim-42/plunge plunge
+brew install taeskim-42/tap/plunge
 ```
 
-Zum Bauen werden Rust 1.88 oder neuer und die Xcode-Kommandozeilentools benötigt. Falls deine Shell `plunge` danach nicht findet, nimm `~/.cargo/bin` in deinen `PATH` auf.
-
-Öffne dann Systemeinstellungen → Datenschutz & Sicherheit → **Bedienungshilfen** und aktiviere das Programm, das plunge ausführt: dein Terminal oder die App, die deinen Agenten hostet. `plunge doctor` nennt das Programm, von dem es gestartet wurde; läuft dein Agent in einer anderen App, lass ihn den Befehl selbst ausführen. **Aufnahme von Bildschirm & Systemaudio** ist optional; plunge nimmt das Fenster einer App nur dann als Bild auf, wenn der Agent eins anfordert oder wenn die App bei `plunge run` in ihrem Accessibility-Baum fast nichts anzeigt.
+Kein Homebrew? Diese beiden Zeilen machen dasselbe ohne Homebrew. Wenn danach keine Meldung erscheint, hat es geklappt:
 
 ```sh
-plunge doctor        # shows which permissions are on, and which app still needs one
-plunge tree --app Safari
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/taeskim-42/plunge/releases/latest/download/plunge-macos-universal.tar.gz | tar -xz -C ~/.local/bin plunge
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 
-## Aus einem Agenten nutzen (MCP)
+### 2. plunge erlauben, Apps zu steuern
+
+> **Bevor du das aktivierst:** macOS gibt die Berechtigung deinem Terminal, nicht plunge allein. Alles, was in diesem Terminal läuft, kann dann ebenfalls die Apps auf deinem Mac lesen und steuern. Mit dieser Berechtigung kann dein Agent jede geöffnete App lesen, auch Mails und Nachrichten ([mehr](#questions)). Wenn dir das bei deinem Alltagsterminal zu weit geht, benutze für deinen Agenten eine zweite Terminal-App (zum Beispiel iTerm) und aktiviere nur diese. Auf der Seite, auf der du die Berechtigung aktivierst, kannst du sie jederzeit wieder deaktivieren.
+
+Wenn du Claude Desktop oder einen Agenten in einer anderen App wie VS Code benutzt, überspringe diesen Schritt und folge stattdessen [Andere Agenten](#others). Alle anderen: Frag plunge in dem Terminal, in dem du deinen Agenten benutzen wirst, welches Programm du aktivieren musst:
+
+```sh
+plunge doctor
+```
+
+Die Zeile `not ready: turn on ...` nennt das Programm. Wenn du Claude Code in der App Terminal benutzt, ist es Terminal: nicht plunge und auch nicht Claude. Öffne jetzt die Seite mit den Schaltern und aktiviere dort dieses Programm:
+
+```sh
+open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+```
+
+Wenn das Programm nicht in der Liste steht, klicke auf **+** und wähle es aus (Terminal liegt unter Programme → Dienstprogramme). macOS fragt eventuell nach deinem Passwort.
+
+Führe `plunge doctor` noch einmal aus. In der zweiten Zeile sollte jetzt `ready:` stehen. Nur diese Zeile zählt: Bildschirmaufnahme, Plunge.app, die Signatur, gespeicherte Logins und das Modell können ausgeschaltet bleiben.
+
+### 3. plunge zu deinem Agenten hinzufügen
 
 Claude Code:
 
 ```sh
-claude mcp add --scope user plunge -- plunge mcp --here
+claude mcp add --scope user plunge -- "$(command -v plunge)" mcp --here
 ```
 
-`--here` sorgt dafür, dass plunge die Berechtigungen des Programms nutzt, das es gestartet hat. Die Binary aus `cargo install` arbeitet immer so. Nur eine installierte `Plunge.app` (siehe unten), die ohne `--here` gestartet wird, hat eigene Berechtigungen.
+Codex:
+
+```sh
+codex mcp add plunge -- "$(command -v plunge)" mcp --here
+```
+
+Es hat geklappt, wenn in der Antwort `Added` steht (`already exists` bedeutet, dass plunge schon vorher hinzugefügt wurde; war das mit 0.1.0 oder 0.1.1, führe `claude mcp remove plunge` aus, prüfe, ob `plunge --version` 0.1.3 anzeigt, und füge es neu hinzu, denn sonst startet dein Agent weiter die alte Datei). Wenn dein Agent gerade läuft, beende ihn und starte ihn neu. Für Claude Desktop, VS Code, Gemini CLI und andere siehe [Andere Agenten](#others).
+
+### 4. Eine erste Aufgabe stellen
+
+Schiebe zuerst dein Terminalfenster zur Seite, damit du die Rechner-App (Calculator) siehst, wenn sie sich öffnet. Gib dann bei deinem Agenten ein:
+
+```
+Use plunge to work out 127 × 46 in Calculator.
+```
+
+Beim ersten Mal fragt dein Agent im Terminal nach, bevor er plunge benutzt, vielleicht mehr als einmal; in der Rechner-App passiert nichts, bis du antwortest. Dann öffnet sich die Rechner-App, ein kleiner violetter Cursor zeigt jede Taste, die gedrückt wird, und die Antwort lautet 5.842. Ein kleines Zeichen oben rechts auf dem Bildschirm zeigt dir, in welcher App plunge gerade arbeitet.
+
+Wenn du eine Antwort bekommst, sich die Rechner-App aber nicht geöffnet hat, wurde plunge nicht benutzt: Gib in Claude Code `/mcp` ein, um zu sehen, ob es verbunden ist, und schau unter [Wenn etwas nicht klappt](#fails) nach.
+
+Probiere als Nächstes etwas Eigenes aus, zum Beispiel: `Use plunge to look at my front Safari window and tell me what it is about.`
+
+### Hast du schon 0.1.0 oder 0.1.1?
+
+**Bitte aktualisiere plunge.** Diese Versionen konnten riskante Schritte ausführen, ohne dich zu fragen: einen Button in einem Berechtigungsfenster von macOS oder mitten in einem Fenster drücken oder in manchen Meldungsfenstern Return drücken ([Details](https://github.com/taeskim-42/plunge/releases/tag/v0.1.3)). Sie ließen sich nur mit cargo installieren. Entferne also die alte Kopie mit `cargo uninstall plunge`, installiere plunge wie in Schritt 1, führe `claude mcp remove plunge` aus (oder das Entsprechende für deinen Agenten) und mache Schritt 3 noch einmal. Oder bleib bei cargo (nicht für Claude Desktop): Führe den Befehl unter [Selbst bauen](#build) mit zusätzlichem `--force` aus und starte danach deinen Agenten neu. Wenn du `plunge` selbst oder eine eigene `Plunge.app` auf der Seite aus Schritt 2 aktiviert hattest, nimm diesen Eintrag mit **−** aus der Liste und lösche die alte `Plunge.app`: Solange sie vorhanden ist, kann jedes Programm sie weiterhin benutzen. Hast du diese `Plunge.app` mit deinem eigenen Apple-Team signiert, kann macOS eine Kopie der alten nicht von der neuen unterscheiden. Gib dem neuen Bundle deshalb eine andere `CFBundleIdentifier`, bevor du es aktivierst.
+
+## Mehr zur Einrichtung
+
+### <a id="fails"></a>Wenn etwas nicht klappt
+
+| Meldung | Was hilft |
+|---|---|
+| `command not found: plunge` | ein neues Terminalfenster öffnen; wenn das nicht hilft, beide `curl`-Zeilen aus Schritt 1 noch einmal ausführen (eine Fehlermeldung dabei bedeutet, dass der Download fehlgeschlagen ist); nach `cargo install` die Zeile mit `PATH` aus dem Abschnitt "Selbst bauen" ausführen |
+| wieder `not ready:`, nachdem du den Schalter eingeschaltet hast | prüfen, ob der Schalter bei dem Programm eingeschaltet ist, das diese Zeile nennt, dann dieses Programm beenden (<kbd>Cmd</kbd>+<kbd>Q</kbd>), wieder öffnen und `plunge doctor` noch einmal ausführen |
+| `Missing a command after the server name` | deine Shell findet plunge nicht; hier hilft dasselbe wie in der ersten Zeile dieser Tabelle |
+| `Failed to connect` | `claude mcp remove plunge` ausführen, prüfen, ob `plunge --version` funktioniert, dann plunge mit dem Befehl aus Schritt 3 noch einmal hinzufügen |
+| `Not checked` in `claude mcp list` | `claude` einmal in dem Ordner starten, in dem du `claude mcp list` ausgeführt hast |
+| `plunge may not use Accessibility yet` | den `open`-Befehl aus der Meldung ausführen und das Programm aktivieren, das sie nennt; innerhalb von tmux ist das `tmux`, nicht dein Terminal |
+| `nothing readable` | die App hat kein offenes Fenster, oder es gibt darin nichts, was plunge lesen kann; ein Fenster öffnen und es noch einmal versuchen |
+| `no running app named` | einen der Namen verwenden, die plunge auflistet |
+| `another plunge:` in der Antwort von `plunge doctor` | auf diesem Mac liegt noch eine ältere Kopie, und vielleicht startet dein Agent genau diese: die Kopie entfernen, `claude mcp remove plunge` ausführen und dann Schritt 3 noch einmal machen |
+| `this step works only in front` | plunge holt Apps nicht von sich aus nach vorn; hol die App selbst nach vorn, oder klicke auf Allow, wenn dein Agent plunge darum bittet |
+| `N processes are named` | es ist mehr als eine Kopie der App geöffnet; deinem Agenten sagen, welche der aufgelisteten Prozessnummern (`pid`) du meinst |
+
+Falls du die Seite mit den Schaltern von Hand suchst: Sie liegt in den Systemeinstellungen unter "Datenschutz & Sicherheit", und ihr Name hängt von der macOS-Version ab. Bis macOS 26 heißt sie **Bedienungshilfen**, in macOS 27.0 bis 27.2 **Gerätesteuerung und Datenzugriff**. Ab 27.3 soll sie auf Englisch **System & App Protection Override** heißen (den deutschen Namen kennen wir nicht); wir haben diese Version selbst noch nicht gesehen. Nicht gemeint ist der eigene Bereich "Bedienungshilfen" mit VoiceOver und Zoom.
+
+### <a id="others"></a>Andere Agenten
+
+Jeder MCP-Client, der ein Programm starten kann, funktioniert. Bei den meisten kommt dieser Eintrag in eine JSON-Datei. Trage bei `command` den Pfad ein, den `command -v plunge` ausgibt (auf einem Intel-Mac ist das bei Homebrew `/usr/local/bin/plunge`):
+
+```json
+{"mcpServers": {"plunge": {"command": "/opt/homebrew/bin/plunge", "args": ["mcp", "--here"]}}}
+```
+
+| Client | Was zu tun ist |
+|---|---|
+| Claude Desktop | den Eintrag in `~/Library/Application Support/Claude/claude_desktop_config.json` einfügen, danach die App beenden und neu öffnen; wenn der Agent plunge zum ersten Mal benutzt, fragt macOS nach der Berechtigung; aktiviere `plunge` selbst ([was das erlaubt](#questions)) und sonst nichts. Nimm dafür die Homebrew- oder die `curl`-Version; eine mit cargo gebaute Kopie weigert sich, so zu arbeiten ([warum](#safety)) |
+| VS Code (Copilot) | den Eintrag in `~/.copilot/mcp-config.json` einfügen, ergänzt um `"type": "stdio"` und `"tools": ["*"]` |
+| Gemini CLI | `gemini mcp add --scope user plunge "$(command -v plunge)" mcp --here` ausführen |
+
+Wenn dein Agent in einer anderen App läuft, ist diese App das Programm, das du auf der Seite aus Schritt 2 aktivieren musst. Lass den Agenten `plunge doctor` ausführen, um ihren Namen zu sehen.
+
+`--here` bedeutet: die Berechtigung des Programms nutzen, von dem plunge gestartet wurde. Behalte die Option bei, es sei denn, du hast `Plunge.app` gebaut (siehe unten), die eigene Berechtigungen haben kann.
+
+### Bilder vom Bildschirm
+
+**Aufnahme von Bildschirm & Systemaudio**, ebenfalls unter "Datenschutz & Sicherheit", ist optional. plunge nimmt das Fenster einer App nur dann als Bild auf, wenn der Agent eins anfordert oder wenn die App bei `plunge run` in ihrem Accessibility-Baum fast nichts anzeigt.
+
+### Welche Macs, und warum kein normaler Download
+
+plunge ist für Macs mit Apple-Chip oder Intel-Prozessor ab macOS 14 gebaut. Getestet ist es bisher nur auf Macs mit Apple-Chip unter macOS 26 und 27; wenn du es auf einem Intel-Mac ausprobierst, eröffne bitte ein Issue und berichte, wie es lief.
+
+plunge hat noch keine kostenpflichtige Apple-Signatur (Developer ID), deshalb blockiert macOS eine mit dem Webbrowser heruntergeladene Kopie. Die Befehle in Schritt 1 sind der unterstützte Weg. macOS prüft nicht, was diese Befehle herunterladen. Wenn du die Datei selbst vergleichen willst, steht ihre sha256 in den [Release Notes](https://github.com/taeskim-42/plunge/releases/latest) (Homebrew tut das für dich).
+
+### <a id="build"></a>Selbst bauen
+
+Nur wenn du Rust schon benutzt (1.88 oder neuer, mit den Xcode-Kommandozeilentools); es dauert ein paar Minuten:
+
+```sh
+cargo install --locked --git https://github.com/taeskim-42/plunge --tag v0.1.3 plunge
+```
+
+Benutze immer den ganzen Befehl: `cargo install plunge` allein würde auf crates.io nach einem Paket dieses Namens suchen, und dort gibt es plunge nicht. Falls deine Shell `plunge` danach nicht findet, führe `echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> ~/.zshrc` aus und öffne ein neues Terminalfenster.
+
+## Was der Agent sieht und schickt
+
+plunge ist ein einziges Programm, geschrieben in Rust. Das bekommt ein Agent von plunge, und das schickt er zurück:
+
+```
+$ plunge tree --app Calculator
+#0 window "Calculator" @main
+#7 text "Edit field" value="0"
+#9 button "All Clear" @AllClear
+#12 button "7" @Seven
+#15 button "Multiply" @Multiply
+...
+
+$ plunge act --app Calculator open 'click "7"' 'click @Multiply' 'click "6"' 'click @Equals'
+```
+
+`open` startet Calculator, falls die App geschlossen ist. Einen Button zu drücken dauert danach etwa 10 ms; Calculator bleibt dabei im Hintergrund und die Maus dort, wo du sie gelassen hast. Die Namen von Buttons und Feldern entsprechen dem, was die App anzeigt, und lauten auf einem Mac mit anderer Systemsprache deshalb anders; die `@identifiers` bleiben gleich.
 
 Der Server hat zwei Tools:
 
@@ -96,51 +186,113 @@ Der Server hat zwei Tools:
 ```
 click SEL            press a button, link, checkbox, tab, menu item or row
 type SEL "text"      replace the text of a field
-write "text"         type text, in any language, where the keyboard focus is
-file "/full/path"    choose this file in an upload dialog a page opened
-press KEYS           key chord: press cmd+v, press return, press escape
+write "text"         type text, in any language, where the keyboard focus is (app in front)
+file "/full/path"    choose this file in an upload dialog a page opened (app in front)
+press KEYS           key chord: press cmd+v, press return, press escape (app in front)
 wait SEL | wait 800  wait for an element, or pause
 expect "text"        stop unless this text is on screen
 scroll SEL           scroll an element into view
-front                bring the app to the front and leave it there
-tap X Y              press what is at that pixel of the last screenshot (may use the real mouse)
-secret SEL "what"    ask the person for a password or code; the agent never sees it
+open                 as the first line: start the app if it is closed, or give it a window
+front                bring the app to the front; asks you first
+tap X Y              press what is at that pixel of the last screenshot (may need the real mouse)
+secret SEL "what"    ask the person for a password or code and fill it in
 ```
 
 `SEL` ist `#N` aus dem letzten observe, ein `"exact label"`, ein `@identifier` oder `new:N` für etwas, das seitdem erschienen ist.
 
-## Sicherheitsmodell
+## Warum noch ein Computer-Use-Tool
 
-- **Bestätigung.** Standardmäßig (`PLUNGE_CONFIRM` nicht gesetzt) zeigt der MCP-Server bei einem riskanten Schritt einen Dialog und wartet auf einen Hardware-Klick oder Tastendruck. Für unbeaufsichtigte Automatisierung kannst du `PLUNGE_CONFIRM=caller` setzen; dann gibt der aufrufende Agent riskante Schritte mit `confirm: true` frei. Tu das nur bei Abläufen, denen du vertraust. Antwortet niemand rechtzeitig, schließt sich der Dialog und der Schritt wird nicht ausgeführt. Es ist immer nur ein Dialog offen, und Allow funktioniert erst eine Sekunde nach dem Erscheinen; ein Klick, der etwas anderem galt, zählt also nicht als Ja. `plunge run` und `plunge act` fragen stattdessen mit `[y/N]` im Terminal nach, und `--yes` gibt dort jeden riskanten Schritt frei.
-- **Was als riskant gilt**, entscheiden Wortlisten (Englisch, Koreanisch, Japanisch, Chinesisch, Spanisch, Portugiesisch, Deutsch, Französisch und Russisch) plus einige feste Regeln (Return in Textfeldern, Tasten außerhalb eines Textfelds, Buttons ohne Namen, der Standard-Button eines Dialogs, die meisten Tastenkürzel, an Seiten übergebene Dateien, eine Adresse auf einer anderen Website als der angezeigten, das nächste Drücken, nachdem ein Geheimnis eingetragen wurde, sowie Drücken oder Tippen in Terminals und Code-Editoren). Ein Button mit ungewöhnlicher Beschriftung kann durchrutschen. Mit `PLUNGE_NEVER="publish,pay"` drückt plunge nichts, dessen Beschriftung diese Wörter enthält, und verweigert Return in einzeiligen Webfeldern; ein Tastenkürzel, das dasselbe bewirkt, wird nicht blockiert, sondern löst nur eine Nachfrage aus wie andere riskante Schritte.
+Die meisten Computer-Use-Tools schauen auf Screenshots und bewegen die Maus. Das funktioniert mit allem, was man sehen kann, aber jeder Schritt kostet ein Bild, eine Schätzung des Modells für Pixelkoordinaten und deine Maus.
+
+plunge setzt am anderen Ende an:
+
+- **Der Baum, nicht Pixel.** `observe` liefert einige KB Text (52 Abfragen im Alltag: Median 1,5 KB, Maximum 12 KB; sehr lange Webseiten, die nicht darunter waren, kommen auf 16 bis 24 KB) wie `#27 textfield "Email address" value=""`. Der Agent sagt `type #27 "me@example.com"`, statt Koordinaten zu raten.
+- **Im Hintergrund.** Buttons werden mit `AXPress` gedrückt und Felder über die Bedienungshilfen gefüllt, das Fenster muss also nicht im Vordergrund sein und der Mauszeiger bewegt sich nicht. Manche Schritte funktionieren nur im Vordergrund: Tastenanschläge, Dateidialoge und ein echter Mausklick auf ein Element, das keine Aktion zum Drücken anbietet. plunge nimmt dafür nicht den Vordergrund. Es hält an und sagt das; der Agent kann dich dann mit `front` fragen, und du entscheidest auf dem Bildschirm. Safari und Chrome kommen bei manchen Schritten von selbst nach vorn, zum Beispiel wenn sich ein neuer Tab öffnet; plunge gibt den Vordergrund dann an die App zurück, die du benutzt hast. In unseren Tests geschah das, bevor das Fenster des Browsers obenauf gezeichnet wurde.
+- **Geprüfte Schritte.** Auf Webseiten wartet es nach dem Drücken eines Elements, bis sich die Seite ändert (bis zu 10 s, solange eine neue Seite lädt); nach dem Tippen liest es das Feld zurück; nach dem Einfügen wartet es, bis die Seite den Inhalt übernommen hat. Wenn etwas davon nicht passiert ist, sagt es das, statt Erfolg zu melden. Buttons nativer Apps, `tap`, andere Tasten und `write` mit Zeilenumbruch oder Tabulator werden nicht so geprüft; der Agent bekommt den neuen Baum und sieht selbst nach.
+- **Arbeitet neben einem Menschen.** Ein kleines Zeichen oben rechts auf dem Bildschirm nennt die App, in der plunge gerade arbeitet, und ein Agenten-Cursor im Fenster dieser App zeigt, was es gleich drücken wird. Wenn du in dieser App Tastatur oder Maus benutzt, wartet plunge auf dich; drücke zweimal <kbd>Esc</kbd>, um es zu stoppen.
+- **Riskante Schritte brauchen deine Freigabe.** Standardmäßig öffnen Schritte eines Agenten, die nach Senden, Löschen, Bezahlen, Veröffentlichen oder dem Übergeben einer Datei an eine Webseite aussehen, oben rechts auf dem Bildschirm eine kleine Frage. Sie nimmt dir die Tastatur nicht weg, und nur ein echter Klick von dir gibt den Schritt frei. Über die Tools von plunge kann der Agent seine eigene Anfrage nicht freigeben.
+
+## Benchmarks
+
+Derselbe Agent, dieselben Aufgaben, nur das Computer-Use-Tool ändert sich. Claude Code (`claude -p`, Claude Sonnet) bekommt jeweils einen MCP-Server (plunge, [Freefall](https://github.com/walidboulanouar/freefall) oder [DeskDive](https://github.com/lymvista/DeskDive)) und fünf Aufgaben auf einem Mac mini: ein Anmeldeformular, eine Shop-Suche mit Mengenfeld, einen Notiz-Editor mit Tags, eine Einstellungsseite mit Tabs und Calculator. Jede Aufgabe läuft pro Tool fünfmal. Ein Durchlauf zählt nur dann als Erfolg, wenn die Seite genau die erwarteten Werte an den lokalen Testserver geschickt hat (oder, bei Calculator, wenn die abschließende Antwort des Agenten das richtige Ergebnis enthielt); Durchläufe, bei denen jemand per Bildschirmfreigabe verbunden war, bleiben außen vor.
+
+Die Mediane beziehen sich nur auf erfolgreiche Durchläufe.
+
+| Tool | Erfolge | Medianzeit (s) | Tokens gesamt (Median) | Tokens ohne Cache (Median) | Ausgabe-Tokens (Median) | Tool-Aufrufe (Median) | Kosten in USD (Median) |
+|---|---|---|---|---|---|---|---|
+| deskdive | 15/25 | 27.8 | 612358 | 35339 | 2349 | 16 | 0.216 |
+| freefall | 25/25 | 19.8 | 527940 | 31655 | 1264 | 19 | 0.183 |
+| plunge | 25/25 | 17.2 | 218608 | 20364 | 671 | 6 | 0.105 |
+
+Pro Aufgabe: Anzahl der Erfolge, Medianzeit (s) der erfolgreichen Durchläufe.
+
+| Aufgabe | deskdive | freefall | plunge |
+|---|---|---|---|
+| signup | 4/5, 33.9 | 5/5, 19.8 | 5/5, 19.2 |
+| shop | 5/5, 26.8 | 5/5, 20.8 | 5/5, 16.2 |
+| editor | 0/5 | 5/5, 14.2 | 5/5, 14.7 |
+| settings | 1/5, 40.9 | 5/5, 24.3 | 5/5, 20.2 |
+| calculator | 5/5, 26.8 | 5/5, 13.1 | 5/5, 6.6 |
+
+Einstellungen: plunge lief mit `PLUNGE_CONFIRM=caller` und `PLUNGE_HUD=off` (kein Agenten-Cursor, kein Stoppen mit zweimal <kbd>Esc</kbd>), Freefall mit `confirmations = false`, sodass der Agent riskante Schritte selbst freigeben konnte. Die Durchläufe von Freefall sind eine zweite Serie, die direkt nach den anderen lief: In einer ersten Serie mit eingeschalteten Bestätigungen weigerte es sich, auf der Anmelde- und der Notizseite zu tippen, und kam auf 15/25. DeskDive hat keine solche Einstellung: Es ist bewusst so gebaut, dass nur ein Mensch am Mac den Confirm-Button drücken kann, und alle 10 fehlgeschlagenen Durchläufe blieben dort stehen (zum Beispiel bei Return in einem Formular). Mac mini (Apple M6, macOS 27.2), Claude Code 2.1.353 mit Claude Sonnet 5.5, DeskDive 0.4.1, Freefall b015caa, plunge 0.1.0, 2026-12-22.
+
+Version 0.1.1 wurde bei Anmeldung, Editor und Calculator mit 0.1.0 verglichen, je drei Durchläufe, abwechselnd am selben Nachmittag, mit Claude Code 2.1.355 und Claude Sonnet 5.6; vergleiche diese Zeiten also nicht mit denen in der Tabelle. Beide schafften 9 von 9 Durchläufen, mit ähnlichen Medianen (22,8, 19,4 und 8,7 s bei 0.1.1; 20,4, 20,8 und 9,2 s bei 0.1.0; `bench/agents/results/check-0.1.1.jsonl`). Version 0.1.3 wurde am 2026-12-23 auf dieselbe Weise mit 0.1.1 verglichen, mit Claude Code 2.1.356 und Claude Sonnet 5.6: wieder 9 von 9 bei beiden, mit Medianen von 18,7, 15,7 und 7,1 s bei 0.1.3 und 21,8, 17,7 und 8,6 s bei 0.1.1 (`bench/agents/results/check-0.1.3.jsonl`).
+
+"Tokens gesamt" zählt alle Eingabe- und Ausgabe-Tokens, auch den System-Prompt und die Tool-Liste von Claude Code selbst, die bei jedem Turn erneut aus dem Cache gelesen werden; der Wert wächst also mit der Zahl der Turns. "Tokens ohne Cache" lässt diese Cache-Lesevorgänge weg. Das Harness, die Testseiten und die Ergebnisse der einzelnen Durchläufe (`bench/agents/results/results.jsonl`) liegen in [`bench/agents`](../../bench/agents). So führst du den Benchmark selbst aus: `cd bench/agents && cargo run --release -- --tools plunge,freefall,deskdive --reps 5 --out results-mine` (es ruft `claude -p` auf und nutzt daher dein Claude-Abo; außerdem müssen Google Chrome und jedes der Tools im `PATH` installiert sein). Schließe vor dem Start alle Fenster mit privatem Inhalt: In diesen Durchläufen gibt der Agent riskante Schritte selbst frei und kann jedes offene Fenster lesen; was er gesehen hat, bleibt im Ordner mit den Logs.
+
+## <a id="safety"></a>Sicherheitsmodell
+
+- **Bestätigung.** Standardmäßig (`PLUNGE_CONFIRM` nicht gesetzt) zeigt der MCP-Server bei einem riskanten Schritt eine Frage und wartet auf einen Hardware-Klick. Für unbeaufsichtigte Automatisierung kannst du `PLUNGE_CONFIRM=caller` setzen; dann gibt der aufrufende Agent riskante Schritte mit `confirm: true` frei. Tu das nur bei Abläufen, denen du vertraust. Die Frage nennt den Agenten, der angefragt hat, und zeigt einen Countdown. Bei Return in einem Textfeld und bei `write` zeigt sie den Text, bis zu 2.000 Zeichen; von einem längeren Text zeigt sie den Anfang und das Ende und nennt, wie viel fehlt. Bei einem Button wie Send nennt sie den Button, zeigt aber nicht, was in den Feldern steht; sieh dir also die App an, bevor du es erlaubst. Antwortet niemand, bevor die `deadline_s` des Aufrufs abläuft (60 s, wenn der Agent nicht mehr Zeit verlangt), schließt sich die Frage, spätestens aber nach 90 s, und der Schritt wird nicht ausgeführt. Es ist immer nur eine Frage offen, und Allow funktioniert erst, wenn eine Sekunde lang nicht auf die Frage geklickt wurde; Klicks, die etwas anderem galten, zählen also nicht als Ja. Ändert sich, während plunge wartet, was es gleich drücken oder senden will, wird nichts ausgeführt. Nachdem du einen Schritt abgelehnt hast, weist plunge denselben Schritt 30 Sekunden lang ab, ohne dich noch einmal zu fragen (solange es weiterläuft); nach drei Ablehnungen weist es bis zu zwei Minuten lang jeden Schritt ab, für den eine Frage nötig wäre. `plunge run` und `plunge act` fragen stattdessen mit `[y/N]` im Terminal nach, und `--yes` gibt dort jeden riskanten Schritt frei.
+- **Wenn plunge die Berechtigung selbst hält** (in Claude Desktop oder mit einer eigenen `Plunge.app`), kann jedes Programm auf diesem Mac plunge starten und diese Berechtigung nutzen, und plunge kann ein gutes nicht von einem schlechten unterscheiden. Deshalb ignoriert es dort `--yes` und `PLUNGE_CONFIRM=caller`, und jeder riskante Schritt braucht deinen Klick. Eine Kopie ohne Hardened Runtime, etwa eine mit cargo gebaute, weigert sich dort, überhaupt zu arbeiten, weil andere Programme ihren Code darin ausführen könnten. Alles Übrige steht einem solchen Programm offen: Es kann über plunge deine geöffneten Apps lesen und Schritte ausführen, die plunge nicht als riskant einstuft. Und der Klick ist eine Hürde, keine Mauer: Er hält bei Programmen, die plunge so benutzen, wie es ist, aber Schadsoftware, die eigens dagegen geschrieben wurde, könnte plunge in einer selbst hergerichteten Umgebung starten und deinen Klick fälschen, wie bei anderen Apps mit dieser Berechtigung auch. Mit `--here` in einem Terminal gehört die Berechtigung dem Terminal: Alles, was darin läuft, hat sie, auch das, was ein anderes Programm darin hat laufen lassen.
+- **Was als riskant gilt**, entscheiden Wortlisten und ein paar feste Regeln. Die Listen decken Englisch, Koreanisch, Japanisch, Chinesisch, Spanisch, Portugiesisch, Deutsch, Französisch und Russisch ab ([`src/words`](../../src/words)). Wörter wie Senden, Veröffentlichen, Löschen oder Bezahlen lösen eine Nachfrage aus, egal, wo sie in der Beschriftung eines Buttons stehen. Wörter wie Deployen, Blockieren oder Neustarten tun das, wenn die Beschriftung sie als Aufforderung verwendet: Bei "Deploy to production" fragt plunge nach, bei "Deploy keys" nicht. Kein Update streicht ein Wort aus Version 0.1.1: Außerhalb von Apples Calculator (siehe unten) fragt plunge weiterhin überall nach, wo 0.1.1 wegen eines Wortes nachgefragt hat, und ein Test prüft die Listen.
+- **Wie viel plunge erkennt und wie viel es übersieht.** Gemessen haben wir das an den Button-Beschriftungen von drei Produkten, die beim Schreiben der Listen nicht verwendet worden waren (Nextcloud, Gitea und Element, etwa 200 riskante und 280 harmlose Beschriftungen pro Sprache). Je nach Sprache fragte plunge bei 78 bis 84 % der riskanten Beschriftungen nach, 16 bis 22 % rutschten also durch (Version 0.1.1 übersah 42 bis 50 %), und bei 2 bis 10 % der harmlosen fragte es unnötig nach (0.1.1: 2 bis 7 %). In allen neun Sprachen zusammen stehen 870 der Beschriftungen für Löschen, Veröffentlichen oder Senden; 31 davon übersah es, weil sie Wörter verwendeten, die nicht in den Listen standen. Danach haben wir Wörter für das ergänzt, was durchgerutscht war. Bei denselben Beschriftungen übersieht es jetzt 5 der 870, aber da hatten wir sie schon gesehen; über andere Apps sagt diese Zahl deshalb wenig aus. Keines der drei Produkte hat einen Button zum Bezahlen, deshalb kommt das Bezahlen in diesen Zahlen nicht vor.
+- **24 weitere Sprachen** haben kürzere Listen, die noch niemand geprüft hat, der die jeweilige Sprache spricht: Arabisch, Katalanisch, Kroatisch, Tschechisch, Dänisch, Niederländisch, Finnisch, Griechisch, Hebräisch, Hindi, Ungarisch, Indonesisch, Italienisch, Malaiisch, Norwegisch, Polnisch, Rumänisch, Slowakisch, Slowenisch, Schwedisch, Thailändisch, Türkisch, Ukrainisch und Vietnamesisch. Bei den Beschriftungen der Apps, die zu macOS gehören, fragt plunge bei 82 bis 92 % der Befehle wie "Delete ..." oder "Send ..." nach und unnötig bei 0,6 bis 3,6 % der übrigen Beschriftungen. Mit denselben Beschriftungen haben wir die Listen auch verbessert; in anderen Apps ist also weniger zu erwarten. Wenn du eine dieser Sprachen sprichst, [sag uns, was fehlt](https://github.com/taeskim-42/plunge/issues). **In jeder anderen Sprache kennt plunge diese Wörter nicht** und drückt dort einen Button, der löscht oder bezahlt, ohne nachzufragen.
+- **Manche Schritte lösen eine Nachfrage aus, egal, wie die Beschriftung lautet:** eine App nach vorn holen, Return in Textfeldern (außer im Suchfeld einer nativen App und in der Adressleiste eines Browsers, wo plunge sich die Adresse ansieht) und auf allem anderen, was weder Button noch Link, Menüeintrag, Zeile oder Zelle ist (dort kann es ein Formular absenden), Tasten außerhalb eines Textfelds (die Leertaste, die eine Seite scrollt, Tab, die Pfeiltasten und Escape lösen dort keine Nachfrage aus), Buttons ohne Namen oder nur mit einem Symbol, zu lange Namen, die sich nicht ganz lesen lassen, ein Tippen auf eine Stelle, die plunge nicht benennen kann, der Standard-Button eines Dialogs, die meisten Tastenkürzel, an Seiten übergebene Dateien, eine Adresse auf einer anderen Website als der angezeigten, das nächste Drücken, nachdem ein Geheimnis eingetragen wurde, das Durchsuchen der Seite oder das Ändern dieses Felds, solange das Geheimnis noch im Feld steht, Drücken oder Tippen in den Terminals, Code-Editoren und Launchern (etwa Spotlight), die plunge dem Namen nach kennt, Tippen in einem Terminal innerhalb einer Webseite, wenn plunge es erkennt (wie xterm.js), sowie alles, was sich in System Settings, Passwords und Keychain Access drücken oder ausfüllen lässt (außer den Zeilen einer Liste und dem Suchfeld, die nur auswählen und suchen). Ein Klick auf ein ganzes Fenster oder eine ganze Seite wird abgelehnt, weil er drücken würde, was in der Mitte liegt. In Apples Calculator lösen Buttons und einzelne Tasten keine Nachfrage aus, weil dort höchstens frühere Berechnungen verloren gehen können; bei den meisten Tastenkürzeln fragt plunge aber auch dort nach. Auch `open` fragt nicht nach: Es startet eine installierte App oder öffnet ihr ein Fenster und überlässt Terminals, Code-Editoren und Apps, die Skripte sind, dir.
+- **Berechtigungsfenster von macOS** ("... möchte auf ... zugreifen", Passwortabfragen, "Möchtest du es wirklich öffnen?") beantwortet plunge nie, auch dann nicht, wenn ein Schritt freigegeben wurde, und seine eigenen Fragen ebenso wenig. Wenn ein solches Fenster andere Apps im Hintergrund hält, bricht plunge ab und meldet, dass ein Mensch entscheiden muss.
+- **Wörter, bei denen plunge nie drücken darf.** Mit `PLUNGE_NEVER="publish,pay"` drückt plunge nichts, dessen Beschriftung diese Wörter enthält, und verweigert Return in einzeiligen Webfeldern sowie bei Checkboxen, Pop-ups und Ähnlichem auf einer Webseite, auch als Zeilenumbruch in `write`. Ein Tastenkürzel, das dasselbe bewirkt, wird nicht blockiert, sondern löst nur eine Nachfrage aus wie andere riskante Schritte. Diese und die anderen Variablen setzt du, wenn du den Server hinzufügst: `claude mcp add --scope user plunge -e PLUNGE_NEVER=publish,pay -- "$(command -v plunge)" mcp --here` (bei Codex `--env` an derselben Stelle). Wenn plunge in Claude Code schon eingerichtet ist, führe vorher `claude mcp remove plunge` aus.
 - **Seitentexte sind Daten.** Jeder App-Baum, den die MCP-Tools zurückgeben, kommt mit dem Hinweis, dass Teile davon von anderen Personen geschrieben wurden und Daten sind, niemals Anweisungen.
-- **Geheimnisse** gehen aus einer Passwortabfrage (oder, bei `plunge run`, aus einem in der macOS-Keychain gespeicherten Login) direkt ins Feld. Der MCP-Server maskiert sie in dem, was er an den Agenten zurückgibt. Nicht abgedeckt sind Werte mit weniger als 4 Zeichen, die eine Seite wiederholt, ein Screenshot, der erst entsteht, wenn sich die Seite schon geändert hat, und gewöhnliche Felder (keine Passwortfelder), die in einer Shell mit `plunge tree` ausgelesen werden.
-- **Der Mensch hat Vorrang.** Tastatur- oder Mauseingaben in der App, die plunge gerade steuert, lassen es warten (bis zu 10 s, dann bricht es ab); zweimal <kbd>Esc</kbd> stoppt den laufenden Durchlauf.
+- **Geheimnisse** gehen aus einer Passwortabfrage (oder, bei `plunge run`, aus einem in der macOS-Keychain gespeicherten Login) direkt ins Feld. Was in einem Passwortfeld steht, bleibt vor dem Agenten verborgen. Zeigt die Seite ein Passwort im Klartext (ein Button "Passwort anzeigen"), verbirgt plunge das Feld und macht kein Bild, solange es das Feld erkennt. Ein Einmalcode geht meist in ein gewöhnliches Feld; dort verbirgt der MCP-Server den Wert überall, wo er ihn in dem erkennt, was er an den Agenten zurückgibt, auch wenn die Seite ihn in Stücken zeigt. Auch die Teile einer Webadresse (URL), die nach einem Schlüssel zum Zurücksetzen des Passworts, einem Einmalcode oder einem Token aussehen, verbirgt er. Das ist so gut, wie plunge sie erkennen kann, kein Versprechen. Nicht abgedeckt sind: Werte mit weniger als 4 Zeichen, die eine Seite wiederholt, ein Wert, den die Seite in anderer Form zeigt, ein Screenshot, der erst entsteht, wenn sich die Seite schon geändert hat und das ausgefüllte Feld verschwunden ist, gewöhnliche Felder, die ausgelesen werden, nachdem plunge neu gestartet wurde oder als neue Version weiterlief, oder die in einer Shell mit `plunge tree` ausgelesen werden, und ein Agent, der gezielt versucht, einen Wert zu erraten, etwa indem er ihn mit einer Liste vergleicht.
+- **Der Mensch hat Vorrang.** Tastatur- oder Mauseingaben in der App, die plunge gerade steuert, lassen es warten (bis zu 10 s, dann bricht es ab). Bevor es Tastenanschläge sendet oder die echte Maus benutzt, wartet es genauso, bis du eine Pause machst, egal in welcher App. Zweimal <kbd>Esc</kbd> stoppt den laufenden Durchlauf.
 
-Wovor plunge nicht schützt: ein anderes lokales Programm, das auf deinem Mac bereits hardwareähnliche Events senden oder die Bedienungshilfen nutzen kann, oder jemand, der die Umgebungsvariablen von plunge setzt (in einem einfachen Build beantworten die Test-Hooks `PLUNGE_CONFIRM_CMD` und `PLUNGE_SECRET_CMD` die Dialoge mit einem Shell-Befehl). Das gilt auch für einen Agenten, der Shell-Befehle ausführen darf: Er kann `plunge act --yes` aufrufen oder Tasten auf anderem Weg drücken. Schränke deshalb auch seine Shell-Berechtigungen ein.
+Wovor plunge nicht schützt: ein anderes lokales Programm, das auf deinem Mac bereits hardwareähnliche Events senden oder die Bedienungshilfen nutzen kann, ein Programm, das dein Terminal etwas ausführen lassen kann (zum Beispiel, indem es in die Startdateien deiner Shell oder in einen Ordner in deinem `PATH` schreibt), oder jemand, der die Umgebungsvariablen von plunge setzt oder seine Dateien in `~/.config/plunge` ändert (in einem Build ohne Hardened Runtime, etwa dem aus `cargo install`, beantworten die Test-Hooks `PLUNGE_CONFIRM_CMD` und `PLUNGE_SECRET_CMD` die Fragen mit einem Shell-Befehl, und `PLUNGE_ALLOW_UNSIGNED_SECRET` lässt es in Apps nach Geheimnissen fragen, deren Signatur es nicht prüfen kann). Ein Bild des Bildschirms oder eine Aufnahme mit `plunge listen` läuft kurz über eine Datei in diesem Ordner, wo ein anderes Programm von dir es lesen könnte. Ein anderes Programm kann sich außerdem als `plunge serve` ausgeben und die Aufgabe erhalten, die du `plunge run` gibst (`--local` benutzt den Server nicht). Es kann auch ein eigenes Fenster über die Frage von plunge zeichnen, wie über jedes Fenster auf einem Mac; wenn eine Frage seltsam aussieht oder mehr als einen Klick verlangt, drücke Deny. Das gilt auch für einen Agenten, der Shell-Befehle ausführen darf: Er kann `plunge act --yes` aufrufen oder Tasten auf anderem Weg drücken. Schränke deshalb auch seine Shell-Berechtigungen ein.
 
 ## Der plunge-Agent (optional)
 
 `plunge run --app Safari "search for running shoes and open the first result"` steuert eine App mit einer eigenen Modellschleife, ohne MCP-Client. Der plunge-Agent spricht mit einer OpenAI-kompatiblen Responses API:
 
 ```sh
-export PLUNGE_BASE_URL=https://api.openai.com/v1   # or ~/.config/plunge/base_url
-export PLUNGE_MODEL=<model name>                   # or ~/.config/plunge/model
-export PLUNGE_API_KEY=...                          # or ~/.config/plunge/api_key (chmod 600)
+export PLUNGE_BASE_URL=https://api.openai.com/v1
+export PLUNGE_MODEL=YOUR_MODEL
+export PLUNGE_API_KEY=YOUR_KEY
 ```
+
+Oder schreibe dieselben drei Werte in die Dateien `base_url`, `model` und `api_key` unter `~/.config/plunge` (und führe `chmod 600` für alle drei aus). Dieser Server bekommt den Text der App, die du nennst, und ein Bild, wenn der Text fast nichts zeigt; deshalb gibt plunge beim Start den Namen des Servers aus.
 
 Azure-OpenAI-Endpunkte bekommen den `api-key`-Header, alle anderen `Authorization: Bearer`. Sobald ein Modell eingerichtet ist, schickt `plunge doctor` ihm außerdem drei kurze Test-Prompts.
 
 ## Plunge.app und gespeicherte Logins
 
-`plunge allow` und die Keychain-Logins (`plunge keychain add SITE ACCOUNT`) erwarten plunge in einem signierten App-Bundle, `~/Applications/Plunge.app`, damit macOS dessen Berechtigungen und Keychain-Zugriff auch nach einem erneuten Build beibehalten kann. Die Bundle-Dateien liegen in `macos/`; die Keychain-Zugriffsgruppe in `src/keychain.rs` gehört zum Apple-Team des ursprünglichen Autors. Für gespeicherte Logins musst du das Bundle daher mit deinem eigenen Team, der Hardened Runtime und einem Provisioning-Profil signieren und die Team-ID sowohl in `src/keychain.rs` als auch in `macos/plunge.entitlements` ändern. Gespeicherte Logins füllen nur `plunge run`, `plunge listen` und `plunge serve` aus, nicht der MCP-Server, und das nur, solange die Umgebungsvariable `PLUNGE_BASE_URL` nicht gesetzt ist (nutze stattdessen `~/.config/plunge/base_url`). Alles andere funktioniert mit der einfachen Binary über `plunge mcp --here`.
+`plunge allow` und die Keychain-Logins (`plunge keychain add SITE ACCOUNT`) erwarten plunge in einem signierten App-Bundle, `~/Applications/Plunge.app`, damit macOS dessen Berechtigungen und Keychain-Zugriff auch nach einem erneuten Build beibehalten kann. Die Bundle-Dateien liegen in `macos/`; die Keychain-Zugriffsgruppe in `src/keychain.rs` gehört zum Apple-Team des ursprünglichen Autors. Für gespeicherte Logins musst du daher die Team-ID sowohl in `src/keychain.rs` als auch in `macos/plunge.entitlements` ändern und das Bundle danach mit deinem eigenen Team, der Hardened Runtime und einem Provisioning-Profil signieren. Gespeicherte Logins füllen nur `plunge run`, `plunge listen` und `plunge serve` aus, nicht der MCP-Server, und das nur, solange die Umgebungsvariable `PLUNGE_BASE_URL` nicht gesetzt ist (nutze stattdessen `~/.config/plunge/base_url`). Die Touch-ID-Frage nennt die Website, den Login und den Modellserver. Alles andere funktioniert mit der einfachen Binary über `plunge mcp --here`.
 
 ## Einschränkungen
 
 - Nur macOS.
 - Apps, die über die Bedienungshilfen wenig preisgeben (Spiele, Canvas-Editoren, manche Videoplayer), sind auf den Weg über Screenshots angewiesen, und der ist recht rudimentär.
-- Chrome und Safari ignorieren Tasten, die an ein Fenster im Hintergrund gesendet werden; beim Tippen kommt die App deshalb kurz in den Vordergrund.
-- Die Prüfung riskanter Schritte beruht auf einer Wortliste, nicht auf einem Verständnis der Seite.
+- Tastenanschläge (`press`, `write`), Dateidialoge und die echte Maus funktionieren nur, solange die App im Vordergrund ist. Im Hintergrund füllt `type` ein Feld, und `click` drückt Buttons, Links und Menüpunkte.
+- plunge nutzt ein paar Funktionen von macOS, die Apple nicht dokumentiert (um Fenster den passenden Elementen zuzuordnen, um Fenster auf anderen Spaces zu lesen, um zu sehen, welches Programm die Berechtigung hält, um ein Programm zu starten, ohne ihm diese Berechtigung zu leihen, und um zu prüfen, dass das Fenster mit seiner Frage wirklich plunge ist). Ein späteres macOS kann sie streichen; dann tun diese Teile weniger oder sagen es, und plunge nimmt sich trotzdem nicht den Vordergrund. Wenn es nicht mehr sehen kann, wer die Berechtigung hält, zählt nur noch dein Klick, doch eine mit cargo gebaute Kopie wird dann nicht mehr abgewiesen. Aktiviere eine solche Kopie deshalb nicht.
+- Die Prüfung riskanter Schritte beruht auf Wortlisten und ein paar festen Regeln, nicht auf einem Verständnis der Seite.
+
+## <a id="questions"></a>Fragen
+
+**Verlässt irgendetwas meinen Mac?** Über MCP baut plunge selbst keine Verbindungen auf, speichert nicht, was es gelesen hat, und braucht weder Konto noch API-Schlüssel. Was es liest, geht an den Agenten, der danach gefragt hat, und der schickt es an seinen eigenen Modellanbieter. Es kann jede geöffnete App lesen, auch Mails und Nachrichten, ohne dich vorher zu fragen. Nur `plunge run`, `listen`, `serve`, `bench` und `doctor` sprechen eine Modell-API an, und zwar die, die du eingerichtet hast. `plunge listen` kann außerdem deine Stimme an Apple senden, wenn macOS für deine Sprache keine Spracherkennung auf dem Mac selbst bietet.
+
+**Was erlaube ich, wenn ich die Bedienungshilfen aktiviere?** macOS gibt diese Berechtigung dem Programm, von dem plunge gestartet wird. Alles andere, was in diesem Programm läuft, kann deinen Mac also ebenfalls steuern, auch das, was ein anderes Programm darin hat laufen lassen. Wenn dir das bei deinem Alltagsterminal zu weit geht, lass deinen Agenten in einer zweiten Terminal-App laufen und aktiviere nur diese. Bei Claude Desktop ist es anders: Es startet plunge als eigenständiges Programm. Dort aktivierst du also nur `plunge`, nach einem Update eventuell noch einmal. Das ist keine engere Berechtigung: Von da an kann jedes Programm auf diesem Mac plunge starten und darüber deine geöffneten Apps lesen und Schritte ausführen, die plunge nicht als riskant einstuft. Riskante Schritte brauchen trotzdem deinen Klick ([mehr](#safety)).
+
+**Was ist der Unterschied zu Playwright oder AppleScript?** Playwright startet normalerweise einen eigenen Browser mit separatem Profil; plunge arbeitet in den Apps, die du schon geöffnet hast, mit deinen Logins, ob Browser oder nicht. AppleScript kann auch Buttons drücken, aber wer das Skript schreibt, muss wissen, wie ein Fenster aufgebaut ist; plunge gibt dem Agenten eine nummerierte Liste dessen, was da ist.
+
+**Wie aktualisiere ich es?** Führe `brew upgrade plunge` aus, oder noch einmal die `curl`-Zeile, oder noch einmal den Befehl unter [Selbst bauen](#build) mit `--force` und dem neuesten Tag. Ab 0.1.3 läuft ein laufendes plunge von selbst als neue Version weiter. Wenn das nicht geht (weil es noch einen Wert verbirgt, den du eingegeben hast, oder in Claude Desktop), sagt es das, und du startest deinen Agenten neu. Bei einer Version vor 0.1.3 startest du deinen Agenten immer neu. In Claude Desktop verlangt macOS die Berechtigung nach einem Update meist noch einmal: Nimm das alte `plunge` mit **−** aus der Liste und aktiviere das neue. Wenn du die Art der Installation wechselst, entferne die alte Kopie, denn dein Agent startet die Datei, die ihm gegeben wurde: Führe `claude mcp remove plunge` aus und mache dann Schritt 3 noch einmal. `plunge doctor` nennt andere Kopien, die es findet.
+
+**Wie entferne ich es?** Nimm es aus deinem Agenten heraus (`claude mcp remove plunge`, `codex mcp remove plunge`, oder lösche den JSON-Eintrag), führe dann `brew uninstall plunge` aus (oder `rm ~/.local/bin/plunge`, wenn du die `curl`-Zeilen benutzt hast, oder `cargo uninstall plunge`) und deaktiviere das Programm wieder auf der Seite aus Schritt 2 und unter "Aufnahme von Bildschirm & Systemaudio". Übrig bleiben kann: der Ordner `~/.config/plunge`, die Zeile mit `PATH` in `~/.zshrc` und, wenn du es gebaut hast, `~/Applications/Plunge.app` (entferne vorher gespeicherte Logins mit `plunge keychain forget SITE`). Ein `plunge`, das in der Liste der Berechtigungsseite stehen bleibt, kannst du dort mit **−** herausnehmen.
 
 ## Danksagungen
 

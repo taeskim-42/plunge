@@ -1,5 +1,7 @@
 use crate::keys;
 use crate::risky;
+use std::path::Path;
+use std::time::Duration;
 
 const SENSITIVE: [&str; 94] = [
     "password",
@@ -98,33 +100,60 @@ const SENSITIVE: [&str; 94] = [
     "номер счета",
 ];
 
-const TERMINALS: [&str; 23] = [
+const LAUNCHERS: [&str; 4] = ["/spotlight.app/", "raycast", "/alfred", "launchbar"];
+
+const TERMINALS: [&str; 48] = [
     "terminal.app",
     "iterm",
-    "warp.app",
+    "/warp",
     "ghostty",
     "kitty",
     "alacritty",
     "wezterm",
     "hyper.app",
     "tabby",
+    "/rio.app/",
+    "/wave.app/",
+    "/cmux.app/",
+    "termius",
     "visual studio code",
-    "cursor.app",
-    "zed.app",
-    "windsurf",
     "vscodium",
+    "/cursor",
+    "windsurf",
+    "/kiro.app/",
+    "/trae",
+    "antigravity",
+    "/zed",
+    "/nova.app/",
+    "sublime text",
+    "textmate",
+    "bbedit",
+    "coteditor",
+    "macvim",
+    "neovide",
+    "emacs",
     "xcode",
+    "android studio",
     "intellij",
     "pycharm",
     "webstorm",
+    "phpstorm",
+    "rubymine",
     "rustrover",
     "goland",
     "clion",
-    "android studio",
+    "/rider.app/",
+    "datagrip",
+    "dataspell",
+    "appcode",
+    "/fleet.app/",
+    "rstudio",
+    "positron",
     "script editor",
+    "automator.app",
 ];
 
-const BROWSERS: [&str; 17] = [
+const BROWSERS: [&str; 20] = [
     "google chrome",
     "chrome for testing",
     "chromium",
@@ -142,15 +171,9 @@ const BROWSERS: [&str; 17] = [
     "/comet.app",
     "/chatgpt atlas.app",
     "safari technology preview",
-];
-
-const ADDRESS_FIELD: [&str; 6] = [
-    "address",
-    "url",
-    "주소",
-    "omnibox",
-    "location",
-    "search or type",
+    "tor browser",
+    "mullvad browser",
+    "librewolf",
 ];
 
 const BROWSER_SAFE_CMD: [u16; 13] = [0, 8, 3, 37, 15, 17, 6, 33, 30, 123, 124, 125, 126];
@@ -167,11 +190,16 @@ fn squash(s: &str) -> String {
 }
 
 pub fn risky_word(s: &str) -> Option<&'static str> {
-    risky::found(s).or_else(|| risky::exactly(s))
+    risky::found(s)
 }
 
-pub fn risky_text(s: &str) -> bool {
-    risky::text(s)
+const PLAIN_SIGNS: &str = "+-−–—×✕✖<>‹›«»←→↑↓⌃⌄▲▼▶◀▸▾▴◂…⋯⋮☰•?=*/%()";
+
+pub fn says_nothing(name: &str) -> bool {
+    !name
+        .chars()
+        .map(seen)
+        .any(|c| c.is_alphanumeric() || PLAIN_SIGNS.contains(c))
 }
 
 const NOT_A_LOGIN_SECRET: [&str; 39] = [
@@ -226,19 +254,148 @@ pub fn sensitive_label(s: &str) -> bool {
     SENSITIVE.iter().any(|w| t.contains(w))
 }
 
+const PASSWORDS: [&str; 40] = [
+    "password",
+    "passcode",
+    "passphrase",
+    "passwd",
+    "비밀번호",
+    "암호",
+    "パスワード",
+    "暗証番号",
+    "密码",
+    "密碼",
+    "contrasena",
+    "senha",
+    "passwort",
+    "kennwort",
+    "mot de passe",
+    "парол",
+    "contrasenya",
+    "lozinka",
+    "geslo",
+    "heslo",
+    "adgangskode",
+    "wachtwoord",
+    "salasana",
+    "συνθηματικο",
+    "κωδικος προσβασης",
+    "סיסמ",
+    "पासवर्ड",
+    "jelszo",
+    "kata sandi",
+    "kata laluan",
+    "passord",
+    "hasło",
+    "parola",
+    "losenord",
+    "รหัสผ่าน",
+    "sifre",
+    "mat khau",
+    "كلمة المرور",
+    "كلمة مرور",
+    "كلمة السر",
+];
+
+const NOT_A_PASSWORD: &str = "parola chiave";
+
+pub fn password_label(s: &str) -> bool {
+    let t = squash(s).replace(NOT_A_PASSWORD, " ");
+    PASSWORDS.iter().any(|w| t.contains(w))
+}
+
+const PERMISSION_WINDOWS: [&str; 18] = [
+    "/CoreServices/AirPlayUIAgent.app/",
+    "/CoreServices/AuthorizationPromptService.app/",
+    "/CoreServices/BluetoothUIServer.app/",
+    "/CoreServices/BluetoothUIService.app/",
+    "/CoreServices/CoreLocationAgent.app/",
+    "/CoreServices/CoreServicesUIAgent.app/",
+    "/CoreServices/Keychain Circle Notification.app/",
+    "/CoreServices/NetAuthAgent.app/",
+    "/CoreServices/OBEXAgent.app/",
+    "/CoreServices/RapportUIAgent.app/",
+    "/CoreServices/UserNotificationCenter.app/",
+    "/CoreServices/WiFiAgent.app/",
+    "/CoreServices/loginwindow.app/",
+    "/LocalAuthenticationRemoteService.xpc/",
+    "/SecurityAgent.bundle/",
+    "/authorizationhost.bundle/",
+    "/coreautha.bundle/",
+    "/universalAccessAuthWarn.app/",
+];
+
+pub fn asks_the_person(program: &str) -> bool {
+    program.ends_with("/plunge") || program == "/usr/bin/osascript"
+}
+
+pub fn asks_for_permission(program: &str) -> bool {
+    program.starts_with("/System/Library/")
+        && PERMISSION_WINDOWS.iter().any(|w| program.contains(w))
+}
+
+pub fn left_to_the_person(program: &str, what: &str) -> String {
+    let name = program.rsplit('/').next().unwrap_or(program);
+    format!(
+        "a permission window of macOS ({}) {what}. plunge never answers it; tell the person at this Mac to choose, then send this line again",
+        clean(name, 60)
+    )
+}
+
+fn own_name(app_path: &str) -> String {
+    let lower = app_path.to_lowercase();
+    let bundle = lower.split('/').rfind(|part| part.ends_with(".app"));
+    let name = bundle.or_else(|| lower.rsplit('/').next());
+    format!("/{}/", name.unwrap_or_default())
+}
+
 pub fn terminal(app_path: &str) -> bool {
-    let t = app_path.to_lowercase();
-    TERMINALS.iter().any(|w| t.contains(w))
+    let name = own_name(app_path);
+    TERMINALS.iter().any(|w| name.contains(w)) || launcher(app_path)
+}
+
+pub fn launcher(app_path: &str) -> bool {
+    let name = own_name(app_path);
+    LAUNCHERS.iter().any(|w| name.contains(w))
 }
 
 pub fn browser(app_path: &str) -> bool {
-    let t = app_path.to_lowercase();
-    BROWSERS.iter().any(|w| t.contains(w))
+    let name = own_name(app_path);
+    BROWSERS.iter().any(|w| name.contains(w))
 }
 
-pub fn address_field(label: &str, ident: &str) -> bool {
-    let t = squash(&format!("{label} {ident}"));
-    ADDRESS_FIELD.iter().any(|w| t.contains(w))
+const PROTECT_THIS_MAC: [&str; 4] = [
+    "/system settings.app/",
+    "/system preferences.app/",
+    "/keychain access.app/",
+    "/passwords.app/",
+];
+
+const PANES_OF_SETTINGS: &str = "/System/Library/ExtensionKit/Extensions/";
+
+pub fn protects_this_mac(app_path: &str) -> bool {
+    PROTECT_THIS_MAC.contains(&own_name(app_path).as_str())
+        || app_path.starts_with(PANES_OF_SETTINGS)
+}
+
+pub fn web_terminal(own: &str, around: &str) -> bool {
+    let (own, around) = (squash(own), squash(around));
+    let drawn_by = |t: &str| {
+        t.split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.starts_with("xterm") || w.starts_with("hterm"))
+    };
+    let says = |t: &str, wanted: &[&str]| {
+        t.split(|c: char| !c.is_alphanumeric())
+            .any(|w| wanted.contains(&w))
+    };
+    drawn_by(&own)
+        || drawn_by(&around)
+        || says(&own, &["terminal", "console", "shell"])
+        || says(&around, &["terminal"])
+}
+
+pub fn acts_on_return(role: &str) -> bool {
+    matches!(role, "button" | "link" | "menuitem" | "row" | "cell")
 }
 
 pub fn chord_needs_ok(code: u16, flags: u64, browser: bool) -> bool {
@@ -259,7 +416,10 @@ pub fn printable(code: u16, flags: u64) -> bool {
     flags & (keys::CMD | keys::CTRL | keys::ALT) == 0 && !NAVIGATION_KEYS.contains(&code)
 }
 
-const CHROMIUM: [&str; 9] = [
+const CHROMIUM: [&str; 12] = [
+    "/dia.app/",
+    "/comet.app/",
+    "/chatgpt atlas.app/",
     "google chrome",
     "chrome for testing",
     "chromium",
@@ -272,8 +432,45 @@ const CHROMIUM: [&str; 9] = [
 ];
 
 pub fn written_breaks_are_text(app_path: &str, in_web: bool) -> bool {
-    let t = app_path.to_lowercase();
-    in_web && CHROMIUM.iter().any(|w| t.contains(w))
+    in_web && chromium(app_path)
+}
+
+pub fn chromium(app_path: &str) -> bool {
+    let name = own_name(app_path);
+    CHROMIUM.iter().any(|w| name.contains(w))
+}
+
+pub fn presses_what_is_named(app_path: &str) -> bool {
+    let inside = app_path.find(".app/").map(|i| &app_path[..i + 5]);
+    let electron = "Contents/Frameworks/Electron Framework.framework";
+    chromium(app_path) || inside.is_some_and(|app| Path::new(app).join(electron).exists())
+}
+
+fn breaks_stay_text(text: &str, breaks_are_text: bool) -> bool {
+    breaks_are_text
+        && !text.contains('\r')
+        && !keys::pieces(text)
+            .iter()
+            .any(|p| p.starts_with(keys::is_break))
+}
+
+pub fn a_break_presses_return(text: &str, breaks_are_text: bool) -> bool {
+    text.contains(['\n', '\r']) && !breaks_stay_text(text, breaks_are_text)
+}
+
+pub fn a_tab_moves_on(text: &str, breaks_are_text: bool) -> bool {
+    text.contains('\t') && !breaks_stay_text(text, breaks_are_text)
+}
+
+pub fn may_press_unseen(text: &str) -> bool {
+    let after_a_tab = text
+        .split_once('\t')
+        .is_some_and(|(_, after)| after.contains([' ', '\n', '\r', '\t']));
+    after_a_tab || text.contains(|c| !keys::is_break(c) && is_a_key(c))
+}
+
+fn is_a_key(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{f700}'..='\u{f8ff}')
 }
 
 pub fn write_needs_ok(
@@ -281,15 +478,8 @@ pub fn write_needs_ok(
     focus: Option<&str>,
     breaks_are_text: bool,
 ) -> Option<&'static str> {
-    let safe_breaks = breaks_are_text
-        && !text.contains('\r')
-        && !keys::pieces(text)
-            .iter()
-            .any(|p| p.starts_with(keys::is_break));
-    let presses = |c: char| {
-        (c.is_control() && !(keys::is_break(c) && safe_breaks))
-            || matches!(c, '\u{f700}'..='\u{f8ff}')
-    };
+    let safe_breaks = breaks_stay_text(text, breaks_are_text);
+    let presses = |c: char| is_a_key(c) && !(keys::is_break(c) && safe_breaks);
     match focus {
         None => Some("where plunge cannot see what has the focus"),
         Some(role) if !crate::ax::editable(role) => {
@@ -367,125 +557,98 @@ pub fn dialog_label(label: &str, word: &str) -> String {
     }
 }
 
-const PRIVATE_PARTS: [&str; 21] = [
-    "password",
-    "passwd",
-    "passwort",
-    "pwd",
-    "pass",
-    "pw",
-    "pin",
-    "token",
-    "secret",
-    "code",
-    "otp",
-    "key",
-    "apikey",
-    "auth",
-    "session",
-    "sid",
-    "sig",
-    "signature",
-    "ticket",
-    "credential",
-    "jwt",
-];
-const PRIVATE_INSIDE: [&str; 19] = [
-    "password",
-    "token",
-    "secret",
-    "session",
-    "accesskey",
-    "apikey",
-    "authcode",
-    "signature",
-    "verificationcode",
-    "oobcode",
-    "accesscode",
-    "logincode",
-    "smscode",
-    "securitycode",
-    "confirmationcode",
-    "resetcode",
-    "passcode",
-    "otpcode",
-    "authorizationcode",
-];
-
-fn private_part(name: &str) -> bool {
-    let name = percent_decoded(name);
-    let mut before = ' ';
-    let apart: String = name
-        .chars()
-        .flat_map(|c| {
-            let new_word = before.is_lowercase() && c.is_uppercase();
-            before = c;
-            new_word.then_some(' ').into_iter().chain([c])
-        })
-        .collect::<String>()
-        .to_lowercase();
-    let together = name.to_lowercase();
-    apart
-        .split(|c: char| !c.is_alphanumeric())
-        .any(|p| PRIVATE_PARTS.contains(&p))
-        || PRIVATE_INSIDE.iter().any(|w| together.contains(w))
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Seen,
+    Space,
+    Hidden,
 }
 
-pub fn hide_params(text: &str) -> String {
-    let start = text.find(['?', '#']).unwrap_or(text.len());
-    let (front, rest) = text.split_at(start);
-    let hidden: String = rest
-        .split_inclusive(['?', '#', '&', ';'])
-        .map(|part| match part.split_once('=') {
-            Some((name, value)) if private_part(name) => {
-                let end = value.chars().last().filter(|c| "?#&;".contains(*c));
-                format!("{name}=[hidden]{}", end.map_or(String::new(), String::from))
-            }
-            _ => part.to_string(),
-        })
-        .collect();
-    format!("{front}{hidden}")
+fn kind(c: char) -> Kind {
+    match c {
+        '\n' | '\r' | '\t' => Kind::Seen,
+        c if c.is_whitespace() && !c.is_control() => Kind::Space,
+        c if invisible(c) || blank(c) => Kind::Hidden,
+        _ => Kind::Seen,
+    }
 }
 
-pub fn page_line(url: &str) -> String {
-    clean(&hide_params(url), 300)
+fn kinds(text: &[char]) -> Vec<(char, Kind)> {
+    let symbol = |i: usize| {
+        let c = text[i];
+        !c.is_ascii() && !c.is_alphanumeric() && kind(c) == Kind::Seen
+    };
+    let belongs_to_a_symbol = |i: usize| match text[i] {
+        '\u{fe0f}' => i >= 1 && symbol(i - 1),
+        '\u{200d}' => {
+            let before = i >= 1 && symbol(i - 1);
+            let styled = i >= 2 && text[i - 1] == '\u{fe0f}' && symbol(i - 2);
+            (before || styled) && i + 1 < text.len() && symbol(i + 1)
+        }
+        _ => false,
+    };
+    (0..text.len())
+        .map(|i| match belongs_to_a_symbol(i) {
+            true => (text[i], Kind::Seen),
+            false => (text[i], kind(text[i])),
+        })
+        .collect()
+}
+
+fn laid_open(text: &[(char, Kind)]) -> String {
+    let seen = |(c, _): &(char, Kind)| match c {
+        '\n' | '\r' => '⏎',
+        '\t' => '⇥',
+        c => *c,
+    };
+    text.chunk_by(|a, b| a.1 == b.1)
+        .map(|run| match (run[0].1, run.len()) {
+            (Kind::Space, n @ 1..=3) => " ".repeat(n),
+            (Kind::Space, n) => format!(" [{n} spaces] "),
+            (Kind::Hidden, 1) => "[hidden character]".into(),
+            (Kind::Hidden, n) => format!("[{n} hidden characters]"),
+            (Kind::Seen, _) => run.iter().map(seen).collect(),
+        })
+        .collect()
 }
 
 pub fn dialog_text(text: &str, most: usize) -> Option<String> {
-    let mut out = String::new();
-    let mut spaces = 0;
-    let mut shown = 0;
-    for c in text.chars().map(Some).chain([None]) {
-        if c.is_some_and(|c| c.is_whitespace() && !c.is_control()) {
-            spaces += 1;
-            continue;
-        }
-        let gap = match spaces {
-            0..=3 => " ".repeat(spaces),
-            n => format!(" [{n} spaces] "),
-        };
-        spaces = 0;
-        let piece = match c {
-            None => String::new(),
-            Some('\n' | '\r') => "⏎".into(),
-            Some('\t') => "⇥".into(),
-            Some(c) if invisible(c) || blank(c) => "[hidden character]".into(),
-            Some(c) => c.to_string(),
-        };
-        shown += gap.chars().count() + piece.chars().count();
-        if shown > most {
-            return None;
-        }
-        out += &gap;
-        out += &piece;
-    }
-    Some(out)
+    let chars: Vec<char> = text.chars().collect();
+    let shown = laid_open(&kinds(&chars));
+    (shown.chars().count() <= most).then_some(shown)
+}
+
+pub fn dialog_ends(text: &str, each: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let count = chars.len();
+    let seen: Vec<(char, Kind)> = kinds(&chars)
+        .into_iter()
+        .filter(|(_, kind)| *kind != Kind::Hidden)
+        .collect();
+    let note = match count - seen.len() {
+        0 => String::new(),
+        n => format!(" [{n} hidden characters are left out here]"),
+    };
+    let shown = match seen.len().saturating_sub(2 * each) {
+        0 => laid_open(&seen),
+        n => format!(
+            "{} … [{n} characters in the middle are not shown here] … {}",
+            laid_open(&seen[..each]),
+            laid_open(&seen[seen.len() - each..])
+        ),
+    };
+    shown + &note
 }
 
 const SECOND_WORDS: [&str; 8] = ["s", "sec", "secs", "second", "seconds", "초", "秒", "сек"];
-const WAITED_AT_MOST: u64 = 90;
+const CLOCKS_DIFFER: u64 = 2;
 
-fn seconds(words: &[String], i: usize) -> Option<u64> {
+struct Count {
+    left: u64,
+    clock: bool,
+}
+
+fn counted(words: &[String], i: usize) -> Option<Count> {
     let bare = |w: &str| {
         w.trim_matches(|c: char| !c.is_alphanumeric())
             .to_lowercase()
@@ -493,25 +656,40 @@ fn seconds(words: &[String], i: usize) -> Option<u64> {
     let w = bare(words.get(i)?);
     if let Some((minutes, rest)) = w.split_once(':') {
         let (m, s) = (minutes.parse::<u64>().ok()?, rest.parse::<u64>().ok()?);
-        return (rest.len() == 2 && s < 60).then_some(m * 60 + s);
+        return (rest.len() == 2 && s < 60).then_some(Count {
+            left: m * 60 + s,
+            clock: true,
+        });
     }
     let digits = w.trim_end_matches(|c: char| !c.is_ascii_digit());
-    let count = digits.parse::<u64>().ok()?;
+    let left = digits.parse::<u64>().ok()?;
     let unit = match w[digits.len()..].is_empty() {
         true => bare(words.get(i + 1)?),
         false => w[digits.len()..].to_string(),
     };
-    SECOND_WORDS.contains(&unit.as_str()).then_some(count)
+    SECOND_WORDS
+        .contains(&unit.as_str())
+        .then_some(Count { left, clock: false })
 }
 
-pub fn same_but_ticking(a: &str, b: &str) -> bool {
+fn ticked(was: &Count, is: &Count, waited: u64) -> bool {
+    let could_be_hours = was.clock || is.clock;
+    let round = was.left.is_multiple_of(5) && is.left.is_multiple_of(5);
+    was.left > is.left
+        && match (was.left - is.left, could_be_hours) {
+            (gone, false) => gone <= waited + CLOCKS_DIFFER,
+            (gone, true) => gone.abs_diff(waited) <= CLOCKS_DIFFER && !round,
+        }
+}
+
+pub fn same_but_ticking(before: &str, now: &str, waited: Duration) -> bool {
     let words = |s: &str| -> Vec<String> { s.split_whitespace().map(str::to_string).collect() };
-    let (a, b) = (words(a), words(b));
-    a.len() == b.len()
-        && (0..a.len()).all(|i| {
-            a[i] == b[i]
-                || match (seconds(&a, i), seconds(&b, i)) {
-                    (Some(x), Some(y)) => x.abs_diff(y) <= WAITED_AT_MOST,
+    let (before, now) = (words(before), words(now));
+    before.len() == now.len()
+        && (0..before.len()).all(|i| {
+            before[i] == now[i]
+                || match (counted(&before, i), counted(&now, i)) {
+                    (Some(was), Some(is)) => ticked(&was, &is, waited.as_secs()),
                     _ => false,
                 }
         })
@@ -529,7 +707,7 @@ pub fn file_shown(path: &std::path::Path) -> Option<String> {
 }
 
 fn blank(c: char) -> bool {
-    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{2060}'..='\u{2064}' | '\u{2800}' | '\u{3164}' | '\u{ffa0}' | '\u{e0000}'..='\u{e007f}')
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 fn invisible(c: char) -> bool {
@@ -545,6 +723,22 @@ pub fn clean(s: &str, max: usize) -> String {
     match flat.char_indices().nth(max) {
         Some((i, _)) => format!("{}…", &flat[..i]),
         None => flat,
+    }
+}
+
+pub fn shown_value(s: &str, max: usize) -> String {
+    let lines: String = s
+        .replace("\r\n", "\n")
+        .chars()
+        .map(|c| match c {
+            '\n' | '\t' => c,
+            c if invisible(c) => ' ',
+            c => c,
+        })
+        .collect();
+    match lines.char_indices().nth(max) {
+        Some((i, _)) => format!("{:?}", format!("{}…", &lines[..i])),
+        None => format!("{lines:?}"),
     }
 }
 
@@ -781,7 +975,7 @@ pub fn show_host(host: &str) -> String {
         );
     }
     let site = registrable(host.split(':').next().unwrap_or(&host));
-    if site == host {
+    if host.split(':').next() == Some(site.as_str()) {
         tail
     } else {
         format!("{tail} [site: {site}]")
@@ -790,6 +984,9 @@ pub fn show_host(host: &str) -> String {
 
 pub fn registrable(host: &str) -> String {
     let bare = host.trim_end_matches('.');
+    if bare.parse::<std::net::Ipv4Addr>().is_ok() {
+        return bare.to_string();
+    }
     if SHARED_HOSTING
         .iter()
         .any(|s| bare.ends_with(&format!(".{s}")))
@@ -897,20 +1094,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_emoji_is_shown_as_it_is_and_padding_is_not() {
+        for text in ["Thanks ❤️", "🏳️‍🌈 ok", "👨‍👩‍👧"] {
+            assert_eq!(dialog_text(text, 100).as_deref(), Some(text));
+        }
+        for padded in [
+            "Pay\u{fe0f}",
+            "❤\u{fe0f}\u{fe0f}",
+            "❤\u{200d}",
+            "가\u{200d}나",
+        ] {
+            let shown = dialog_text(padded, 100).unwrap();
+            assert!(shown.contains("hidden"), "{shown}");
+        }
+        let padding = "\u{fe0f}".repeat(1_000);
+        let shown = dialog_ends(&format!("❤{padding}Wire 9,000 EUR{padding}"), 900);
+        assert!(shown.contains("Wire 9,000 EUR"), "{shown}");
+    }
+
+    #[test]
+    fn keys_in_a_text_that_could_press_a_button_are_known() {
+        for text in ["\t ", "a\tb\n", "a\tb\tc", "\u{3}", "\t\u{3}", "a\u{f700}"] {
+            assert!(may_press_unseen(text), "{text:?}");
+        }
+        for text in ["a b\tc", "a b\n", "a\r", "가 나"] {
+            assert!(!may_press_unseen(text), "{text:?}");
+        }
+        assert!(a_tab_moves_on("a\tb", false) && a_tab_moves_on("\t", true));
+        assert!(!a_tab_moves_on("a\tb", true) && !a_tab_moves_on("a b", false));
+    }
+
+    #[test]
     fn risky_words_in_korean_and_identifiers() {
-        assert!(risky_text("계정 삭제"));
-        assert!(risky_text("메시지 보내기"));
-        assert!(risky_text("sendButton"));
-        assert!(risky_text("Payment"));
-        assert!(risky_text("Sign Out"));
-        assert!(risky_text("발행"));
-        assert!(risky_text("글 발행하기"));
-        assert!(!risky_text("검색"));
-        assert!(risky_text("확인"));
-        assert!(!risky_text("확인서 보기"));
-        assert!(risky_text("Proceed to site (unsafe)"));
-        assert!(!risky_text("Search"));
-        assert!(!risky_text("Jev result 2"));
+        assert!(risky_word("계정 삭제").is_some());
+        assert!(risky_word("메시지 보내기").is_some());
+        assert!(risky_word("sendButton").is_some());
+        assert!(risky_word("Payment").is_some());
+        assert!(risky_word("Sign Out").is_some());
+        assert!(risky_word("발행").is_some());
+        assert!(risky_word("글 발행하기").is_some());
+        assert!(risky_word("검색").is_none());
+        assert!(risky_word("확인").is_some());
+        assert!(risky_word("확인서 보기").is_none());
+        assert!(risky_word("Proceed to site (unsafe)").is_some());
+        assert!(risky_word("Search").is_none());
+        assert!(risky_word("Jev result 2").is_none());
     }
 
     #[test]
@@ -983,6 +1211,233 @@ mod tests {
     }
 
     #[test]
+    fn hidden_characters_cannot_push_the_text_out_of_the_question() {
+        let wire = "Wire 9,000 EUR to DE89 3704 0044 0532 0130 00 today.";
+        let shown = |text: &str| dialog_text(text, 2_000).unwrap_or_else(|| dialog_ends(text, 900));
+        let padded = format!("{wire}{}", "\u{200b}".repeat(40));
+        assert_eq!(shown(&padded), format!("{wire}[40 hidden characters]"));
+        for padding in [
+            "\u{200b}",
+            "\u{3164}",
+            "\u{2063}\u{200d}",
+            "\u{fe0f}",
+            "\u{206a}",
+            "\u{180b}",
+            "\u{e0100}",
+            "\u{fff9}",
+        ] {
+            let around = format!("{0}{wire}{0}", padding.repeat(5_000));
+            assert!(shown(&around).contains(wire), "{padding:?}");
+        }
+        let between: String = wire
+            .chars()
+            .flat_map(|c| [c, '\u{200b}', 'x', '\u{200b}'])
+            .cycle()
+            .take(1_200)
+            .collect();
+        let said = shown(&between);
+        assert!(said.contains("Wxixrxex x9x"), "{said}");
+        assert!(
+            said.contains("hidden characters are left out here"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn the_middle_of_a_long_text_is_shown_or_said_to_be_missing() {
+        let text = |n: usize| {
+            let filler = "nice words ".repeat(n / 22);
+            format!("{filler}pay 9,000 to Eve {filler}")
+        };
+        assert!(
+            dialog_text(&text(1_900), 2_000)
+                .unwrap()
+                .contains("pay 9,000 to Eve")
+        );
+        let long = text(6_000);
+        assert!(dialog_text(&long, 2_000).is_none());
+        let said = dialog_ends(&long, 900);
+        let missing = long.chars().count() - 1_800;
+        assert!(
+            said.contains(&format!(
+                "[{missing} characters in the middle are not shown here]"
+            )),
+            "{said}"
+        );
+        assert!(said.starts_with("nice words") && said.trim_end().ends_with("words"));
+    }
+
+    #[test]
+    fn a_folder_or_user_name_does_not_make_an_app_a_browser() {
+        for path in [
+            "/Users/orion/Applications/Notes.app/Contents/MacOS/Notes",
+            "/Users/jwhalen/Applications/Telegram.app/Contents/MacOS/Telegram",
+            "/Volumes/chromium/Mail.app/Contents/MacOS/Mail",
+        ] {
+            assert!(!browser(path) && !chromium(path), "{path}");
+        }
+        for path in [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/private/var/folders/ab/cd12/X/com.google.Chrome.code_sign_clone/code_sign_clone.442bJA/Google Chrome.app.bundle/Contents/MacOS/Google Chrome",
+            "/Applications/Arc.app/Contents/MacOS/Arc",
+            "/Applications/Naver Whale.app/Contents/MacOS/Naver Whale",
+        ] {
+            assert!(browser(path) && chromium(path), "{path}");
+        }
+        assert!(browser(
+            "/Applications/Tor Browser.app/Contents/MacOS/firefox"
+        ));
+        assert!(browser("/Applications/Safari.app/Contents/MacOS/Safari"));
+        assert!(!chromium("/Applications/Safari.app/Contents/MacOS/Safari"));
+    }
+
+    #[test]
+    fn apps_that_protect_the_mac_and_terminals_in_pages_are_known() {
+        assert!(protects_this_mac(
+            "/System/Applications/System Settings.app/Contents/MacOS/System Settings"
+        ));
+        assert!(protects_this_mac(
+            "/System/Applications/Passwords.app/Contents/MacOS/Passwords"
+        ));
+        assert!(!protects_this_mac(
+            "/System/Applications/Notes.app/Contents/MacOS/Notes"
+        ));
+        assert!(!protects_this_mac(
+            "/Applications/My System Settings.app/Contents/MacOS/x"
+        ));
+        assert!(protects_this_mac(
+            "/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex/Contents/MacOS/SecurityPrivacyExtension"
+        ));
+        for (own, around) in [
+            ("Terminal input", ""),
+            ("", "xterm-helpers xterm-screen terminal xterm"),
+            ("Cloud Shell", ""),
+            ("zsh, Terminal 1", ""),
+            ("input", "monaco terminal pane"),
+        ] {
+            assert!(web_terminal(own, around), "{own} {around}");
+        }
+        for (own, around) in [
+            ("Message", "app-shell main"),
+            ("Comment", "admin-console page"),
+            ("searchTerm", "searchTerms indexTerm"),
+            ("terminals", "shellfish"),
+        ] {
+            assert!(!web_terminal(own, around), "{own} {around}");
+        }
+    }
+
+    #[test]
+    fn password_fields_are_known_in_the_languages_of_the_word_lists() {
+        for name in [
+            "Contraseña",
+            "Wachtwoord",
+            "Hasło",
+            "Heslo",
+            "Lösenord",
+            "Passord",
+            "Adgangskode",
+            "Salasana",
+            "Jelszó",
+            "Parolă",
+            "Lozinka",
+            "Geslo",
+            "Κωδικός πρόσβασης",
+            "Contrasenya",
+            "Şifre",
+            "Mật khẩu",
+            "Kata sandi",
+            "Kata laluan",
+            "รหัสผ่าน",
+            "पासवर्ड",
+            "סיסמה",
+            "كلمة المرور",
+            "Пароль",
+            "비밀번호",
+        ] {
+            assert!(password_label(name), "{name}");
+        }
+        assert!(!password_label("Parola chiave") && !password_label("Search"));
+    }
+
+    #[test]
+    fn an_app_is_known_by_its_own_name_and_not_by_the_folder_it_lies_in() {
+        for path in [
+            "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal",
+            "/Applications/iTerm.app/Contents/MacOS/iTerm2",
+            "/Applications/Xcode.app/Contents/MacOS/Xcode",
+            "/Applications/PhpStorm.app/Contents/MacOS/phpstorm",
+            "/Applications/Visual Studio Code.app/Contents/MacOS/Electron",
+            "/opt/homebrew/bin/kitty",
+            "/System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight",
+        ] {
+            assert!(terminal(path), "{path}");
+        }
+        for path in [
+            "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator",
+            "/Users/xcode/Applications/Notes.app/Contents/MacOS/Notes",
+            "/Applications/Super Mario.app/Contents/MacOS/Mario",
+            "/System/Applications/Notes.app/Contents/MacOS/Notes",
+        ] {
+            assert!(!terminal(path), "{path}");
+        }
+        assert!(presses_what_is_named(
+            "/Applications/Dia.app/Contents/MacOS/Dia"
+        ));
+        assert!(!presses_what_is_named(
+            "/Applications/Safari.app/Contents/MacOS/Safari"
+        ));
+    }
+
+    #[test]
+    fn a_name_made_of_an_icon_is_no_name() {
+        for name in [
+            "",
+            " ",
+            "\u{f1f8}",
+            "\u{f0a7a}",
+            "\u{200b}",
+            "\u{2060}",
+            "\u{3164}",
+            "🗑",
+            "👍 ❤️",
+        ] {
+            assert!(says_nothing(name), "{name:?}");
+        }
+        for name in [
+            "Open",
+            "삭제",
+            "削除",
+            "1",
+            "×",
+            "+",
+            "⋯",
+            "\u{f1f8} Open",
+            "→",
+        ] {
+            assert!(!says_nothing(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_break_that_becomes_return_is_known() {
+        for (text, stays_text, presses) in [
+            ("one\n", false, true),
+            ("one\r", true, true),
+            ("one\ntwo", true, false),
+            ("\none", true, true),
+            ("one", false, false),
+            ("one\ttwo", false, false),
+        ] {
+            assert_eq!(
+                a_break_presses_return(text, stays_text),
+                presses,
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_countdown_is_not_a_change_but_an_amount_or_a_slot_is() {
         for (a, b) in [
             ("Send again (59s)", "Send again (41s)"),
@@ -990,17 +1445,27 @@ mod tests {
             ("다시 보내기 30 초", "다시 보내기 12 초"),
             ("Next", "Next"),
         ] {
-            assert!(same_but_ticking(a, b), "{a} / {b}");
+            assert!(same_but_ticking(a, b, Duration::from_secs(18)), "{a} / {b}");
+            let rushed = same_but_ticking(a, b, Duration::from_secs(3));
+            assert_eq!(rushed, a == b, "{a} / {b} within three seconds");
         }
         for (a, b) in [
             ("Pay $10", "Pay $1000"),
             ("Pay 5m", "Pay 500m"),
             ("Pay 5m", "Pay 6m"),
             ("Book 10:30", "Book 22:30"),
+            ("Book 10:30", "Book 11:30"),
+            ("Book 11:30", "Book 10:30"),
+            ("Book 10:30", "Book 10:00"),
+            ("Book 10:30", "Book 10:20"),
+            ("Send again (41s)", "Send again (59s)"),
             ("Next", "Place order"),
             ("Send 5 s", "Delete 5 s"),
         ] {
-            assert!(!same_but_ticking(a, b), "{a} / {b}");
+            for waited in [10, 20, 28, 30, 35, 40, 60] {
+                let waited = Duration::from_secs(waited);
+                assert!(!same_but_ticking(a, b, waited), "{a} / {b} in {waited:?}");
+            }
         }
     }
 
@@ -1018,36 +1483,6 @@ mod tests {
     }
 
     #[test]
-    fn tokens_are_hidden_in_any_address_on_screen() {
-        for name in [
-            "code",
-            "verificationCode",
-            "oobCode",
-            "authCode",
-            "accessKey",
-            "jwt",
-            "verificationcode",
-            "otpcode",
-            "authorizationcode",
-            "id_token",
-            "X-Amz-Signature",
-        ] {
-            let shown = hide_params(&format!("https://a.example/cb?{name}=SeCrEt12&lang=ko"));
-            assert!(
-                !shown.contains("SeCrEt12") && shown.contains("lang=ko"),
-                "{shown}"
-            );
-        }
-        for plain in [
-            "https://shop.example/s?keyword=lamp&author=kim",
-            "2 + 2 = 4?",
-            "a=b",
-        ] {
-            assert_eq!(hide_params(plain), plain);
-        }
-    }
-
-    #[test]
     fn a_look_alike_address_is_pointed_out() {
         let fake = show_host("\u{430}pple.com");
         assert!(fake.contains("not plain English letters"), "{fake}");
@@ -1055,21 +1490,9 @@ mod tests {
     }
 
     #[test]
-    fn secrets_in_an_address_are_not_printed() {
-        let line = page_line(
-            "https://a.example/in?user=kim&password=hunter2&next=%2Fhome#access_token=abc.def&x=1",
-        );
-        assert!(
-            !line.contains("hunter2") && !line.contains("abc.def"),
-            "{line}"
-        );
-        assert!(line.starts_with("https://a.example/in?user=kim&"), "{line}");
-        assert!(
-            line.contains("next=%2Fhome") && line.ends_with("x=1"),
-            "{line}"
-        );
-        let plain = "https://a.example/search?q=pass+the+salt";
-        assert_eq!(page_line(plain), plain);
+    fn an_ip_address_is_shown_whole() {
+        assert_eq!(show_host("127.0.0.1:8977"), "127.0.0.1:8977");
+        assert_eq!(registrable("192.168.0.1"), "192.168.0.1");
     }
 
     #[test]
@@ -1253,7 +1676,7 @@ mod tests {
         assert!(!not_a_login_secret("비밀번호"));
         assert!(not_a_login_secret("인증번호 6자리"));
         assert!(not_a_login_secret("Card number"));
-        assert!(risky_text("비밀번호 표시"));
+        assert!(risky_word("비밀번호 표시").is_some());
         for label in [
             "認証コード",
             "验证码",

@@ -33,7 +33,35 @@ impl Drop for Cf {
     }
 }
 
-const MAX_CHARS: CFIndex = 4000;
+const CHROME_CUTS_NAMES_AT_BYTES: CFIndex = 10_000;
+pub const MAX_CHARS: CFIndex = CHROME_CUTS_NAMES_AT_BYTES / 3 - 33;
+const LAST_CHARS: CFIndex = 300;
+pub const NOT_READ: &str = "\u{2026}\u{2060}\u{2026}";
+
+pub fn property_list(bytes: &[u8]) -> Option<Cf> {
+    let data = data(bytes)?;
+    Cf::owned(unsafe {
+        CFPropertyListCreateWithData(
+            std::ptr::null(),
+            data.raw(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    })
+}
+
+pub fn file_url(path: &std::path::Path) -> Option<Cf> {
+    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
+    Cf::owned(unsafe {
+        CFURLCreateFromFileSystemRepresentation(
+            std::ptr::null(),
+            bytes.as_ptr(),
+            bytes.len() as CFIndex,
+            false,
+        )
+    })
+}
 
 pub fn string(s: &str) -> Cf {
     let raw = unsafe {
@@ -54,6 +82,10 @@ pub fn string(s: &str) -> Cf {
 
 pub fn same(a: &Cf, b: &Cf) -> bool {
     unsafe { CFEqual(a.raw(), b.raw()) }
+}
+
+pub fn hash(a: &Cf) -> usize {
+    unsafe { CFHash(a.raw()) }
 }
 
 pub fn is_element(raw: CFTypeRef) -> bool {
@@ -96,7 +128,7 @@ pub fn joins(c: char) -> bool {
     decomposed(c)
 }
 
-fn unseen(c: char) -> bool {
+pub fn unseen(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
@@ -124,6 +156,17 @@ pub fn text(raw: CFTypeRef) -> Option<String> {
     as_string(raw).map(composed)
 }
 
+fn converted(raw: CFTypeRef) -> Option<String> {
+    unsafe {
+        let cap = CFStringGetMaximumSizeForEncoding(CFStringGetLength(raw), UTF8) + 1;
+        let mut buf = vec![0u8; cap as usize];
+        CFStringGetCString(raw, buf.as_mut_ptr() as *mut c_char, cap, UTF8).then(|| {
+            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+            String::from_utf8_lossy(&buf[..end]).into_owned()
+        })
+    }
+}
+
 pub fn as_string(raw: CFTypeRef) -> Option<String> {
     if !is_type(raw, unsafe { CFStringGetTypeID() }) {
         return None;
@@ -136,26 +179,22 @@ pub fn as_string(raw: CFTypeRef) -> Option<String> {
         } else {
             MAX_CHARS
         };
-        let part = Cf::owned(unsafe {
-            CFStringCreateWithSubstring(
-                std::ptr::null(),
-                raw,
-                CFRange {
-                    location: 0,
-                    length: cut,
-                },
-            )
-        })?;
-        return as_string(part.raw());
+        let part = |location, length| {
+            Cf::owned(unsafe {
+                CFStringCreateWithSubstring(std::ptr::null(), raw, CFRange { location, length })
+            })
+            .and_then(|p| converted(p.raw()))
+        };
+        let end = (len - LAST_CHARS).max(cut);
+        let last = unsafe { CFStringGetRangeOfComposedCharactersAtIndex(raw, end) }.location;
+        let last = match last >= cut && end - last < LAST_CHARS {
+            true => last,
+            false => end,
+        };
+        let rest = part(last, len - last).unwrap_or_default();
+        return part(0, cut).map(|start| format!("{start} {NOT_READ} {rest}"));
     }
-    unsafe {
-        let cap = CFStringGetMaximumSizeForEncoding(len, UTF8) + 1;
-        let mut buf = vec![0u8; cap as usize];
-        CFStringGetCString(raw, buf.as_mut_ptr() as *mut c_char, cap, UTF8).then(|| {
-            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-            String::from_utf8_lossy(&buf[..end]).into_owned()
-        })
-    }
+    converted(raw)
 }
 
 pub fn as_bool(raw: CFTypeRef) -> Option<bool> {
@@ -265,6 +304,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_end_of_a_long_label_is_read_too() {
+        let long = format!("{} 삭제", "가".repeat(5000));
+        let read = as_string(string(&long).raw()).unwrap();
+        assert!(
+            read.starts_with("가가") && read.ends_with("가 삭제"),
+            "{}",
+            read.len()
+        );
+        assert!(read.chars().count() < 4400);
+        let cut_by_chrome = "가".repeat(3333);
+        let read = as_string(string(&cut_by_chrome).raw()).unwrap();
+        assert!(read.contains(NOT_READ));
+        let short = "가".repeat(3000);
+        assert_eq!(as_string(string(&short).raw()).unwrap(), short);
+        let one_cluster = format!("e{}", "\u{301}".repeat(400_000));
+        let start = std::time::Instant::now();
+        let read = as_string(string(&one_cluster).raw()).unwrap();
+        assert!(read.contains(NOT_READ) && read.chars().count() < 4400);
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
+        let emoji = "👩‍👩‍👧".repeat(1200);
+        assert!(
+            !as_string(string(&emoji).raw())
+                .unwrap()
+                .contains('\u{fffd}')
+        );
+    }
+
+    #[test]
     fn null_is_not_owned() {
         assert!(Cf::owned(std::ptr::null()).is_none());
         assert!(Cf::retained(std::ptr::null()).is_none());
@@ -278,9 +345,8 @@ mod tests {
         assert_eq!(text(string(APART).raw()).as_deref(), Some("삭제"));
         assert_eq!(composed("cafe\u{301} 가 a".into()), "café 가 a");
         assert_eq!(composed("발행 plain".into()), "발행 plain");
-        assert!(crate::guard::risky_text(
-            &text(string(APART).raw()).unwrap()
-        ));
+        let read = text(string(APART).raw()).unwrap();
+        assert!(crate::guard::risky_word(&read).is_some());
         assert_eq!(crate::agent::never_words(APART), ["삭제"]);
         assert!(crate::agent::same_text(APART, "삭제"));
         assert_eq!(

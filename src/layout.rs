@@ -1,6 +1,7 @@
 use crate::cf::{self, Cf};
 use crate::ffi::*;
 use crate::keys::{ALT, CMD, CTRL, SHIFT};
+use crate::main_thread;
 use std::ffi::c_void;
 
 #[link(name = "Carbon", kind = "framework")]
@@ -24,10 +25,6 @@ unsafe extern "C" {
     ) -> i32;
 }
 
-unsafe extern "C" {
-    fn pthread_main_np() -> i32;
-}
-
 const DISPLAY: u16 = 3;
 const NO_DEAD_KEYS: u32 = 1;
 const CMD_DOWN: u32 = 1;
@@ -45,7 +42,7 @@ pub struct Layout(Cf);
 
 impl Layout {
     pub fn current() -> Option<Layout> {
-        if unsafe { pthread_main_np() } == 0 {
+        if !main_thread::is_here() {
             return None;
         }
         unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false) };

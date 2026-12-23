@@ -42,9 +42,9 @@ pub struct ProcessSerialNumber {
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
-    pub fn GetFrontProcess(psn: *mut ProcessSerialNumber) -> i32;
+    pub fn GetFrontProcess(psn: *mut ProcessSerialNumber) -> i16;
     pub fn GetProcessPID(psn: *const ProcessSerialNumber, pid: *mut i32) -> i32;
-    pub fn SetFrontProcessWithOptions(psn: *const ProcessSerialNumber, options: u32) -> i32;
+    pub fn SetFrontProcessWithOptions(psn: *const ProcessSerialNumber, options: u32) -> i16;
     pub fn AXIsProcessTrusted() -> bool;
     pub fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> bool;
     pub fn AXUIElementGetPid(el: CFTypeRef, pid: *mut i32) -> AXError;
@@ -89,7 +89,14 @@ unsafe extern "C" {
     pub fn CFRetain(cf: CFTypeRef) -> CFTypeRef;
     pub fn CFGetTypeID(cf: CFTypeRef) -> CFTypeID;
     pub fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> bool;
+    pub fn CFHash(cf: CFTypeRef) -> usize;
     pub fn CFURLGetTypeID() -> CFTypeID;
+    pub fn CFURLCreateFromFileSystemRepresentation(
+        alloc: CFTypeRef,
+        path: *const u8,
+        len: CFIndex,
+        folder: bool,
+    ) -> CFTypeRef;
     pub fn CFURLGetString(url: CFTypeRef) -> CFTypeRef;
     pub fn CFStringCreateWithSubstring(alloc: CFTypeRef, s: CFTypeRef, range: CFRange)
     -> CFTypeRef;
@@ -116,6 +123,13 @@ unsafe extern "C" {
     pub fn CFNumberCreate(alloc: CFTypeRef, kind: isize, value: *const c_void) -> CFTypeRef;
     pub fn CFNumberGetTypeID() -> CFTypeID;
     pub fn CFNumberGetValue(number: CFTypeRef, kind: isize, out: *mut c_void) -> bool;
+    pub fn CFPropertyListCreateWithData(
+        alloc: CFTypeRef,
+        data: CFTypeRef,
+        options: usize,
+        format: *mut c_void,
+        error: *mut CFTypeRef,
+    ) -> CFTypeRef;
     pub fn CFDataCreate(alloc: CFTypeRef, bytes: *const u8, len: CFIndex) -> CFTypeRef;
     pub static kCFTypeDictionaryKeyCallBacks: c_void;
     pub static kCFTypeDictionaryValueCallBacks: c_void;
@@ -160,6 +174,7 @@ unsafe extern "C" {
     pub fn CGEventKeyboardSetUnicodeString(event: CGEventRef, length: usize, chars: *const u16);
     pub fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
     pub fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
+    pub fn CGEventSourceFlagsState(state: i32) -> u64;
     pub fn CGEventTapCreate(
         tap: u32,
         place: u32,

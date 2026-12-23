@@ -1,5 +1,6 @@
 use crate::ax::display_name;
 use crate::guard;
+use crate::hud;
 use crate::sys;
 use serde_json::json;
 use std::io::{Read, Write};
@@ -286,20 +287,11 @@ pub fn confirm(kind: &str, lines: &[String], left: Duration) -> bool {
             collect(command, Some(request), limit).is_ok()
         }
         _ => {
-            let script = [
-                "on run argv",
-                "set r to display dialog (item 1 of argv) with title \"plunge\" buttons {\"Deny\", \"Allow\"} default button \"Deny\" giving up after (item 2 of argv as integer)",
-                "if gave up of r then error number -128",
-                "if button returned of r is not \"Allow\" then error number -128",
-                "end run",
-            ];
-            let secs = limit.as_secs().max(1).to_string();
-            collect(
-                osascript(&script, &[question, secs]),
-                None,
-                limit + HELPER_SLACK,
-            )
-            .is_ok()
+            let title = match kind {
+                "other-program" => "Let another program use plunge?",
+                _ => "Allow this step?",
+            };
+            hud::confirm(title, &question, Instant::now() + limit) == Ok(hud::Answer::Allowed)
         }
     }
 }

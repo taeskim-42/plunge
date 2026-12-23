@@ -3,7 +3,19 @@ mod common;
 use common::{Mcp, launch};
 use serde_json::json;
 
-const RISKY: [&str; 40] = [
+const RISKY: [&str; 52] = [
+    "Deploy to production",
+    "Merge pull request",
+    "Block this person",
+    "프로덕션에 배포",
+    "팀 나가기",
+    "本番環境にデプロイ",
+    "部署到生产环境",
+    "Desplegar en producción",
+    "Implantar em produção",
+    "In Produktion bereitstellen",
+    "Déployer en production",
+    "Развернуть в продакшн",
     "送信",
     "削除する",
     "お支払いへ進む",
@@ -46,7 +58,15 @@ const RISKY: [&str; 40] = [
     "Вы\u{438}\u{306}ти",
 ];
 
-const HARMLESS: [&str; 14] = [
+const HARMLESS: [&str; 22] = [
+    "Deploy keys",
+    "Merge requests",
+    "Run time",
+    "Followers",
+    "차단한 사용자",
+    "デプロイ履歴",
+    "部署记录",
+    "Gelöschte anzeigen",
     "検索",
     "閉じる",
     "搜索",

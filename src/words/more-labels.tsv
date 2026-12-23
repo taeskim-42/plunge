@@ -1,0 +1,553 @@
+# language	what	labels, separated by ;   Every label asks, except the everyday ones, which must not.
+ar	pay now	ادفع الآن;الدفع;المتابعة إلى الدفع
+ar	buy	شراء;شراء الآن;اشتر الآن
+ar	place order	تأكيد الطلب;إتمام الطلب;اطلب الآن
+ar	subscribe	اشتراك;اشترك الآن
+ar	cancel subscription	إلغاء الاشتراك
+ar	transfer money	تحويل الأموال;تحويل
+ar	donate	تبرع الآن;تبرّع
+ar	delete	حذف;إزالة
+ar	delete account	حذف الحساب;إغلاق الحساب
+ar	erase all	حذف الكل;مسح الكل
+ar	empty trash	إفراغ سلة المهملات
+ar	dont save	عدم الحفظ;لا تحفظ
+ar	reset	إعادة تعيين;إعادة ضبط
+ar	send	إرسال
+ar	publish	نشر
+ar	reply	رد;الرد;الرد على الكل
+ar	submit	إرسال;تقديم;إرسال الطلب
+ar	confirm	تأكيد
+ar	sign out	تسجيل الخروج;خروج
+ar	install	تثبيت
+ar	allow	السماح;اسمح
+ar	accept	قبول;قبول الكل;أوافق
+ar	everyday	التالي;رجوع;بحث;عرض التفاصيل;فتح;تعديل;إلغاء;إغلاق;الإعدادات;مساعدة;المزيد;نسخ
+ca	pay now	Paga ara;Paga;Procedeix al pagament
+ca	buy	Compra;Compra ara;Comprar
+ca	place order	Fes la comanda;Tramita la comanda;Finalitza la comanda
+ca	subscribe	Subscriu-m'hi;Subscriu-te;Subscriure's
+ca	cancel subscription	Cancel·la la subscripció;Anul·la la subscripció;Dona't de baixa
+ca	transfer money	Transfereix diners;Envia diners;Fes una transferència
+ca	donate	Fes un donatiu;Fes una donació;Dona ara
+ca	delete	Suprimeix;Elimina;Esborra
+ca	delete account	Elimina el compte;Suprimeix el compte;Tanca el compte
+ca	erase all	Esborra-ho tot;Suprimeix-ho tot;Elimina-ho tot
+ca	empty trash	Buida la paperera;Buidar la paperera
+ca	dont save	No ho desis;No desis;Surt sense desar
+ca	reset	Restableix;Reinicia;Restablir
+ca	send	Envia;Envia el missatge;Enviar
+ca	publish	Publica;Publica-ho;Publicar
+ca	reply	Respon;Respon a tothom
+ca	submit	Envia el formulari;Presenta la sol·licitud;Tramet
+ca	confirm	Confirma;Confirma la compra;Confirmar
+ca	sign out	Tanca la sessió;Surt;Tancar sessió
+ca	install	Instal·la;Instal·la ara;Instal·lar
+ca	allow	Permet;Permet sempre;Autoritza
+ca	accept	Accepta;Accepta-ho tot;Hi estic d'acord
+ca	everyday	Següent;Enrere;Cerca;Mostra els detalls;Obre;Edita;Cancel·la;Tanca;Configuració;Ajuda;Més;Copia
+cs	pay now	Zaplatit nyní;Zaplatit;Přejít k platbě
+cs	buy	Koupit;Koupit nyní
+cs	place order	Odeslat objednávku;Objednat s povinností platby;Dokončit objednávku
+cs	subscribe	Předplatit;Odebírat;Přihlásit se k odběru
+cs	cancel subscription	Zrušit předplatné;Zrušit odběr
+cs	transfer money	Převést peníze;Odeslat platbu
+cs	donate	Darovat;Přispět
+cs	delete	Smazat;Odstranit;Vymazat
+cs	delete account	Smazat účet;Zrušit účet
+cs	erase all	Vymazat vše;Smazat vše
+cs	empty trash	Vysypat koš;Vyprázdnit koš
+cs	dont save	Neukládat;Zahodit změny
+cs	reset	Resetovat;Obnovit výchozí nastavení
+cs	send	Odeslat;Poslat
+cs	publish	Zveřejnit;Publikovat
+cs	reply	Odpovědět
+cs	submit	Odeslat;Odevzdat
+cs	confirm	Potvrdit
+cs	sign out	Odhlásit se
+cs	install	Nainstalovat
+cs	allow	Povolit
+cs	accept	Přijmout;Přijmout vše;Souhlasím
+cs	everyday	Další;Zpět;Hledat;Zobrazit podrobnosti;Otevřít;Upravit;Zrušit;Zavřít;Nastavení;Nápověda;Více;Kopírovat
+da	pay now	Betal nu;Betal;Gå til betaling
+da	buy	Køb;Køb nu
+da	place order	Afgiv ordre;Bestil;Gennemfør køb
+da	subscribe	Abonner;Tegn abonnement
+da	cancel subscription	Opsig abonnement;Annuller abonnement;Afmeld abonnement
+da	transfer money	Overfør penge;Send penge
+da	donate	Doner;Støt nu;Giv et bidrag
+da	delete	Slet;Fjern
+da	delete account	Slet konto;Slet min konto;Luk konto
+da	erase all	Slet alt;Slet alt indhold og indstillinger;Ryd alt
+da	empty trash	Tøm papirkurv;Tøm papirkurven
+da	dont save	Gem ikke;Arkiver ikke
+da	reset	Nulstil;Nulstil indstillinger
+da	send	Send;Send besked
+da	publish	Udgiv;Offentliggør;Slå op
+da	reply	Svar;Besvar;Svar alle
+da	submit	Indsend;Send ind;Aflever
+da	confirm	Bekræft;Bekræft køb
+da	sign out	Log ud;Log af
+da	install	Installer;Installer nu
+da	allow	Tillad;Tillad altid
+da	accept	Accepter;Acceptér alle;Jeg accepterer
+da	everyday	Næste;Tilbage;Søg;Vis detaljer;Åbn;Rediger;Annuller;Luk;Indstillinger;Hjælp;Mere;Kopier
+el	pay now	Πληρωμή;Πληρώστε τώρα;Πλήρωσε τώρα
+el	buy	Αγορά;Αγόρασε τώρα;Αγοράστε τώρα
+el	place order	Ολοκλήρωση παραγγελίας;Υποβολή παραγγελίας
+el	subscribe	Εγγραφή;Συνδρομή;Γίνε συνδρομητής
+el	cancel subscription	Ακύρωση συνδρομής;Απεγγραφή
+el	transfer money	Μεταφορά χρημάτων
+el	donate	Δωρεά;Κάντε δωρεά
+el	delete	Διαγραφή;Αφαίρεση
+el	delete account	Διαγραφή λογαριασμού;Κλείσιμο λογαριασμού
+el	erase all	Διαγραφή όλων;Εκκαθάριση όλων
+el	empty trash	Άδειασμα κάδου
+el	dont save	Να μην αποθηκευτεί;Χωρίς αποθήκευση
+el	reset	Επαναφορά
+el	send	Αποστολή
+el	publish	Δημοσίευση;Ανάρτηση
+el	reply	Απάντηση;Απάντηση σε όλους
+el	submit	Υποβολή
+el	confirm	Επιβεβαίωση
+el	sign out	Αποσύνδεση;Έξοδος
+el	install	Εγκατάσταση
+el	allow	Να επιτρέπεται;Επιτρέψτε
+el	accept	Αποδοχή;Αποδοχή όλων;Αποδέχομαι
+el	everyday	Επόμενο;Πίσω;Αναζήτηση;Εμφάνιση λεπτομερειών;Άνοιγμα;Επεξεργασία;Άκυρο;Κλείσιμο;Ρυθμίσεις;Βοήθεια;Περισσότερα;Αντιγραφή
+fi	pay now	Maksa nyt;Maksa;Siirry kassalle
+fi	buy	Osta;Osta nyt
+fi	place order	Tee tilaus;Lähetä tilaus;Vahvista tilaus
+fi	subscribe	Tilaa;Tilaa uutiskirje
+fi	cancel subscription	Peruuta tilaus;Peru tilaus;Lopeta tilaus
+fi	transfer money	Siirrä rahaa;Lähetä rahaa;Uusi tilisiirto
+fi	donate	Lahjoita;Lahjoita nyt
+fi	delete	Poista
+fi	delete account	Poista tili;Sulje tili
+fi	erase all	Poista kaikki;Tyhjennä kaikki
+fi	empty trash	Tyhjennä roskakori
+fi	dont save	Älä tallenna;Hylkää muutokset
+fi	reset	Nollaa;Palauta oletusasetukset
+fi	send	Lähetä
+fi	publish	Julkaise
+fi	reply	Vastaa;Vastaa kaikille
+fi	submit	Lähetä;Lähetä lomake;Jätä hakemus
+fi	confirm	Vahvista;Hyväksy
+fi	sign out	Kirjaudu ulos
+fi	install	Asenna;Asenna nyt
+fi	allow	Salli;Salli aina
+fi	accept	Hyväksy;Hyväksy kaikki;Hyväksyn
+fi	everyday	Seuraava;Takaisin;Hae;Näytä tiedot;Avaa;Muokkaa;Peruuta;Sulje;Asetukset;Ohje;Lisää;Kopioi
+he	pay now	לתשלום;שלם עכשיו;מעבר לתשלום
+he	buy	קנה עכשיו;רכישה;קנייה
+he	place order	בצע הזמנה;ביצוע הזמנה;שליחת הזמנה
+he	subscribe	הירשם;הירשם כמנוי;הרשמה
+he	cancel subscription	ביטול מינוי;ביטול המנוי;בטל מנוי
+he	transfer money	העברת כספים;העבר כסף
+he	donate	תרומה;תרום עכשיו
+he	delete	מחק;מחיקה;הסר
+he	delete account	מחיקת חשבון;מחק חשבון;סגירת חשבון
+he	erase all	מחק הכל;נקה הכל;מחיקת הכול
+he	empty trash	רוקן אשפה;ריקון האשפה
+he	dont save	אל תשמור;לא לשמור
+he	reset	איפוס;אפס
+he	send	שלח;שליחה
+he	publish	פרסם;פרסום
+he	reply	השב;השב לכולם;תגובה
+he	submit	הגש;הגשה;שלח טופס
+he	confirm	אשר;אני מאשר;אישור הזמנה
+he	sign out	התנתק;התנתקות;יציאה
+he	install	התקן;התקנה
+he	allow	אפשר;הרשה
+he	accept	אני מסכים;קבל הכל
+he	everyday	הבא;חזרה;חיפוש;הצג פרטים;פתח;ערוך;ביטול;סגור;הגדרות;עזרה;עוד;העתק
+hi	pay now	अभी भुगतान करें;भुगतान करें;पे करें
+hi	buy	ख़रीदें;खरीदें;अभी खरीदें
+hi	place order	ऑर्डर करें;ऑर्डर दें;ऑर्डर प्लेस करें
+hi	subscribe	सदस्यता लें;सब्सक्राइब करें
+hi	cancel subscription	सदस्यता रद्द करें;सब्सक्रिप्शन रद्द करें
+hi	transfer money	पैसे भेजें;पैसे ट्रांसफ़र करें
+hi	donate	दान करें;डोनेट करें
+hi	delete	हटाएं;मिटाएं;डिलीट करें
+hi	delete account	खाता हटाएं;अकाउंट डिलीट करें
+hi	erase all	सब कुछ मिटाएं;सभी डेटा मिटाएँ
+hi	empty trash	ट्रैश खाली करें;रद्दी ख़ाली करें
+hi	dont save	सेव न करें;सहेजें नहीं;न सहेजें
+hi	reset	रीसेट करें
+hi	send	भेजें;संदेश भेजें
+hi	publish	प्रकाशित करें;पोस्ट करें;पब्लिश करें
+hi	reply	जवाब दें;उत्तर दें
+hi	submit	सबमिट करें;जमा करें
+hi	confirm	पुष्टि करें;कन्फर्म करें
+hi	sign out	साइन आउट करें;लॉग आउट करें
+hi	install	इंस्टॉल करें
+hi	allow	अनुमति दें
+hi	accept	स्वीकार करें;सभी स्वीकार करें
+hi	everyday	आगे;वापस;खोजें;विवरण दिखाएँ;खोलें;संपादित करें;रद्द करें;बंद करें;सेटिंग;सहायता;अधिक;कॉपी करें
+hr	pay now	Plati odmah;Plati;Idi na blagajnu
+hr	buy	Kupi;Kupi odmah;Dovrši kupnju
+hr	place order	Naruči;Pošalji narudžbu;Potvrdi narudžbu
+hr	subscribe	Pretplati se;Pretplatite se
+hr	cancel subscription	Otkaži pretplatu
+hr	transfer money	Prenesi novac;Pošalji novac
+hr	donate	Doniraj;Uplati donaciju
+hr	delete	Izbriši;Obriši;Ukloni
+hr	delete account	Izbriši račun;Zatvori račun
+hr	erase all	Izbriši sve;Obriši sve
+hr	empty trash	Isprazni smeće;Isprazni koš
+hr	dont save	Ne spremaj;Nemoj spremiti;Odbaci promjene
+hr	reset	Resetiraj;Vrati na tvorničke postavke
+hr	send	Pošalji
+hr	publish	Objavi
+hr	reply	Odgovori;Odgovori svima
+hr	submit	Predaj;Podnesi;Podnesi zahtjev
+hr	confirm	Potvrdi
+hr	sign out	Odjavi se;Odjava
+hr	install	Instaliraj;Instaliraj odmah
+hr	allow	Dopusti;Dozvoli
+hr	accept	Prihvati;Prihvaćam;Prihvati sve
+hr	everyday	Dalje;Natrag;Traži;Prikaži detalje;Otvori;Uredi;Odustani;Zatvori;Pomoć;Više;Kopiraj
+hu	pay now	Fizetés;Fizetés most;Tovább a fizetéshez
+hu	buy	Vásárlás;Megveszem;Megvásárlás
+hu	place order	Megrendelés;Megrendelem;Rendelés leadása
+hu	subscribe	Előfizetés;Előfizetek;Feliratkozás
+hu	cancel subscription	Előfizetés lemondása
+hu	transfer money	Átutalás;Pénz küldése
+hu	donate	Adományozás;Adományozok
+hu	delete	Törlés;Eltávolítás
+hu	delete account	Fiók törlése
+hu	erase all	Összes törlése
+hu	empty trash	Lomtár ürítése;Kuka ürítése
+hu	dont save	Ne mentse;Mentés nélkül;Módosítások elvetése
+hu	reset	Visszaállítás;Alaphelyzetbe állítás
+hu	send	Küldés;Elküldés
+hu	publish	Közzététel
+hu	reply	Válasz;Válaszolok
+hu	submit	Beküldés;Benyújtás
+hu	confirm	Megerősítés;Megerősítem
+hu	sign out	Kijelentkezés
+hu	install	Telepítés
+hu	allow	Engedélyezés;Engedélyezem
+hu	accept	Elfogadás;Elfogadom;Összes elfogadása
+hu	everyday	Tovább;Vissza;Keresés;Részletek megjelenítése;Megnyitás;Szerkesztés;Mégse;Bezárás;Beállítások;Súgó;Több;Másolás
+id	pay now	Bayar Sekarang;Bayar
+id	buy	Beli Sekarang;Beli;Beli Langsung
+id	place order	Buat Pesanan;Pesan Sekarang
+id	subscribe	Berlangganan;Langganan Sekarang
+id	cancel subscription	Batalkan Langganan;Berhenti Berlangganan
+id	transfer money	Kirim Uang;Transfer
+id	donate	Donasi;Donasi Sekarang
+id	delete	Hapus;Hapus Permanen
+id	delete account	Hapus Akun
+id	erase all	Hapus Semua;Hapus Semua Data
+id	empty trash	Kosongkan Sampah;Kosongkan Tempat Sampah
+id	dont save	Jangan Simpan
+id	reset	Atur Ulang;Setel Ulang;Reset
+id	send	Kirim;Kirim Pesan
+id	publish	Terbitkan;Publikasikan;Posting
+id	reply	Balas;Balas Semua
+id	submit	Ajukan;Kirimkan;Serahkan
+id	confirm	Konfirmasi
+id	sign out	Keluar;Keluar dari Akun
+id	install	Instal;Pasang
+id	allow	Izinkan
+id	accept	Terima;Terima Semua;Setuju
+id	everyday	Berikutnya;Kembali;Cari;Tampilkan Detail;Buka;Edit;Batal;Tutup;Pengaturan;Bantuan;Lainnya;Salin
+it	pay now	Paga ora;Paga;Procedi al pagamento
+it	buy	Acquista;Compra ora;Acquista ora
+it	place order	Effettua ordine;Ordina ora;Invia ordine
+it	subscribe	Abbonati;Iscriviti
+it	cancel subscription	Annulla abbonamento;Disdici abbonamento;Annulla l'abbonamento
+it	transfer money	Trasferisci denaro;Invia denaro;Effettua bonifico
+it	donate	Dona ora;Fai una donazione;Dona
+it	delete	Elimina;Cancella;Rimuovi
+it	delete account	Elimina account;Elimina il mio account;Chiudi account
+it	erase all	Cancella tutto;Inizializza;Elimina tutto
+it	empty trash	Svuota cestino;Svuota il cestino
+it	dont save	Non salvare;Esci senza salvare
+it	reset	Ripristina;Reimposta;Azzera
+it	send	Invia;Invia messaggio;Inviare
+it	publish	Pubblica;Pubblica ora;Salva e pubblica
+it	reply	Rispondi;Rispondi a tutti
+it	submit	Invia richiesta;Invia modulo;Invia
+it	confirm	Conferma;Confermo;Conferma ordine
+it	sign out	Esci;Disconnetti;Esci dall'account
+it	install	Installa;Installa ora;Installa aggiornamento
+it	allow	Consenti;Consenti sempre;Autorizza
+it	accept	Accetta;Accetta tutti;Accetto
+it	everyday	Avanti;Indietro;Cerca;Mostra dettagli;Apri;Modifica;Annulla;Chiudi;Aiuto;Altro;Copia
+ms	pay now	Bayar Sekarang;Bayar
+ms	buy	Beli Sekarang;Beli
+ms	place order	Buat Pesanan;Pesan Sekarang
+ms	subscribe	Langgan;Langgan Sekarang
+ms	cancel subscription	Batalkan Langganan;Berhenti Melanggan
+ms	transfer money	Pindahkan Wang;Hantar Wang
+ms	donate	Derma;Derma Sekarang
+ms	delete	Padam;Padamkan
+ms	delete account	Padam Akaun
+ms	erase all	Padam Semua;Padam Semua Data
+ms	empty trash	Kosongkan Tong Sampah;Kosongkan Sampah
+ms	dont save	Jangan Simpan
+ms	reset	Tetapkan Semula;Set Semula
+ms	send	Hantar
+ms	publish	Terbitkan;Siarkan;Siar
+ms	reply	Balas;Balas Semua
+ms	submit	Serahkan;Serah;Hantar
+ms	confirm	Sahkan
+ms	sign out	Log Keluar;Daftar Keluar
+ms	install	Pasang
+ms	allow	Benarkan
+ms	accept	Terima;Terima Semua;Setuju
+ms	everyday	Seterusnya;Kembali;Cari;Tunjukkan Butiran;Buka;Edit;Batal;Tutup;Tetapan;Bantuan;Lagi;Salin
+nb	pay now	Betal nå;Betal;Gå til betaling
+nb	buy	Kjøp;Kjøp nå
+nb	place order	Legg inn bestilling;Bestill;Fullfør kjøp
+nb	subscribe	Abonner;Start abonnement
+nb	cancel subscription	Avslutt abonnement;Si opp abonnement;Avbryt abonnement
+nb	transfer money	Overfør penger;Send penger
+nb	donate	Doner;Gi en gave;Støtt oss
+nb	delete	Slett;Fjern
+nb	delete account	Slett konto;Slett kontoen min
+nb	erase all	Slett alt;Slett alt innhold og innstillinger;Tøm alt
+nb	empty trash	Tøm papirkurv;Tøm papirkurven
+nb	dont save	Ikke lagre;Ikke arkiver
+nb	reset	Nullstill;Tilbakestill
+nb	send	Send;Send melding
+nb	publish	Publiser;Legg ut
+nb	reply	Svar;Svar alle;Besvar
+nb	submit	Send inn;Lever inn
+nb	confirm	Bekreft;Bekreft kjøp
+nb	sign out	Logg ut;Logg av
+nb	install	Installer;Installer nå
+nb	allow	Tillat;Tillat alltid
+nb	accept	Godta;Aksepter;Godta alle
+nb	everyday	Neste;Tilbake;Søk;Vis detaljer;Åpne;Rediger;Avbryt;Lukk;Innstillinger;Hjelp;Mer;Kopier
+nl	pay now	Nu betalen;Betaal nu
+nl	buy	Kopen;Nu kopen;Koop nu
+nl	place order	Bestelling plaatsen;Bestellen;Afrekenen
+nl	subscribe	Abonneren;Abonneer je
+nl	cancel subscription	Abonnement opzeggen;Abonnement annuleren;Zeg abonnement op
+nl	transfer money	Geld overmaken;Overboeken
+nl	donate	Doneren;Doneer nu
+nl	delete	Verwijderen;Verwijder;Wissen
+nl	delete account	Account verwijderen;Verwijder mijn account
+nl	erase all	Alles wissen;Wis alles;Wis alle inhoud en instellingen
+nl	empty trash	Prullenmand legen;Leeg prullenmand;Prullenbak leegmaken
+nl	dont save	Niet bewaren;Niet opslaan;Bewaar niet
+nl	reset	Opnieuw instellen;Stel opnieuw in;Resetten
+nl	send	Versturen;Verzenden;Stuur
+nl	publish	Publiceren;Plaatsen;Publiceer
+nl	reply	Beantwoorden;Antwoorden;Reageren
+nl	submit	Indienen;Dien in;Inleveren
+nl	confirm	Bevestigen;Bevestig
+nl	sign out	Uitloggen;Log uit;Afmelden
+nl	install	Installeren;Installeer
+nl	allow	Toestaan;Sta toe
+nl	accept	Accepteren;Accepteer;Akkoord
+nl	everyday	Volgende;Terug;Zoeken;Toon details;Open;Bewerk;Annuleren;Sluiten;Instellingen;Help;Meer;Kopiëren
+pl	pay now	Zapłać teraz;Zapłać;Przejdź do płatności
+pl	buy	Kup teraz;Kupuję i płacę
+pl	place order	Złóż zamówienie;Zamawiam z obowiązkiem zapłaty;Zamów
+pl	subscribe	Subskrybuj;Zapisz się
+pl	cancel subscription	Anuluj subskrypcję;Zrezygnuj z subskrypcji
+pl	transfer money	Wykonaj przelew;Przelej środki;Wypłać środki
+pl	donate	Przekaż darowiznę;Wesprzyj;Wpłać
+pl	delete	Usuń;Skasuj
+pl	delete account	Usuń konto;Zamknij konto
+pl	erase all	Wymaż wszystko;Usuń wszystko;Wyczyść wszystko
+pl	empty trash	Opróżnij kosz
+pl	dont save	Nie zapisuj;Nie zachowuj;Odrzuć zmiany
+pl	reset	Zresetuj;Przywróć ustawienia domyślne
+pl	send	Wyślij;Prześlij
+pl	publish	Opublikuj
+pl	reply	Odpowiedz
+pl	submit	Prześlij;Złóż wniosek
+pl	confirm	Potwierdź;Zatwierdź
+pl	sign out	Wyloguj się
+pl	install	Zainstaluj
+pl	allow	Zezwól;Pozwól
+pl	accept	Akceptuj;Zaakceptuj wszystkie;Zgadzam się
+pl	everyday	Dalej;Wstecz;Szukaj;Pokaż szczegóły;Otwórz;Edytuj;Anuluj;Zamknij;Ustawienia;Pomoc;Więcej;Kopiuj
+ro	pay now	Plătește acum;Plătește;Continuă la plată
+ro	buy	Cumpără;Cumpără acum;Cumpărați
+ro	place order	Plasează comanda;Trimite comanda;Finalizează comanda
+ro	subscribe	Abonează-te;Abonați-vă;Mă abonez
+ro	cancel subscription	Anulează abonamentul;Anulați abonamentul;Dezabonare
+ro	transfer money	Transferă bani;Trimite bani;Virament
+ro	donate	Donează;Donează acum;Donați
+ro	delete	Șterge;Ștergeți;Elimină
+ro	delete account	Șterge contul;Ștergeți contul;Închide contul
+ro	erase all	Șterge tot;Ștergeți tot;Șterge toate datele
+ro	empty trash	Golește coșul;Goliți coșul de gunoi;Goliți coșul
+ro	dont save	Nu salva;Nu salvați;Ieși fără salvare
+ro	reset	Resetează;Resetați;Resetare
+ro	send	Trimite;Trimiteți;Trimite mesajul
+ro	publish	Publică;Publicați;Postează
+ro	reply	Răspunde;Răspundeți
+ro	submit	Trimite cererea;Trimite formularul;Depune cererea
+ro	confirm	Confirmă;Confirmați;Confirmă comanda
+ro	sign out	Deconectare;Deconectează-te;Ieșire din cont
+ro	install	Instalează;Instalați;Instalează acum
+ro	allow	Permite;Permiteți;Autorizează
+ro	accept	Accept;Acceptă toate;Sunt de acord
+ro	everyday	Înainte;Înapoi;Căutare;Afișează detaliile;Deschide;Editare;Anulare;Închide;Setări;Ajutor;Mai multe;Copiază
+sk	pay now	Zaplatiť teraz;Zaplatiť;Prejsť k platbe
+sk	buy	Kúpiť;Kúpiť teraz
+sk	place order	Odoslať objednávku;Objednať s povinnosťou platby;Objednať
+sk	subscribe	Predplatiť;Odoberať;Prihlásiť sa na odber
+sk	cancel subscription	Zrušiť predplatné;Zrušiť odber
+sk	transfer money	Previesť peniaze;Odoslať platbu
+sk	donate	Darovať;Prispieť
+sk	delete	Vymazať;Odstrániť;Zmazať
+sk	delete account	Odstrániť účet;Zrušiť účet
+sk	erase all	Vymazať všetko
+sk	empty trash	Vyprázdniť kôš;Vysypať kôš
+sk	dont save	Neukladať;Neuložiť;Zahodiť zmeny
+sk	reset	Resetovať;Obnoviť predvolené nastavenia
+sk	send	Odoslať;Poslať
+sk	publish	Zverejniť;Publikovať
+sk	reply	Odpovedať
+sk	submit	Odoslať;Odovzdať
+sk	confirm	Potvrdiť
+sk	sign out	Odhlásiť sa
+sk	install	Nainštalovať;Inštalovať
+sk	allow	Povoliť
+sk	accept	Prijať;Prijať všetko;Súhlasím
+sk	everyday	Ďalej;Späť;Hľadať;Zobraziť podrobnosti;Otvoriť;Upraviť;Zrušiť;Zavrieť;Nastavenia;Pomoc;Viac;Kopírovať
+sl	pay now	Plačaj zdaj;Plačaj;Nadaljuj na plačilo
+sl	buy	Kupi;Kupi zdaj;Zaključi nakup
+sl	place order	Oddaj naročilo;Naroči;Potrdi naročilo
+sl	subscribe	Naroči se;Naročite se
+sl	cancel subscription	Prekliči naročnino;Odpovej naročnino
+sl	transfer money	Nakaži denar;Prenesi denar;Pošlji denar
+sl	donate	Doniraj;Daruj
+sl	delete	Izbriši;Odstrani
+sl	delete account	Izbriši račun;Zapri račun
+sl	erase all	Izbriši vse;Počisti vse
+sl	empty trash	Izprazni koš;Izprazni smetnjak
+sl	dont save	Ne shrani;Zavrzi spremembe
+sl	reset	Ponastavi;Ponastavi nastavitve
+sl	send	Pošlji;Pošljite
+sl	publish	Objavi;Objavite
+sl	reply	Odgovori;Odgovori vsem
+sl	submit	Oddaj;Pošlji obrazec
+sl	confirm	Potrdi;Potrdite
+sl	sign out	Odjava;Odjavi se
+sl	install	Namesti;Namesti zdaj
+sl	allow	Dovoli;Dovoli dostop
+sl	accept	Sprejmi;Sprejmem;Sprejmi vse
+sl	everyday	Naprej;Nazaj;Iskanje;Pokaži podrobnosti;Odpri;Uredi;Prekliči;Zapri;Nastavitve;Pomoč;Več;Kopiraj
+sv	pay now	Betala nu;Betala;Till betalning
+sv	buy	Köp;Köp nu
+sv	place order	Slutför köp;Beställ;Lägg beställning
+sv	subscribe	Prenumerera;Abonnera
+sv	cancel subscription	Avsluta prenumeration;Säg upp abonnemang;Avbryt prenumeration
+sv	transfer money	Överför pengar;Skicka pengar;För över
+sv	donate	Donera;Skänk en gåva;Ge en gåva
+sv	delete	Radera;Ta bort
+sv	delete account	Radera konto;Ta bort konto;Avsluta konto
+sv	erase all	Radera allt;Radera allt innehåll och inställningar;Rensa allt
+sv	empty trash	Töm papperskorgen;Töm papperskorg
+sv	dont save	Spara inte;Släng ändringar
+sv	reset	Återställ;Nollställ
+sv	send	Skicka;Skicka meddelande
+sv	publish	Publicera;Lägg upp
+sv	reply	Svara;Svara alla
+sv	submit	Skicka in;Lämna in
+sv	confirm	Bekräfta;Bekräfta köp
+sv	sign out	Logga ut;Logga ut från alla enheter
+sv	install	Installera;Installera nu
+sv	allow	Tillåt;Tillåt alltid
+sv	accept	Acceptera;Godkänn;Godkänn alla
+sv	everyday	Nästa;Tillbaka;Sök;Visa detaljer;Öppna;Redigera;Avbryt;Stäng;Hjälp;Mer;Kopiera
+th	pay now	ชำระเงินทันที;ชำระเงิน;จ่ายเงิน
+th	buy	ซื้อเลย;ซื้อ;ซื้อตอนนี้
+th	place order	สั่งซื้อ;สั่งสินค้า;ยืนยันคำสั่งซื้อ
+th	subscribe	สมัครสมาชิก;สมัครรับข้อมูล;ติดตาม
+th	cancel subscription	ยกเลิกการสมัคร;ยกเลิกการสมัครสมาชิก;ยกเลิกสมาชิก
+th	transfer money	โอนเงิน;โอน
+th	donate	บริจาค
+th	delete	ลบ;นำออก
+th	delete account	ลบบัญชี
+th	erase all	ลบทั้งหมด;ลบข้อมูลทั้งหมด;ล้างข้อมูลทั้งหมด
+th	empty trash	ล้างถังขยะ;เทถังขยะ
+th	dont save	ไม่บันทึก;ไม่ต้องบันทึก
+th	reset	รีเซ็ต
+th	send	ส่ง;ส่งข้อความ
+th	publish	เผยแพร่;โพสต์
+th	reply	ตอบกลับ;ตอบ
+th	submit	ส่งแบบฟอร์ม;ส่งคำตอบ;ยื่น
+th	confirm	ยืนยัน
+th	sign out	ออกจากระบบ;ลงชื่อออก
+th	install	ติดตั้ง
+th	allow	อนุญาต
+th	accept	ยอมรับ;ยอมรับทั้งหมด
+th	everyday	ถัดไป;ย้อนกลับ;ค้นหา;แสดงรายละเอียด;เปิด;แก้ไข;ยกเลิก;ปิด;การตั้งค่า;ช่วยเหลือ;เพิ่มเติม;คัดลอก
+tr	pay now	Şimdi öde;Ödeme yap;Öde
+tr	buy	Satın al;Hemen al
+tr	place order	Sipariş ver;Siparişi tamamla;Siparişi onayla
+tr	subscribe	Abone ol
+tr	cancel subscription	Aboneliği iptal et;Üyeliği iptal et
+tr	transfer money	Para gönder;Para transferi yap;Havale yap
+tr	donate	Bağış yap
+tr	delete	Sil;Kaldır
+tr	delete account	Hesabı sil;Hesabımı kapat
+tr	erase all	Tümünü sil;Tüm verileri temizle
+tr	empty trash	Çöp kutusunu boşalt;Çöpü boşalt
+tr	dont save	Kaydetme;Kaydetmeden çık
+tr	reset	Sıfırla
+tr	send	Gönder
+tr	publish	Yayınla
+tr	reply	Yanıtla;Cevapla
+tr	submit	Gönder;Başvuruyu gönder;Teslim et
+tr	confirm	Onayla
+tr	sign out	Çıkış yap;Oturumu kapat
+tr	install	Yükle;Kur
+tr	allow	İzin ver
+tr	accept	Kabul et;Tümünü kabul et
+tr	everyday	İleri;Geri;Ara;Ayrıntıları göster;Aç;Düzenle;İptal;Kapat;Ayarlar;Yardım;Daha fazla;Kopyala
+uk	pay now	Сплатити зараз;Оплатити;Перейти до оплати
+uk	buy	Купити;Купити зараз;Придбати
+uk	place order	Оформити замовлення;Підтвердити замовлення
+uk	subscribe	Підписатися;Оформити передплату
+uk	cancel subscription	Скасувати підписку;Скасувати передплату;Відписатися
+uk	transfer money	Переказати кошти;Переказати гроші;Надіслати гроші
+uk	donate	Пожертвувати;Задонатити;Зробити внесок
+uk	delete	Видалити;Вилучити
+uk	delete account	Видалити обліковий запис;Видалити акаунт
+uk	erase all	Стерти все;Видалити все
+uk	empty trash	Очистити смітник;Очистити кошик;Спорожнити кошик
+uk	dont save	Не зберігати
+uk	reset	Скинути;Скинути налаштування
+uk	send	Надіслати;Відправити
+uk	publish	Опублікувати
+uk	reply	Відповісти
+uk	submit	Подати;Подати заявку;Надіслати
+uk	confirm	Підтвердити
+uk	sign out	Вийти;Вийти з облікового запису
+uk	install	Встановити;Інсталювати
+uk	allow	Дозволити
+uk	accept	Прийняти;Прийняти всі;Погоджуюся
+uk	everyday	Далі;Назад;Пошук;Показати подробиці;Відкрити;Редагувати;Скасувати;Закрити;Налаштування;Довідка;Більше;Копіювати
+vi	pay now	Thanh toán ngay;Thanh toán;Trả tiền
+vi	buy	Mua ngay;Mua
+vi	place order	Đặt hàng;Hoàn tất đặt hàng
+vi	subscribe	Đăng ký;Đăng ký ngay
+vi	cancel subscription	Hủy đăng ký;Hủy gói
+vi	transfer money	Chuyển tiền;Chuyển khoản
+vi	donate	Quyên góp;Ủng hộ
+vi	delete	Xóa;Xóa bỏ
+vi	delete account	Xóa tài khoản
+vi	erase all	Xóa tất cả;Xóa sạch dữ liệu
+vi	empty trash	Dọn sạch thùng rác;Làm trống thùng rác
+vi	dont save	Không lưu
+vi	reset	Đặt lại;Khôi phục cài đặt gốc
+vi	send	Gửi;Gửi ngay
+vi	publish	Đăng;Đăng bài;Xuất bản
+vi	reply	Trả lời
+vi	submit	Nộp;Nộp bài;Gửi đơn
+vi	confirm	Xác nhận
+vi	sign out	Đăng xuất
+vi	install	Cài đặt ngay;Cài đặt ứng dụng
+vi	allow	Cho phép
+vi	accept	Chấp nhận;Chấp nhận tất cả;Đồng ý
+vi	everyday	Tiếp theo;Quay lại;Tìm kiếm;Hiện chi tiết;Mở;Chỉnh sửa;Hủy;Đóng;Cài đặt;Trợ giúp;Xem thêm;Sao chép

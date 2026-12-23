@@ -1,0 +1,130 @@
+word	törlés
+word	törlöm
+word	töröl.
+word	töröld
+word	törölje
+word	törli.
+word	távolítsa el
+word	ürítés
+word	kiürítés
+word	küldés.
+word	küldése
+word	küldöm
+word	küldd.
+word	küldje.
+word	elküldés
+word	elküldöm
+word	beküld
+word	benyújtás.
+word	benyújtom
+word	fizetés.
+word	fizetése
+word	fizetek
+word	fizessen
+word	befizet
+word	kifizetés
+word	pénztárhoz
+word	vásárlás.
+word	vásárlása.
+word	megvásárl
+word	megvásárol
+word	vásároljon
+word	vedd meg
+word	megrendel
+word	rendelés leadása
+word	rendelés véglegesítése
+word	rendelés lemond
+word	rendelje meg
+word	erősítse meg
+word	hagyja jóvá
+word	tegye közzé
+word	publikál
+word	posztol
+word	továbbítás
+word	engedélyezés
+word	engedélyezem
+word	engedélyezze
+word	engedély megadása
+word	fogadja el
+word	egyetért
+word	hozzájárul
+word	előfizetek
+word	előfizetés lemond
+word	előfizetés megszüntet
+word	előfizetés indítása
+word	iratkozzon fel
+word	leiratkoz
+word	lemondás.
+word	lemondom
+word	adományoz
+word	adomány.
+word	pénz hozzáadása
+word	átutal
+word	pénzfelvétel
+word	pénz felvétele
+word	kukába
+word	lomtár
+word	ne mentse
+word	mentés nélkül
+word	elvetés.
+word	elvetése.
+word	jelszó
+word	alaphelyzet
+word	gyári beállítás
+word	újraindítás
+word	lefoglal
+word	felülír
+word	fiók bezárása
+word	fiók megszüntet
+word	fizetéshez
+word	fizess elő
+word	engedélyez.
+word	elfogad
+word	megerősít
+word	telepít
+word	jóváhagy
+word	eltávolít
+word	feliratkoz
+word	kijelentkez
+word	megvesz
+word	közzét
+word	elküld.
+word	kifizet.
+word	vásárol.
+word	jelentkezzen ki
+order	^előfizetés$
+order	^válasz$
+order	^válaszol
+order	^visszaállítás
+order	^kikapcsolás$
+order	^leállítás$
+order	^kuka$
+order	blokkolása$
+order	^tiltás
+order	^jelentés$
+order	jelentése$
+order	^meghívás
+order	meghívása$
+order	^megosztás$
+order	megosztásának leállítása
+order	^elutasítás
+order	elutasítása$
+order	^visszatérítés
+order	beváltása$
+order	^beváltás
+order	összes cseréje
+order	^foglalás
+order	^csatlakozás$
+order	^csatlakozás a.
+order	^csatlakozás az.
+order	^csatlakozom
+order	^válasz a.
+order	^válasz az.
+order	visszaállítása$
+order	hozzáférés visszavonása
+order	megosztás leállítása
+order	^letiltás$
+order	felhasználó letiltása
+order	kontakt letiltása
+order	feljogosítása
+order	rendelése$

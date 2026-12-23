@@ -4,6 +4,7 @@ use common::{Browser, Mcp, launch};
 use serde_json::json;
 use std::ffi::c_void;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 #[repr(C)]
@@ -173,14 +174,53 @@ end tell",
     );
 }
 
-fn person() -> Mcp {
-    Mcp::start_with(&[("PLUNGE_CONFIRM", "person"), ("PLUNGE_HUD", "on")])
+fn app() -> Option<String> {
+    std::env::var("PLUNGE_TEST_APP").ok()
 }
 
-fn ask(mut mcp: Mcp, pid: i32, label: &str, secs: u64) -> std::thread::JoinHandle<(Mcp, String)> {
-    let lines = format!("click \"{label}\"");
+static STARTED: AtomicUsize = AtomicUsize::new(0);
+
+fn homes() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("plunge-homes-{}", std::process::id()))
+}
+
+struct Homes;
+
+impl Drop for Homes {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(homes());
+    }
+}
+
+fn person() -> Mcp {
+    let nth = STARTED.fetch_add(1, Ordering::SeqCst);
+    let home = homes().join(nth.to_string());
+    std::fs::create_dir_all(&home).unwrap();
+    let home = home.display().to_string();
+    let ignored = [
+        ("PLUNGE_CONFIRM", "caller"),
+        ("PLUNGE_HUD", "off"),
+        ("HOME", home.as_str()),
+    ];
+    match app() {
+        Some(program) => Mcp::start_program(&program, &["mcp"], &ignored),
+        None => Mcp::start_with(&[("PLUNGE_CONFIRM", "person"), ("PLUNGE_HUD", "on")]),
+    }
+}
+
+fn ask(mcp: Mcp, pid: i32, label: &str, secs: u64) -> std::thread::JoinHandle<(Mcp, String)> {
+    ask_for(mcp, pid, format!("click \"{label}\""), secs)
+}
+
+fn ask_for(
+    mut mcp: Mcp,
+    pid: i32,
+    lines: String,
+    secs: u64,
+) -> std::thread::JoinHandle<(Mcp, String)> {
     std::thread::spawn(move || {
-        let args = json!({"pid": pid, "lines": lines, "deadline_s": secs});
+        let yes = app().is_some();
+        let args = json!({"pid": pid, "lines": lines, "deadline_s": secs, "confirm": yes});
         let (_, out) = mcp.call("act", args);
         (mcp, out)
     })
@@ -197,6 +237,7 @@ fn pressed(mcp: &mut Mcp, pid: i32) -> String {
 #[test]
 #[ignore = "drives a real Chrome window and clicks a dialog; run with cargo test --release -- --ignored --test-threads=1"]
 fn a_click_meant_for_a_closed_dialog_never_allows_the_next_one() {
+    let _homes = Homes;
     let chrome = launch("race", PAGE);
     cover_the_screen(&chrome);
     let first = ask(person(), chrome.pid, "Löschen", 6);
@@ -213,7 +254,7 @@ fn a_click_meant_for_a_closed_dialog_never_allows_the_next_one() {
 
     let second = ask(mcp, chrome.pid, "Supprimer", 5);
     std::thread::sleep(Duration::from_millis(100));
-    click_for(allow, Duration::from_millis(850), chrome.pid);
+    click_for(allow, Duration::from_millis(2500), chrome.pid);
     let (mut mcp, out) = second.join().unwrap();
     assert!(
         out.contains("nobody answered"),
@@ -234,6 +275,7 @@ fn a_click_meant_for_a_closed_dialog_never_allows_the_next_one() {
 #[test]
 #[ignore = "drives a real Chrome window and clicks a dialog; run with cargo test --release -- --ignored --test-threads=1"]
 fn two_agents_asking_at_once_need_two_answers() {
+    let _homes = Homes;
     let chrome = launch("both", PAGE);
     cover_the_screen(&chrome);
     let asked = [
@@ -261,4 +303,23 @@ fn two_agents_asking_at_once_need_two_answers() {
     );
     let (mut mcp, _) = outs.into_iter().next().unwrap();
     assert_eq!(pressed(&mut mcp, chrome.pid).len(), 1);
+}
+
+#[test]
+#[ignore = "drives a real Chrome window and clicks a question; run with cargo test --release -- --ignored --test-threads=1"]
+fn after_a_click_brings_the_app_forward_keys_reach_it() {
+    let _homes = Homes;
+    let page = r#"<!doctype html><html><head><meta charset="utf-8"><title>plunge keys</title></head><body><textarea aria-label="Note" rows="4"></textarea></body></html>"#;
+    let chrome = launch("keys", page);
+    cover_the_screen(&chrome);
+    script("tell application \"System Events\" to set frontmost of process \"Finder\" to true");
+    std::thread::sleep(Duration::from_secs(1));
+    let lines = "front\nclick \"Note\"\nwrite \"one two\"\npress cmd+a\nwrite \"three\"\nwait 300";
+    let asked = ask_for(person(), chrome.pid, lines.into(), 20);
+    let allow = allow_button();
+    std::thread::sleep(Duration::from_millis(1500));
+    click(allow, chrome.pid);
+    let (_mcp, out) = asked.join().unwrap();
+    println!("{}", out.lines().take(6).collect::<Vec<_>>().join("\n"));
+    assert!(out.contains("value=\"three\""), "{out}");
 }

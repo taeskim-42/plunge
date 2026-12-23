@@ -1,8 +1,12 @@
 use crate::cf::{self, Cf};
 use crate::ffi::*;
 use crate::guard;
+use crate::hud;
+use crate::risky::{APART, IDENTIFIER};
 use crate::sys;
-use std::cell::{Cell, RefCell};
+use crate::vision;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -24,7 +28,11 @@ const TEXT_BUDGET: usize = 6000;
 const MAX_DEPTH: usize = 40;
 const OFFSPACE_BUDGET: Duration = Duration::from_millis(300);
 const INVALID_ELEMENT: i32 = -25202;
+const NO_ANSWER_IN_TIME: i32 = -25204;
+const NOT_OFFERED: i32 = -25206;
 const NEAR_DEPTH: usize = 3;
+const CARD_DEPTH: usize = 10;
+const CARD_NODES: usize = 300;
 const NEAR_NODES: usize = 40;
 pub const GONE: &str = "that element is gone (the window or page changed since you saw it), so nothing was done; observe again for current numbers";
 const WEB_WAKE: Duration = Duration::from_millis(1500);
@@ -35,6 +43,10 @@ const TREE_REBUILT: Duration = Duration::from_millis(300);
 const STEADY_LOOKS: usize = 4;
 const WAKE_NODES: usize = 2000;
 const PRESS_READY: Duration = Duration::from_secs(3);
+const FIRST_WINDOW: Duration = Duration::from_secs(2);
+const YOUNG: Duration = Duration::from_secs(10);
+const FRAME_NODES: usize = 200;
+const APPLES_CALCULATOR: &str = "Apple (com.apple.calculator)";
 const DIALOG_SUBROLES: [&str; 3] = ["AXDialog", "AXSystemDialog", "AXFloatingWindow"];
 
 #[derive(Clone)]
@@ -56,6 +68,68 @@ pub struct Node {
 }
 
 type Rect = (f64, f64, f64, f64);
+
+struct Words {
+    texts: [String; 4],
+    shown: String,
+}
+
+impl Words {
+    fn line(&self) -> String {
+        self.texts.join(" ")
+    }
+
+    fn pieces(&self) -> String {
+        let [title, about, ident, help] = &self.texts;
+        let ident = format!("{IDENTIFIER}{ident}");
+        [title, about, &ident, help, &self.shown]
+            .map(String::as_str)
+            .join(&APART.to_string())
+    }
+}
+
+pub struct PressWords {
+    pub line: String,
+    pub pieces: String,
+}
+
+impl PressWords {
+    fn of(own: &Words, name: &str, below: &[String], above: &[Words]) -> PressWords {
+        let line = [own.line(), name.to_string()]
+            .into_iter()
+            .chain(above.iter().map(Words::line))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let pieces = [own.pieces(), name.to_string()]
+            .into_iter()
+            .chain(below.iter().cloned())
+            .chain(above.iter().map(Words::pieces))
+            .collect::<Vec<_>>()
+            .join(&APART.to_string());
+        PressWords { line, pieces }
+    }
+
+    pub fn risky(&self, known: &str) -> Option<&'static str> {
+        crate::risky::word_in(&format!("{known} {}", self.line))
+            .or_else(|| guard::risky_word(&format!("{known}{APART}{}", self.pieces)))
+    }
+}
+
+#[derive(Default)]
+pub struct Loading {
+    says_so: bool,
+    hints: Vec<((i64, i64), u64)>,
+}
+
+impl Loading {
+    pub fn since(&self, before: &Loading) -> bool {
+        let new_here = |(at, now): &((i64, i64), u64)| {
+            before.hints.iter().any(|(a, _)| a == at)
+                && !before.hints.iter().any(|(_, was)| was == now)
+        };
+        (self.says_so && !before.says_so) || self.hints.iter().any(new_here)
+    }
+}
 
 type Seen<'a> = (&'a str, &'a str, &'a str, bool, bool);
 
@@ -120,19 +194,30 @@ pub struct App {
     offspace: RefCell<Vec<Cf>>,
     window: RefCell<Option<String>>,
     fronted: Cell<Option<Instant>>,
+    signer: OnceCell<Option<String>>,
     restore_manual: bool,
     restore_enhanced: bool,
 }
 
+const TOO_SHORT_TO_LOOK_UP: u64 = 0xff_ffff;
+const DIGITS_OF_A_CODE: usize = 4;
+
 pub fn marks<'a>(rows: impl Iterator<Item = (&'a str, usize, &'a str, &'a str)>) -> Vec<u64> {
     use std::hash::{Hash, Hasher};
+    let named = |role: &str, label: &str| match role {
+        "text" => label.chars().count().to_string(),
+        _ if label.chars().filter(|c| c.is_numeric()).count() >= DIGITS_OF_A_CODE => {
+            label.replace(char::is_numeric, "0")
+        }
+        _ => label.to_string(),
+    };
     rows.scan(0u64, |shape, (role, depth, label, ident)| {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (*shape, role, depth).hash(&mut h);
         *shape = h.finish();
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (*shape, label, ident).hash(&mut h);
-        Some(h.finish())
+        (*shape, named(role, label), ident).hash(&mut h);
+        Some(h.finish() & TOO_SHORT_TO_LOOK_UP)
     })
     .collect()
 }
@@ -152,11 +237,51 @@ pub enum Sel {
     New(usize),
 }
 
+impl std::fmt::Display for Sel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Sel::Index(n) => write!(f, "#{n}"),
+            Sel::Ident(name) => write!(f, "@{name}"),
+            Sel::Label(text) => write!(f, "{:?}", guard::clean(text, 60)),
+            Sel::New(n) => write!(f, "new:{n}"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Want {
     Press,
     Text,
     Any,
+}
+
+type WindowId = unsafe extern "C" fn(CFTypeRef, *mut u32) -> AXError;
+
+const NO_SUCH_ELEMENT: i32 = -25202;
+const NO_ANSWER: i32 = -25204;
+const A_BUSY_APP_TAKES: Duration = Duration::from_millis(100);
+
+fn has_ended(error: i32, took: Duration) -> bool {
+    error == NO_SUCH_ELEMENT || (error == NO_ANSWER && took < A_BUSY_APP_TAKES)
+}
+
+pub fn gone(el: &Cf) -> bool {
+    let key = cf::string("AXRole");
+    let mut out: CFTypeRef = std::ptr::null();
+    let start = Instant::now();
+    let error = unsafe { AXUIElementCopyAttributeValue(el.raw(), key.raw(), &mut out) };
+    drop(Cf::owned(out));
+    has_ended(error, start.elapsed())
+}
+
+pub fn window_id(el: &Cf) -> Option<u32> {
+    if !cf::is_element(el.raw()) {
+        return None;
+    }
+    let ask = sys::symbol("_AXUIElementGetWindow")
+        .map(|p| unsafe { std::mem::transmute::<*mut c_void, WindowId>(p) })?;
+    let mut id = 0;
+    (unsafe { ask(el.raw(), &mut id) } == 0 && id != 0).then_some(id)
 }
 
 pub fn screen_locked() -> bool {
@@ -169,41 +294,99 @@ pub fn screen_locked() -> bool {
 
 pub const LOCKED: &str = "the Mac screen is locked; unlock it and plunge can act again";
 
-pub fn has_window(pid: i32) -> bool {
-    let Some(list) = Cf::owned(unsafe { CGWindowListCopyWindowInfo(0, 0) }) else {
-        return false;
-    };
-    let owner = cf::string("kCGWindowOwnerPID");
-    let layer = cf::string("kCGWindowLayer");
-    let number = |dict: CFTypeRef, key: &Cf| {
-        let mut out: i32 = -1;
-        let raw = unsafe { CFDictionaryGetValue(dict, key.raw()) };
-        (!raw.is_null()
-            && unsafe { CFNumberGetValue(raw, 3, &mut out as *mut i32 as *mut std::ffi::c_void) })
-        .then_some(out)
-    };
-    cf::items(list.raw())
-        .into_iter()
-        .any(|w| number(w, &owner) == Some(pid) && number(w, &layer) == Some(0))
+fn acts_as_if_off() -> bool {
+    std::env::var("PLUNGE_ACCESSIBILITY").is_ok_and(|v| v == "off")
 }
 
 pub fn trusted() -> bool {
-    unsafe { AXIsProcessTrusted() }
+    !acts_as_if_off() && unsafe { AXIsProcessTrusted() }
 }
 
 pub fn ask_for_trust() -> bool {
+    if acts_as_if_off() {
+        eprintln!("plunge: this is where macOS would be asked for Accessibility");
+        return false;
+    }
     let key = cf::string("AXTrustedCheckOptionPrompt");
     cf::dict(&[(key.raw(), unsafe { kCFBooleanTrue })])
         .is_some_and(|options| unsafe { AXIsProcessTrustedWithOptions(options.raw()) })
 }
 
-fn front_process() -> Option<(ProcessSerialNumber, i32)> {
+pub fn lists_a_window(pid: i32) -> bool {
+    let Some(el) = Cf::owned(unsafe { AXUIElementCreateApplication(pid) }) else {
+        return false;
+    };
+    let key = cf::string("AXWindows");
+    let mut out: CFTypeRef = std::ptr::null();
+    let err = unsafe { AXUIElementCopyAttributeValue(el.raw(), key.raw(), &mut out) };
+    Cf::owned(out).is_some_and(|w| err == 0 && !cf::items(w.raw()).is_empty())
+}
+
+pub fn front_process() -> Option<(ProcessSerialNumber, i32)> {
     let mut psn = ProcessSerialNumber::default();
     let mut pid = 0;
     (unsafe { GetFrontProcess(&mut psn) } == 0
         && unsafe { GetProcessPID(&psn, &mut pid) } == 0
         && pid > 0)
         .then_some((psn, pid))
+}
+
+fn kept_in_the_back(front: Option<String>) -> String {
+    match front {
+        Some(path) if guard::asks_for_permission(&path) => {
+            guard::left_to_the_person(&path, "is open and keeps other apps in the back")
+        }
+        Some(path) => format!(
+            "the app did not come to the front; {} is in front",
+            guard::clean(&display_name(&path), 60)
+        ),
+        None => "the app did not come to the front".into(),
+    }
+}
+
+fn pid_of(el: &Cf) -> Option<i32> {
+    let mut pid = 0;
+    (unsafe { AXUIElementGetPid(el.raw(), &mut pid) } == 0 && pid > 0).then_some(pid)
+}
+
+fn owner_of(el: &Cf) -> Option<String> {
+    pid_of(el).and_then(sys::app_path)
+}
+
+pub fn pid_at(app: Option<i32>, (x, y): (f64, f64)) -> Option<i32> {
+    let from = Cf::owned(unsafe {
+        match app {
+            Some(pid) => AXUIElementCreateApplication(pid),
+            None => AXUIElementCreateSystemWide(),
+        }
+    })?;
+    let mut out: CFTypeRef = std::ptr::null();
+    let err = unsafe { AXUIElementCopyElementAtPosition(from.raw(), x as f32, y as f32, &mut out) };
+    Cf::owned(out)
+        .filter(|_| err == 0)
+        .as_ref()
+        .and_then(pid_of)
+}
+
+fn refuse_permission_window(owner: Option<String>, what: &str) -> Result<(), String> {
+    match owner.filter(|path| guard::asks_for_permission(path)) {
+        Some(path) => Err(guard::left_to_the_person(&path, what)),
+        None => Ok(()),
+    }
+}
+
+pub fn not_in_a_permission_window(el: &Cf) -> Result<(), String> {
+    refuse_permission_window(owner_of(el), "is where this would have gone")
+}
+
+pub fn keys_reach_no_permission_window() -> Result<(), String> {
+    let focused = Cf::owned(unsafe { AXUIElementCreateSystemWide() }).and_then(|wide| {
+        let key = cf::string("AXFocusedApplication");
+        let mut out: CFTypeRef = std::ptr::null();
+        let err = unsafe { AXUIElementCopyAttributeValue(wide.raw(), key.raw(), &mut out) };
+        Cf::owned(out).filter(|_| err == 0)
+    });
+    refuse_permission_window(focused.as_ref().and_then(owner_of), "has the keyboard")
 }
 
 pub fn frontmost_pid() -> Option<i32> {
@@ -217,46 +400,6 @@ pub fn frontmost_pid() -> Option<i32> {
     let app = Cf::owned(out).filter(|_| err == 0)?;
     let mut pid = 0;
     (unsafe { AXUIElementGetPid(app.raw(), &mut pid) } == 0 && pid > 0).then_some(pid)
-}
-
-fn give_front_back((psn, pid): (ProcessSerialNumber, i32)) -> bool {
-    let start = Instant::now();
-    loop {
-        unsafe { SetFrontProcessWithOptions(&psn, 1) };
-        std::thread::sleep(Duration::from_millis(60));
-        if front_process().is_some_and(|(_, p)| p == pid) {
-            return true;
-        }
-        if start.elapsed() > Duration::from_millis(1500) {
-            return false;
-        }
-    }
-}
-
-pub fn returning_front<T>(work: impl FnOnce() -> T) -> T {
-    let me = std::process::id() as i32;
-    let before = front_process().filter(|&(_, p)| p != me);
-    let out = work();
-    let kept = front_process().is_some_and(|(_, p)| p == me);
-    if let Some(back) = before.filter(|_| kept) {
-        give_front_back(back);
-    }
-    out
-}
-
-pub struct FrontLease {
-    give_back: Option<(ProcessSerialNumber, i32)>,
-}
-
-impl Drop for FrontLease {
-    fn drop(&mut self) {
-        if let Some(back) = self.give_back {
-            std::thread::sleep(Duration::from_millis(120));
-            if !give_front_back(back) {
-                eprintln!("plunge: could not give the front back to pid {}", back.1);
-            }
-        }
-    }
 }
 
 pub fn display_name(path: &str) -> String {
@@ -289,12 +432,16 @@ pub fn line_center((x, y, w, h): (f64, f64, f64, f64), line: usize, lines: usize
     (x + w / 2.0, y + h * (line as f64 + 0.5) / lines as f64)
 }
 
-pub fn line_of(label: &str, text: &str) -> Option<(usize, usize)> {
-    let lines: Vec<&str> = label
+pub fn lines_in(label: &str) -> Vec<&str> {
+    label
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
-        .collect();
+        .collect()
+}
+
+pub fn line_of(label: &str, text: &str) -> Option<(usize, usize)> {
+    let lines = lines_in(label);
     let want = text.trim().to_lowercase();
     match lines.len() {
         0 | 1 => None,
@@ -338,6 +485,13 @@ pub fn pressable(role: &str) -> bool {
     )
 }
 
+pub fn only_lists(role: &str) -> bool {
+    matches!(
+        role,
+        "row" | "cell" | "table" | "outline" | "list" | "browser" | "scroll" | "window" | "group"
+    )
+}
+
 pub fn editable(role: &str) -> bool {
     matches!(
         role,
@@ -371,7 +525,7 @@ impl Node {
         } else if self.masked {
             s += " value=(hidden)";
         } else if editable(&self.role) || (!self.value.is_empty() && self.value != self.label) {
-            s += &format!(" value={:?}", guard::clean(&self.value, 80));
+            s += &format!(" value={}", guard::shown_value(&self.value, 80));
         }
         let ident = guard::clean_ident(&self.ident);
         if !ident.is_empty() {
@@ -409,7 +563,7 @@ impl App {
         if pid <= 0 {
             return Err(format!("bad pid {pid}"));
         }
-        let path = sys::exe_path(pid).ok_or(format!("no running process with pid {pid}"))?;
+        let path = sys::app_path(pid).ok_or(format!("no running process with pid {pid}"))?;
         let el = Cf::owned(unsafe { AXUIElementCreateApplication(pid) })
             .ok_or("could not reach the app")?;
         unsafe { AXUIElementSetMessagingTimeout(el.raw(), 1.0) };
@@ -427,6 +581,7 @@ impl App {
             offspace: RefCell::default(),
             window: RefCell::default(),
             fronted: Cell::default(),
+            signer: OnceCell::new(),
             restore_manual: false,
             restore_enhanced: false,
         };
@@ -457,34 +612,52 @@ impl App {
             .find(|w| self.text_of(w, "AXTitle").starts_with(&title))
     }
 
-    pub fn window_rect(&self) -> Option<(f64, f64, f64, f64)> {
+    pub fn window_shown(&self) -> Option<hud::Spot> {
         let w = self
             .chosen_window()
             .or_else(|| self.attr(&self.el, "AXFocusedWindow"))
             .or_else(|| self.attr(&self.el, "AXMainWindow"))?;
+        let window = window_id(&w)?;
         let p = self
             .attr(&w, "AXPosition")
             .and_then(|v| cf::point(v.raw()))?;
         let s = self.attr(&w, "AXSize").and_then(|v| cf::size(v.raw()))?;
-        Some((p.x, p.y, s.width, s.height))
+        Some(hud::Spot {
+            window,
+            at: (p.x, p.y),
+            size: (s.width, s.height),
+        })
     }
 
-    pub fn ready_for_keys(&self) {
-        let Some(window) = self.chosen_window() else {
-            return;
-        };
-        let main = cf::string("AXMain");
-        unsafe { AXUIElementSetAttributeValue(window.raw(), main.raw(), kCFBooleanTrue) };
-        let _ = self.perform(&window, "AXRaise");
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_millis(500)
-            && !self
-                .attr(&window, "AXMain")
+    pub fn spot(&self, el: &Cf) -> Option<hud::Spot> {
+        Some(hud::Spot {
+            window: window_id(el)?,
+            at: self.center(el)?,
+            size: (0.0, 0.0),
+        })
+    }
+
+    fn chosen_is_main(&self) -> bool {
+        self.chosen_window().is_none_or(|w| {
+            self.attr(&w, "AXMain")
                 .and_then(|v| cf::as_bool(v.raw()))
                 .unwrap_or(false)
-        {
-            std::thread::sleep(Duration::from_millis(20));
+        })
+    }
+
+    pub fn needs_the_front(&self, instead: &str) -> Result<(), String> {
+        if self.frontmost() && self.chosen_is_main() {
+            return Ok(());
         }
+        let name = guard::clean(&display_name(&self.path), 60);
+        let other = front_process()
+            .filter(|(_, pid)| *pid != self.pid)
+            .and_then(|(_, pid)| sys::app_path(pid))
+            .map(|p| format!(" ({} is in front)", guard::clean(&display_name(&p), 60)))
+            .unwrap_or_default();
+        Err(format!(
+            "{name} is in the back{other}, and this step works only in front. plunge does not bring an app forward by itself, so nothing was done. {instead} Only if the person wants {name} in front, put the line front before this one; plunge then asks them first."
+        ))
     }
 
     fn enhanced(&self) -> bool {
@@ -559,9 +732,21 @@ impl App {
     }
 
     pub fn fresh_text(&self, el: &Cf) -> String {
-        ["AXTitle", "AXDescription", "AXIdentifier", "AXHelp"]
-            .map(|a| self.text_of(el, a))
-            .join(" ")
+        self.texts(el).join(" ")
+    }
+
+    pub fn texts(&self, el: &Cf) -> [String; 4] {
+        ["AXTitle", "AXDescription", "AXIdentifier", "AXHelp"].map(|a| self.text_of(el, a))
+    }
+
+    fn words_of(&self, el: &Cf) -> Words {
+        Words {
+            texts: self.texts(el),
+            shown: match self.text_of(el, "AXRole") == "AXStaticText" {
+                true => self.text_of(el, "AXValue"),
+                false => String::new(),
+            },
+        }
     }
 
     pub fn name_parts(&self, el: &Cf) -> [String; 4] {
@@ -575,7 +760,15 @@ impl App {
     }
 
     fn named(&self, el: &Cf) -> String {
-        self.name_parts(el).join(" ")
+        let parts = self.name_parts(el);
+        let once = |(i, part): &(usize, &String)| !part.is_empty() && !parts[..*i].contains(part);
+        let said: Vec<&str> = parts
+            .iter()
+            .enumerate()
+            .filter(once)
+            .map(|(_, part)| part.as_str())
+            .collect();
+        said.join(" ")
     }
 
     pub fn name_of(&self, el: &Cf) -> String {
@@ -586,11 +779,40 @@ impl App {
         }
     }
 
-    fn above(&self, el: &Cf, wanted: impl Fn(&str) -> bool) -> Vec<String> {
-        std::iter::successors(self.attr(el, "AXParent"), |p| self.attr(p, "AXParent"))
+    fn parents(&self, el: &Cf) -> impl Iterator<Item = Cf> {
+        let parent = |e: &Cf| self.attr(e, "AXParent").filter(|p| cf::is_element(p.raw()));
+        std::iter::successors(parent(el), move |p| parent(p))
+    }
+
+    pub fn web_names(&self, el: &Cf) -> (String, String) {
+        let marked = |e: &Cf| {
+            let classes = self.attr(e, "AXDOMClassList");
+            let classes: Vec<String> = classes
+                .iter()
+                .flat_map(|c| cf::items(c.raw()))
+                .filter_map(cf::text)
+                .collect();
+            format!(
+                "{} {}",
+                self.text_of(e, "AXDOMIdentifier"),
+                classes.join(" ")
+            )
+        };
+        let around: Vec<String> = self
+            .parents(el)
+            .take(NEAR_DEPTH * 2)
+            .take_while(|p| self.fresh_role(p) != "webarea")
+            .map(|p| marked(&p))
+            .collect();
+        let own = format!("{} {}", self.fresh_text(el), marked(el));
+        (own, around.join(" "))
+    }
+
+    fn above(&self, el: &Cf, wanted: impl Fn(&str) -> bool) -> Vec<Words> {
+        self.parents(el)
             .take(NEAR_DEPTH)
-            .filter(|a| cf::is_element(a.raw()) && wanted(&self.fresh_role(a)))
-            .map(|a| self.fresh_text(&a))
+            .filter(|a| wanted(&self.fresh_role(a)))
+            .map(|a| self.words_of(&a))
             .collect()
     }
 
@@ -613,6 +835,21 @@ impl App {
         found
     }
 
+    pub fn holds_a_control(&self, el: &Cf) -> bool {
+        let mut queue = vec![(el.clone(), 0usize)];
+        let mut visited = 0;
+        while let Some((e, depth)) = queue.pop() {
+            visited += 1;
+            if visited > CARD_NODES || depth > 0 && pressable(&self.fresh_role(&e)) {
+                return true;
+            }
+            if depth < CARD_DEPTH {
+                queue.extend(self.kids(&e).into_iter().map(|k| (k, depth + 1)));
+            }
+        }
+        false
+    }
+
     pub fn names_inside(&self, el: &Cf) -> String {
         let read = |e: &Cf| match self.text_of(e, "AXRole") == "AXStaticText" {
             true => format!("{} {}", self.fresh_text(e), self.text_of(e, "AXValue")),
@@ -621,13 +858,13 @@ impl App {
         format!("{} {}", read(el), self.below(el, read).join(" "))
     }
 
-    pub fn press_words(&self, el: &Cf) -> String {
+    pub fn press_words(&self, el: &Cf) -> PressWords {
         let holds = |role: &str| pressable(role) && !matches!(role, "row" | "cell");
-        format!(
-            "{} {} {}",
-            self.fresh_text(el),
-            self.name_of(el),
-            self.above(el, holds).join(" ")
+        PressWords::of(
+            &self.words_of(el),
+            &self.name_of(el),
+            &self.below(el, |e| self.words_of(e).pieces()),
+            &self.above(el, holds),
         )
     }
 
@@ -636,7 +873,7 @@ impl App {
         [
             vec![read(el)],
             self.below(el, read),
-            self.above(el, pressable),
+            self.above(el, pressable).iter().map(Words::line).collect(),
         ]
         .concat()
         .join(" ")
@@ -678,6 +915,15 @@ impl App {
         self.role_of(el).is_some()
     }
 
+    pub fn shows_plain_text(&self, el: &Cf) -> bool {
+        match self.role_of(el) {
+            Some(_) => {
+                self.fresh_role(el) != "securefield" && !self.value_text(el).trim().is_empty()
+            }
+            None => !gone(el),
+        }
+    }
+
     pub fn fresh_role(&self, el: &Cf) -> String {
         match self.text_of(el, "AXSubrole").as_str() {
             "AXSecureTextField" => "securefield".into(),
@@ -707,6 +953,17 @@ impl App {
             .unwrap_or_default()
     }
 
+    pub fn window_around(&self, el: &Cf) -> Option<u32> {
+        let around = self
+            .attr(el, "AXWindow")
+            .filter(|w| cf::is_element(w.raw()));
+        around.as_ref().map_or_else(|| window_id(el), window_id)
+    }
+
+    pub fn shows_a_selection(&self, el: &Cf) -> bool {
+        !self.text_of(el, "AXSelectedText").is_empty()
+    }
+
     pub fn has_focus(&self, el: &Cf) -> bool {
         self.focused_element().is_some_and(|f| cf::same(&f, el))
     }
@@ -729,6 +986,72 @@ impl App {
 
     pub fn signer(&self) -> Option<String> {
         sys::verified_signer(self.pid)
+    }
+
+    pub fn nothing_to_lose(&self) -> bool {
+        let signer = self.signer.get_or_init(|| self.signer());
+        signer.as_deref() == Some(APPLES_CALCULATOR)
+    }
+
+    pub fn menu_open(&self) -> bool {
+        let chosen = |item: &Cf| {
+            self.attr(item, "AXSelected")
+                .is_some_and(|v| cf::as_bool(v.raw()) == Some(true))
+        };
+        let bar = self
+            .attr(&self.el, "AXMenuBar")
+            .filter(|b| cf::is_element(b.raw()));
+        bar.is_some_and(|b| self.kids(&b).iter().any(chosen)) || vision::floats_a_window(self.pid)
+    }
+
+    pub fn dialog_open(&self) -> bool {
+        let Some(windows) = self.attr(&self.el, "AXWindows") else {
+            return true;
+        };
+        let windows = Self::elements(windows.raw());
+        windows.is_empty()
+            || windows.iter().any(|w| {
+                DIALOG_SUBROLES.contains(&self.text_of(w, "AXSubrole").as_str())
+                    || self.roles_below(w).iter().any(|r| r == "AXSheet")
+            })
+    }
+
+    pub fn loading_marks(&self) -> Loading {
+        use std::hash::{Hash, Hasher};
+        let mut marks = Loading::default();
+        if !guard::browser(&self.path) {
+            return marks;
+        }
+        let mut stack = self.roots();
+        let mut read = 0;
+        while let Some(el) = stack.pop() {
+            read += 1;
+            let role = self.role_of(&el).unwrap_or_default();
+            if read > FRAME_NODES || role == "AXWebArea" {
+                continue;
+            }
+            if self
+                .text_of(&el, "AXIdentifier")
+                .contains("IsPageLoaded=false")
+            {
+                marks.says_so = true;
+            }
+            let hint = match role.as_str() {
+                "AXButton" => self.attr(&el, "AXCustomContent"),
+                _ => None,
+            };
+            if let Some(bytes) = hint.and_then(|c| cf::data_bytes(c.raw())) {
+                let at = self
+                    .attr(&el, "AXPosition")
+                    .and_then(|v| cf::point(v.raw()))
+                    .map_or((0, 0), |p| (p.x as i64, p.y as i64));
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                bytes.hash(&mut h);
+                marks.hints.push((at, h.finish()));
+            }
+            stack.extend(self.kids(&el));
+        }
+        marks
     }
 
     pub fn focused_element(&self) -> Option<Cf> {
@@ -765,6 +1088,14 @@ impl App {
         self.attr(el, "AXEnabled")
             .and_then(|v| cf::as_bool(v.raw()))
             .unwrap_or(true)
+    }
+
+    pub fn in_a_row(&self, el: &Cf) -> bool {
+        self.parents(el)
+            .take(3)
+            .map(|p| self.fresh_role(&p))
+            .find(|role| pressable(role))
+            .is_some_and(|role| matches!(role.as_str(), "row" | "cell"))
     }
 
     pub fn can_press(&self, el: &Cf) -> bool {
@@ -810,6 +1141,22 @@ impl App {
         false
     }
 
+    pub fn path_up_to(&self, node: &Cf, from: Cf) -> Option<Vec<Cf>> {
+        let mut path = Vec::new();
+        let mut cur = Some(from);
+        for _ in 0..12 {
+            let c = cur?;
+            if cf::same(&c, node) {
+                return Some(path);
+            }
+            cur = self
+                .attr(&c, "AXParent")
+                .filter(|p| cf::is_element(p.raw()));
+            path.push(c);
+        }
+        None
+    }
+
     pub fn line_point(&self, el: &Cf, line: usize, lines: usize) -> Option<(f64, f64)> {
         let p = self
             .attr(el, "AXPosition")
@@ -828,15 +1175,20 @@ impl App {
     }
 
     pub fn frontmost(&self) -> bool {
-        self.attr(&self.el, "AXFrontmost")
-            .is_some_and(|v| unsafe { CFEqual(v.raw(), kCFBooleanTrue) })
+        match front_process() {
+            Some((_, pid)) => pid == self.pid,
+            None => self
+                .attr(&self.el, "AXFrontmost")
+                .is_some_and(|v| unsafe { CFEqual(v.raw(), kCFBooleanTrue) }),
+        }
     }
 
-    pub fn lease_front(&self, until: Instant) -> Result<FrontLease, String> {
-        let before = front_process().filter(|&(_, p)| p != self.pid);
-        self.bring_to_front(until)?;
-        self.ready_for_keys();
-        Ok(FrontLease { give_back: before })
+    pub fn on_top(&self) -> bool {
+        let chosen = self.chosen_window().and_then(|w| window_id(&w));
+        self.frontmost()
+            && vision::top_window().is_some_and(|(owner, id)| {
+                owner == self.pid && chosen.is_none_or(|wanted| wanted == id)
+            })
     }
 
     pub fn focus(&self, el: &Cf) {
@@ -880,7 +1232,7 @@ impl App {
     }
 
     pub fn bring_to_front(&self, until: Instant) -> Result<(), String> {
-        if self.frontmost() {
+        if self.on_top() {
             return Ok(());
         }
         crate::human::wait_quiet(crate::human::Input::Any, until)?;
@@ -896,7 +1248,7 @@ impl App {
         let start = Instant::now();
         while !self.frontmost() {
             if start.elapsed() > FRONT_WAIT {
-                return Err("the app did not come to the front".into());
+                return Err(kept_in_the_back(frontmost_pid().and_then(sys::app_path)));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -932,13 +1284,26 @@ impl App {
         None
     }
 
+    pub fn has_open_window(&self) -> bool {
+        let windows = self.attr(&self.el, "AXWindows");
+        windows.is_some_and(|w| !cf::items(w.raw()).is_empty())
+            || !self.windows_on_other_spaces().is_empty()
+    }
+
     pub fn probe(&self) -> String {
         let away = self.windows_on_other_spaces().len();
-        let windows = self
-            .attr(&self.el, "AXWindows")
-            .map(|w| cf::items(w.raw()).len());
-        if windows == Some(0) && away == 0 {
-            return format!("{} has no open window", display_name(&self.path));
+        let listed = self.attr(&self.el, "AXWindows");
+        let none = listed.is_some_and(|w| {
+            let mut roles = Self::elements(w.raw())
+                .into_iter()
+                .map(|w| self.role_of(&w));
+            roles.all(|r| r.as_deref() != Some("AXWindow"))
+        });
+        if (none || !crate::vision::has_any_window(self.pid)) && away == 0 {
+            return format!(
+                "{} is running but has no open window (the command open gives it one)",
+                display_name(&self.path)
+            );
         }
         ["AXWindows", "AXChildren", "AXMainWindow", "AXFocusedWindow"]
             .iter()
@@ -1042,6 +1407,19 @@ impl App {
 
     pub fn snapshot(&self) -> Snapshot {
         self.walk(self.roots())
+    }
+
+    pub fn first_look(&self) -> Snapshot {
+        let start = Instant::now();
+        loop {
+            let snap = self.snapshot();
+            let young = sys::age(self.pid).is_none_or(|a| a < YOUNG);
+            let settled = !snap.nodes.is_empty() || !young || start.elapsed() > FIRST_WINDOW;
+            if settled || screen_locked() || sys::cancelled() {
+                return snap;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     pub fn page_root(&self, inside: &Cf) -> Option<Cf> {
@@ -1151,15 +1529,32 @@ impl App {
     }
 
     pub fn perform(&self, el: &Cf, action: &str) -> Result<(), String> {
+        match self.act(el, action)? {
+            true => Ok(()),
+            false => Err(format!("that element does not offer {action}")),
+        }
+    }
+
+    pub fn press(&self, el: &Cf) -> Result<bool, String> {
+        self.act(el, "AXPress")
+    }
+
+    fn act(&self, el: &Cf, action: &str) -> Result<bool, String> {
+        not_in_a_permission_window(el)?;
         let name = cf::string(action);
         match unsafe { AXUIElementPerformAction(el.raw(), name.raw()) } {
-            0 => Ok(()),
+            0 => Ok(true),
+            NOT_OFFERED => Ok(false),
             INVALID_ELEMENT => Err(GONE.into()),
+            NO_ANSWER_IN_TIME => Err(format!(
+                "the app did not answer {action} in time, so it may have worked or not; observe before doing it again"
+            )),
             e => Err(format!("{action} failed (AX error {e})")),
         }
     }
 
     pub fn set_text(&self, el: &Cf, text: &str) -> Result<(), String> {
+        not_in_a_permission_window(el)?;
         let value = cf::string("AXValue");
         let s = cf::string(text);
         self.focus(el);
@@ -1187,6 +1582,11 @@ impl Drop for App {
 }
 
 impl Snapshot {
+    pub fn windows(&self) -> Vec<u32> {
+        let roots = self.nodes.iter().filter(|n| n.role == "window");
+        roots.filter_map(|n| window_id(&n.el)).collect()
+    }
+
     pub fn render(&self) -> String {
         self.render_with(false)
     }
@@ -1272,7 +1672,12 @@ impl Snapshot {
         };
         match sel {
             Sel::Index(i) => self.nodes.get(*i),
-            Sel::Ident(id) => pick(&|n| n.ident == *id),
+            Sel::Ident(id) => {
+                let shown = guard::clean_ident(id);
+                pick(&|n| n.ident == *id).or_else(|| {
+                    pick(&|n| !shown.is_empty() && guard::clean_ident(&n.ident) == shown)
+                })
+            }
             Sel::New(_) => None,
             Sel::Label(text) => {
                 let t = text.to_lowercase();
@@ -1382,6 +1787,164 @@ mod tests {
     }
 
     #[test]
+    fn a_button_is_judged_by_all_its_texts_in_the_order_of_0_1_1() {
+        let words = |title: &str, about: &str, ident: &str| Words {
+            texts: [title, about, ident, ""].map(str::to_string),
+            shown: String::new(),
+        };
+        for label in [
+            "Schließen Sie Ihr Konto",
+            "Subscription, Cancel",
+            "History: Clear",
+            "Cuenta: cerrar",
+        ] {
+            for ident in ["", "_NS:123"] {
+                for own in [words(label, "", ident), words("", label, ident)] {
+                    let said = PressWords::of(&own, label, &[], &[]);
+                    let known = format!("{label}{APART}{IDENTIFIER}{ident}{APART}{label}");
+                    assert!(said.risky(&known).is_some(), "{label} {ident:?}");
+                }
+            }
+        }
+        let own = words("", "", "");
+        let inside = [words("", "Pay now", "").pieces()];
+        assert_eq!(
+            PressWords::of(&own, "", &inside, &[]).risky(""),
+            Some("pay")
+        );
+        let around = [words("", "", "delete-row")];
+        assert!(PressWords::of(&own, "x", &[], &around).risky("").is_some());
+        assert!(
+            PressWords::of(&words("Next", "", "run-panel"), "Next", &[], &[])
+                .risky("")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_page_that_is_busy_is_not_taken_for_one_that_was_closed() {
+        let (at_once, after_a_while) = (Duration::from_micros(20), Duration::from_secs(1));
+        assert!(has_ended(NO_SUCH_ELEMENT, at_once) && has_ended(NO_SUCH_ELEMENT, after_a_while));
+        assert!(has_ended(NO_ANSWER, at_once) && !has_ended(NO_ANSWER, after_a_while));
+        assert!(!has_ended(0, at_once) && !has_ended(-25205, at_once));
+        let nobody = Cf::owned(unsafe { AXUIElementCreateApplication(1_000_001) }).unwrap();
+        assert!(gone(&nobody));
+    }
+
+    #[test]
+    fn what_keeps_an_app_in_the_back_is_named() {
+        let window = "/System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter";
+        let said = kept_in_the_back(Some(window.into()));
+        assert!(
+            said.contains("a permission window of macOS (UserNotificationCenter) is open")
+                && said.contains("never answers it; tell the person at this Mac"),
+            "{said}"
+        );
+        let said = kept_in_the_back(Some("/Applications/Notes.app/Contents/MacOS/Notes".into()));
+        assert!(said.ends_with("Notes is in front"), "{said}");
+        assert!(kept_in_the_back(None).contains("did not come to the front"));
+    }
+
+    #[test]
+    fn a_permission_window_shown_inside_another_app_is_not_answered() {
+        for path in [
+            "/System/Library/CoreServices/AuthorizationPromptService.app/Contents/MacOS/AuthorizationPromptService",
+            "/System/Library/PrivateFrameworks/LocalAuthenticationUI.framework/Versions/A/XPCServices/LocalAuthenticationRemoteService.xpc/Contents/MacOS/LocalAuthenticationRemoteService",
+        ] {
+            let said = refuse_permission_window(Some(path.into()), "has the keyboard").unwrap_err();
+            assert!(said.contains("never answers it"), "{said}");
+        }
+        let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+        assert!(refuse_permission_window(Some(chrome.into()), "x").is_ok());
+        assert!(refuse_permission_window(None, "x").is_ok());
+        let me = Cf::owned(unsafe { AXUIElementCreateApplication(std::process::id() as i32) });
+        let mine = owner_of(&me.unwrap()).unwrap();
+        assert_eq!(mine, sys::app_path(std::process::id() as i32).unwrap());
+    }
+
+    #[test]
+    fn only_the_reload_button_changing_in_place_means_loading() {
+        let hints = |h: &[((i64, i64), u64)]| Loading {
+            says_so: false,
+            hints: h.to_vec(),
+        };
+        let before = hints(&[((10, 5), 1), ((40, 5), 2)]);
+        assert!(!hints(&[((10, 5), 1), ((40, 5), 2)]).since(&before));
+        assert!(hints(&[((10, 5), 1), ((40, 5), 9)]).since(&before));
+        assert!(!hints(&[((10, 5), 1), ((40, 5), 2), ((400, 5), 7)]).since(&before));
+        assert!(
+            !hints(&[((10, 5), 7), ((40, 5), 1), ((70, 5), 2)]).since(&hints(&[
+                ((10, 5), 7),
+                ((40, 5), 1),
+                ((70, 5), 2),
+                ((70, 5), 3),
+            ]))
+        );
+        let busy = Loading {
+            says_so: true,
+            hints: Vec::new(),
+        };
+        assert!(busy.since(&Loading::default()));
+        assert!(!busy.since(&busy) && !Loading::default().since(&busy));
+    }
+
+    fn one(role: &str, label: &str, value: &str, ident: &str) -> Snapshot {
+        let el = Cf::owned(unsafe { AXUIElementCreateSystemWide() }).unwrap();
+        Snapshot {
+            nodes: vec![Node {
+                index: 0,
+                depth: 0,
+                role: role.into(),
+                label: label.into(),
+                value: value.into(),
+                ident: ident.into(),
+                enabled: true,
+                focused: false,
+                visible: true,
+                in_web: false,
+                page: None,
+                parent: None,
+                masked: false,
+                el,
+            }],
+            took: Duration::ZERO,
+            slow_reads: 0,
+            cut: false,
+        }
+    }
+
+    #[test]
+    fn a_name_is_found_the_way_it_is_shown() {
+        let snap = one("textarea", "", "", "First Text View");
+        assert!(snap.render().contains("@FirstTextView"));
+        for name in ["FirstTextView", "First Text View"] {
+            assert!(
+                snap.find(&Sel::Ident(name.into()), Want::Text).is_some(),
+                "{name}"
+            );
+        }
+        assert!(snap.find(&Sel::Ident("Other".into()), Want::Text).is_none());
+    }
+
+    #[test]
+    fn line_breaks_in_a_value_are_shown() {
+        let snap = one("textarea", "", "milk\neggs\r\nbread\tx\u{202e}y", "");
+        let shown = snap.render();
+        assert!(
+            shown.contains(r#"value="milk\neggs\nbread\tx y""#),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_selector_is_named_as_it_was_written() {
+        assert_eq!(Sel::Index(3).to_string(), "#3");
+        assert_eq!(Sel::Ident("Seven".into()).to_string(), "@Seven");
+        assert_eq!(Sel::Label("Save".into()).to_string(), "\"Save\"");
+        assert_eq!(Sel::New(2).to_string(), "new:2");
+    }
+
+    #[test]
     fn a_number_field_reads_as_the_number_typed() {
         assert_eq!(number_text(3.0), "3");
         assert_eq!(number_text(-12.0), "-12");
@@ -1443,6 +2006,18 @@ mod tests {
             ("button", 1, "삭제", ""),
         ]);
         assert_eq!(stale(&then, &now, &[1, 2]), vec![2]);
+    }
+
+    #[test]
+    fn what_a_text_says_cannot_be_looked_up_in_the_kept_marks() {
+        let code = |text| tree_marks(&[("window", 0, "Messages", ""), ("text", 1, text, "")]);
+        assert_eq!(code("Your code is 482915"), code("Your code is 111111"));
+        assert_ne!(code("Your code is 482915"), code("Thanks"));
+        assert!(code("x").iter().all(|m| *m <= TOO_SHORT_TO_LOOK_UP));
+        let button = |label| tree_marks(&[("button", 0, label, "")]);
+        assert_eq!(button("Copy 482915"), button("Copy 111111"));
+        assert_ne!(button("Copy 482915"), button("Send 482915"));
+        assert_ne!(button("Page 41"), button("Page 42"));
     }
 
     #[test]

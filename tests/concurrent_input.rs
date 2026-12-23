@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Mcp, finder_in_front, front_pid, launch, number_of};
+use common::{Mcp, finder_in_front, front_pid, launch, number_of, to_front};
 use serde_json::json;
 use std::process::Command;
 
@@ -38,32 +38,11 @@ setInterval(()=>{if(held.value!==state)held.value=state},40);
 
 #[test]
 #[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
-fn keys_reach_a_background_chrome_field_and_the_front_is_given_back() {
-    let chrome = launch("bgwrite", FIELDS);
-    let mut mcp = Mcp::start();
-    let pid = chrome.pid;
-    let front = send_to_back(pid);
-
-    let (err, tree) = mcp.call("observe", json!({"pid": pid}));
-    assert!(!err && tree.contains("자유칸"), "{tree}");
-    let (err, out) = mcp.call(
-        "act",
-        json!({"pid": pid, "lines": "type \"자유칸\" \"\"\nwrite \"가나 plunge\""}),
-    );
-    assert!(!err, "{out}");
-    assert!(
-        out.contains("value=\"가나 plunge\""),
-        "keys posted to the pid did not land in a background Chrome field:\n{out}"
-    );
-    assert_eq!(front_pid(), front, "plunge did not give the front back");
-}
-
-#[test]
-#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
 fn a_field_the_page_resets_is_an_error_not_ok() {
     let chrome = launch("reset", FIELDS);
     let mut mcp = Mcp::start();
     let pid = chrome.pid;
+    to_front(pid);
     let (err, tree) = mcp.call("observe", json!({"pid": pid}));
     assert!(!err && tree.contains("통제칸"), "{tree}");
 
@@ -159,7 +138,7 @@ fn a_ticked_box_counts_as_a_change_and_the_plan_goes_on() {
 
 #[test]
 #[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
-fn keys_go_to_the_window_named_not_the_one_in_front() {
+fn keys_go_to_the_window_named_and_only_when_it_is_in_front() {
     let chrome = launch("window", TICKS);
     let pid = chrome.pid.to_string();
     let (ok, out) = plunge(&["act", "--pid", &pid, "--yes", "click \"새 창\""]);
@@ -175,23 +154,37 @@ fn keys_go_to_the_window_named_not_the_one_in_front() {
         );
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
-    Command::new("/usr/bin/osascript")
-        .args([
-            "-e",
-            &format!("tell application \"System Events\" to perform action \"AXRaise\" of (first window of (first process whose unix id is {pid}) whose name starts with \"plunge tick test\")"),
+    to_front(chrome.pid);
+    let raise = |title: &str| {
+        Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                &format!("tell application \"System Events\" to perform action \"AXRaise\" of (first window of (first process whose unix id is {pid}) whose name starts with \"{title}\")"),
+            ])
+            .status()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    };
+    let write = || {
+        plunge(&[
+            "act",
+            "--pid",
+            &pid,
+            "--window",
+            "둘째 창",
+            "--yes",
+            "type \"둘째칸\" \"\"",
+            "write \"창 고르기\"",
         ])
-        .status()
-        .unwrap();
-    let (ok, out) = plunge(&[
-        "act",
-        "--pid",
-        &pid,
-        "--window",
-        "둘째 창",
-        "--yes",
-        "type \"둘째칸\" \"\"",
-        "write \"창 고르기\"",
-    ]);
+    };
+    raise("plunge tick test");
+    let (ok, out) = write();
+    assert!(
+        !ok && out.contains("works only in front"),
+        "plunge switched windows by itself:\n{out}"
+    );
+    raise("둘째 창");
+    let (ok, out) = write();
     assert!(ok, "keys went to the wrong window:\n{out}");
     let (_, tree) = plunge(&["tree", "--pid", &pid, "--window", "둘째 창"]);
     assert!(tree.contains("value=\"창 고르기\""), "{tree}");
@@ -227,16 +220,14 @@ fn a_file_is_chosen_in_the_dialog_a_page_opened() {
     let (ok, out) = plunge(&["act", "--pid", &pid, "--yes", &format!("click \"{label}\"")]);
     assert!(ok || out.contains("nothing in the page changed"), "{out}");
     let front = send_to_back(chrome.pid);
-
-    let (ok, out) = plunge(&[
-        "act",
-        "--pid",
-        &pid,
-        "--yes",
-        &format!("file \"{}\"", file.display()),
-        "wait \"고른 파일 고를 파일.txt\"",
-    ]);
+    let choose = format!("file \"{}\"", file.display());
+    let wait = "wait \"고른 파일 고를 파일.txt\"";
+    let choose = || plunge(&["act", "--pid", &pid, "--yes", &choose, wait]);
+    let (ok, out) = choose();
+    assert!(!ok && out.contains("works only in front"), "{out}");
+    assert_eq!(front_pid(), front, "plunge took the front");
+    to_front(chrome.pid);
+    let (ok, out) = choose();
     std::fs::remove_dir_all(&dir).ok();
     assert!(ok, "the file was not chosen:\n{out}");
-    assert_eq!(front_pid(), front, "plunge did not give the front back");
 }

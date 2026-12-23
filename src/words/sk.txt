@@ -1,0 +1,128 @@
+word	odobrať.
+word	odoslať.
+word	odošli.
+word	odošlite.
+word	poslať.
+word	pošli.
+word	pošlite.
+word	posielať.
+word	zaplat
+word	platiť.
+word	uhradiť.
+word	splatiť.
+word	k platbe.
+word	k pokladni.
+word	do pokladne.
+word	kúpiť.
+word	kúpte.
+word	zakúpiť.
+word	objednať.
+word	objednajte.
+word	dokončiť objednávku
+word	zrušiť objednávku
+word	zverejniť.
+word	publikovať.
+word	pridať príspevok
+word	odpovedať.
+word	preposlať.
+word	odovzdať.
+word	odhlásiť.
+word	odhláste.
+word	inštalovať.
+word	odinštalovať.
+word	povoliť.
+word	povoľte.
+word	schváliť.
+word	schváľte.
+word	autorizovať.
+word	prijať.
+word	prijmite.
+word	prijímať.
+word	akceptovať.
+word	súhlasím.
+word	odoberať.
+word	na odber.
+word	zrušiť odber
+word	zrušiť predplatné
+word	predplatiť.
+word	predplaťte.
+word	darovať.
+word	daruj
+word	prispieť.
+word	previesť peniaze
+word	previesť prostriedky
+word	vybrať peniaze
+word	vložiť peniaze
+word	pridať peniaze
+word	zadať platbu
+word	do koša.
+word	^kôš$
+word	vyprázdniť.
+word	vysypať.
+word	neukladať.
+word	neuložiť.
+word	bez uloženia
+word	heslo.
+word	resetovať.
+word	reštartovať.
+word	rezervovať.
+word	zarezervovať.
+word	zahodiť.
+word	zrušiť účet
+word	zatvoriť účet
+word	odstráň
+word	vymaž
+word	zmaž
+word	potvrď
+word	nainštal
+word	vynul
+word	splaťte.
+word	zaslať.
+order	^vyčistiť všetko
+order	^vypnúť$
+order	^vypnúť mac
+order	^vypnúť počítač
+order	^pozvať.
+order	^nahradiť súbor
+order	^prepísať$
+order	^prepísať súbor
+order	^blokovať.
+order	^zablokovať.
+order	^odblokovať.
+order	^nahlásiť.
+order	^opustiť.
+order	^pripojiť sa k hovoru
+order	^zdieľať$
+order	^zdieľať obrazovku
+order	^zdieľať polohu
+order	^zastaviť zdieľanie
+order	^ukončiť zdieľanie
+order	^odmietnuť.
+order	^zamietnuť.
+order	^odvolať súhlas
+order	^vrátiť peniaze
+order	^uplatniť.
+order	^odpojiť účet
+order	^spustiť skript
+order	^obnoviť zo.
+order	^obnoviť továrenské
+order	^deaktivovať$
+order	^deaktivovať účet
+order	^požičať
+order	^hlasovať$
+order	^sledovať$
+order	^dobiť.
+order	^zavolať
+order	^založiť účet
+order	^vytvoriť účet
+order	^zaregistrovať
+order	^podpísať
+order	^predať.
+order	^podať.
+order	^zrušiť rezerváciu
+order	^pridať sa.
+order	^pokladňa$
+order	^zrušiť autorizáciu
+order	^súhlasiť.
+order	^spustiť aplikáciu
+order	^obnoviť predvolené nastavenia

@@ -1,0 +1,129 @@
+word	हटाएँ
+word	हटाएं
+word	हटायें
+word	मिटाएँ
+word	मिटाएं
+word	मिटायें
+word	इरेज़
+word	साफ़ करें
+word	निकालें
+word	रद्दी
+word	ट्रैश
+word	रिक्त करें
+word	ख़ाली करें
+word	खाली करें
+word	भेजें
+word	भेजो
+word	जवाब दें
+word	उत्तर दें
+word	फ़ॉरवर्ड
+word	फ़ॉर्वर्ड
+word	फॉरवर्ड
+word	अग्रेषित
+word	सबमिट
+word	सब्मिट
+word	जमा करें
+word	भुगतान
+word	पे करें
+word	ख़रीद
+word	खरीद
+word	ऑर्डर करें
+word	ऑर्डर दें
+word	चेकआउट
+word	चेक आउट
+word	बुक करें
+word	पैसे निकाल
+word	पैसे जोड़
+word	पैसे ट्रांसफ़र
+word	ट्रांसफ़र करें
+word	ट्रांसफर करें
+word	टॉप अप
+word	दान करें
+word	दान दें
+word	डोनेट
+word	सब्सक्राइब
+word	सदस्यता लें
+word	सदस्यता रद्द
+word	सदस्यता छोड़ें
+word	सब्सक्रिप्शन रद्द
+word	सदस्य बनें
+word	पुष्टि
+word	कन्फ़र्म
+word	कन्फर्म
+word	प्रकाशित
+word	पब्लिश
+word	पोस्ट करें
+word	साइन आउट
+word	लॉग आउट
+word	लॉगआउट
+word	इंस्टॉल
+word	इंस्टाल
+word	अनुमति दें
+word	स्वीकार करें
+word	स्वीकृत करें
+word	स्वीकृति दें
+word	मंज़ूर
+word	मंजूर
+word	अनुमोदित करें
+word	अधिकृत करें
+word	सहमत
+word	सहेजें नहीं
+word	सेव न करें
+word	सेव नहीं
+word	ख़ारिज करें
+word	खारिज करें
+word	बदलाव छोड़ें
+word	अधिलेखित
+word	ओवरराइट
+word	रीसेट
+word	फिर से शुरू
+word	रीस्टार्ट
+word	पुनः आरंभ
+word	रीबूट
+word	शट डाउन
+word	शटडाउन करें
+word	पासवर्ड
+word	खाता बंद
+word	खाता निष्क्रिय
+word	डिलीट.
+word	ऑथराइज़ करें
+word	अनसब्सक्राइब
+word	^स्वीकार$
+word	अकाउंट बंद करें
+word	न सहेजें.
+word	प्लेस करें
+word	मत सहेजें
+word	अनइंस्टॉल
+word	हटा दें
+word	मिटा दें
+order	^जवाब$
+order	^जवाब भेज
+order	^दर्ज करें$
+order	^बदलें$
+order	^आमंत्रित करें
+order	^ब्लॉक करें
+order	^अनब्लॉक
+order	^रिपोर्ट करें
+order	^छोड़ें
+order	^शामिल हों
+order	^जुड़ें
+order	^शेयर करें$
+order	^साझा करें$
+order	^अस्वीकार
+order	^निरस्त करें
+order	^धनवापसी
+order	^रिडीम
+order	^भुनाएँ
+order	^डिस्कनेक्ट
+order	^फ़ॉलो करें
+order	आमंत्रित करें$
+order	ब्लॉक करें$
+order	रिपोर्ट करें$
+order	शामिल हों$
+order	से जुड़ें$
+order	रिडीम करें$
+order	रन करें$
+order	सभी को बदलें$
+order	शेयरिंग रोकें$
+order	ऐक्सेस रद्द करें$
+order	^किराए पर लें

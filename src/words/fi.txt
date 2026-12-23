@@ -1,0 +1,129 @@
+word	poista.
+word	tyhjennä.
+word	pyyhi kaikki
+word	hävitä
+word	lähetä.
+word	lähetän
+word	maksa.
+word	maksamaan
+word	osta.
+word	ostan.
+word	viimeistele osto
+word	tilaa nyt
+word	tee tilaus
+word	vahvista.
+word	vahvistan
+word	julkaise
+word	kirjaudu ulos
+word	kirjaa ulos
+word	uloskirjau
+word	asenna.
+word	asennus.
+word	salli.
+word	sallin.
+word	anna lupa
+word	valtuuta
+word	hyväksy.
+word	hyväksyn.
+word	peru tilaus
+word	peruuta tilaus
+word	peruuta jäsenyys
+word	peru jäsenyys
+word	lopeta tilaus
+word	päätä tilaus
+word	peru varaus
+word	peruuta varaus
+word	irtisano
+word	lahjoita
+word	siirrä rahaa
+word	siirrä varoja
+word	rahansiirto
+word	tilisiirto
+word	jätä hakemus
+word	nosta rahaa
+word	nosta varoja
+word	talleta rahaa
+word	lisää rahaa
+word	lisää varoja
+word	roskakori
+word	roskiin
+word	älä tallenna
+word	älä säilytä
+word	tallentamatta
+word	salasana
+word	nollaa
+word	tehdasasetu
+word	palauta oletus
+word	käynnistä uudelleen
+word	uudelleenkäynnist
+word	varaa nyt
+word	kirjoita päälle
+word	korvaa tiedosto
+word	korvaa kaikki
+word	korvaa nykyi
+word	hylkää
+word	sulje tili
+word	lopeta tili
+word	kassalle
+word	maksuun.
+order	^tilaa.
+order	^vastaa.
+order	^vastaus$
+order	^maksu$
+order	^välitä.
+order	^nosta$
+order	^palauta.
+order	^sammuta
+order	^varaa.
+order	^kutsu.
+order	^estä$
+order	^estä käyttäjä
+order	^estä soittaja
+order	^estä lähettäjä
+order	^estä henkilö
+order	^estä kaikki
+order	^estä ja.
+order	^ilmoita$
+order	^ilmoita käyttäjä
+order	^ilmoita sisältö
+order	^ilmoita ongelma
+order	^ilmoita väärin
+order	^ilmoita asiaton
+order	^ilmoita roska
+order	^poistu$
+order	^poistu ryhmästä
+order	^poistu puhelusta
+order	^poistu kokouksesta
+order	^poistu keskustelusta
+order	^liity.
+order	^ilmoittaudu
+order	^kieltäydy
+order	^kumoa käyttö
+order	^kumoa maksu
+order	^peru käyttö
+order	^peruuta kutsu
+order	^anna oikeus
+order	^myönnä
+order	^hyvitä.
+order	^lunasta
+order	^katkaise yhteys
+order	^suorita skripti
+order	^suorita komento
+order	^vuokraa
+order	^äänestä
+order	^seuraa$
+order	^rekisteröidy
+order	^luo tili
+order	^soita.
+order	^allekirjoita
+order	^myy.
+order	^lopeta jakaminen
+order	^lopeta seuraaminen
+order	^lopeta sijainnin
+order	^lopeta puhelu
+order	^jaa$
+order	^jaa linkki
+order	^jaa sijainti
+order	^estä tämä
+order	^estä yhteystie
+order	^poisto$

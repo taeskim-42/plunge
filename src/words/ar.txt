@@ -1,0 +1,130 @@
+word	قبول
+word	تأكيد
+word	تاكيد
+word	أكد.
+word	اقبل.
+word	محو.
+word-	حذف
+word-	وإزالة
+word-	أزل.
+word-	وإرسال
+word-	أرسل.
+word-	ارسل.
+word-	الدفع.
+word-	للدفع
+word-	ادفع
+word-	سداد
+word-	شراء
+word-	اشتر.
+word-	اشتري.
+word-	إتمام الطلب
+word-	تقديم الطلب
+word-	تقديم طلب
+word-	إلغاء الطلب
+word-	اطلب.
+word-	نشر
+word-	إعادة توجيه
+word-	إعادة التوجيه
+word-	تسجيل الخروج
+word-	تسجيل خروج
+word-	سجل الخروج
+word-	الخروج من الحساب
+word-	تثبيت
+word-	سماح
+word-	اسمح
+word-	موافقة
+word-	أوافق
+word-	وافق على
+word-	القبول
+word-	تبرع
+word-	تبرّع
+word-	إلغاء الاشتراك
+word-	الغاء الاشتراك
+word-	إنهاء الاشتراك
+word-	تحويل الأموال
+word-	تحويل مبلغ
+word-	تحويل المال
+word-	سحب الأموال
+word-	سحب أموال
+word-	إيداع
+word-	إضافة أموال
+word-	شحن الرصيد
+word-	المهملات
+word-	إفراغ
+word-	عدم الحفظ
+word-	عدم حفظ
+word-	لا تحفظ
+word-	دون حفظ
+word-	كلمة السر
+word-	كلمة المرور
+word-	إعادة تعيين
+word-	إعادة التعيين
+word-	اعادة تعيين
+word-	إعادة ضبط
+word-	إعادة الضبط
+word-	إعادة التشغيل
+word-	إعادة تشغيل
+word-	أعد التشغيل
+word-	احجز
+word-	إلغاء الحجز
+word-	الكتابة فوق
+word-	تجاهل التغيير
+word-	إغلاق الحساب
+word-	إغلاق حساب
+word-	تعطيل الحساب
+word-	إلغاء الحساب
+word-	مسح كل
+word-	مسح جميع
+word-	اشترِ
+word-	إضافة مال
+word-	تحويل أموال
+word-	الإرسال الآن
+order	^إزالة
+order	^ازالة
+order	^إرسال
+order	^ارسال
+order	^مسح$
+order	^دفع.
+order	^طلب$
+order	^رد.
+order	^خروج$
+order	^الخروج$
+order	^اشتراك$
+order	^الاشتراك.
+order	^اشترك
+order	^سحب$
+order	^حجز.
+order	^ادع.
+order	^استبدال$
+order	^حظر.
+order	^إلغاء حظر
+order	^إلغاء الحظر
+order	^إبلاغ.
+order	^الإبلاغ.
+order	^مغادرة.
+order	^الانضمام.
+order	^انضم.
+order	^مشاركة$
+order	^إيقاف مشاركة
+order	^إيقاف المشاركة
+order	^رفض.
+order	^إبطال.
+order	^منح.
+order	^استرداد الأموال
+order	^تحصيل
+order	^تخويل
+order	^استعادة$
+order	^تصويت$
+order	^تقديم$
+order	^إنشاء حساب
+order	^تحويل$
+order	^مسح ال
+order	^مسح هذا
+order	^دعوة.
+order	^استبعاد$
+order	^استبعاد التغيير
+order	^استبدال ال
+order	^الرد.
+order	^التأكيد.
+order	^انضمام.
+calm	مسح الرمز

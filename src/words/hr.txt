@@ -1,0 +1,129 @@
+word	obriši
+word	briši.
+word	izbriši
+word	brisanje.
+word	ukloni.
+word	uklonite.
+word	očisti sve
+word	očisti povijest
+word	očisti podatke
+word	isprazni
+word	pošalji
+word	šalji.
+word	slanje.
+word	plati.
+word	platite.
+word	plaćanj
+word	na blagajnu
+word	kupi.
+word	kupite.
+word	kupnj
+word	naruči
+word	dovrši narudžbu
+word	otkaži narudžbu
+word	otkaži rezervaciju
+word	potvrdi
+word	objavi
+word	proslijedi
+word	odjavi
+word	odjava.
+word	instaliraj
+word	dopusti
+word	dozvoli
+word	omogući pristup
+word	autoriziraj
+word	odobri
+word	prihvati
+word	prihvaćam
+word	slažem se
+word	pristajem
+word	pretplati
+word	pretplata na
+word	otkaži pretplatu
+word	otkaži članstvo
+word	raskini
+word	doniraj
+word	donacij
+word	daruj
+word	prenesi novac
+word	prijenos novca
+word	dodaj novac
+word	uplati
+word	isplati
+word	isplata.
+word	podigni novac
+word	u smeće
+word	u otpad
+word	u koš.
+word	ne spremaj
+word	nemoj spremiti
+word	bez spremanja
+word	poništi pretplatu
+word	lozinka
+word	resetiraj
+word	tvorničke postavke
+word	ponovno pokreni
+word	ponovo pokreni
+word	ponovno uključi
+word	restartaj
+word	rezerviraj
+word	prebriši
+word	presnimi
+word	piši preko
+word	zatvori račun
+word	ukini
+word	predaj.
+word	podnesi
+word	suglasan
+word	suglasna
+order	^odgovor$
+order	^povuci pristup
+order	^povuci pozivnicu
+order	^opozovi
+order	^nazovi
+order	^blokiraj
+order	^deblokiraj
+order	^napusti
+order	^dijeli$
+order	^dijeli link
+order	^dijeli lokaciju
+order	^prestani dijeliti
+order	^zaustavi dijeljenje
+order	^zamijeni sve
+order	^zamijeni datotek
+order	^zamijeni postojeć
+order	^vrati novac
+order	^povrat novca
+order	^isključi$
+order	^isključi mac
+order	^pokreni skript
+order	^registriraj
+order	^izradi račun
+order	^stvori račun
+order	^glasaj
+order	^prati$
+order	^prestani pratiti
+order	^prodaj
+order	^prijavi problem
+order	^prijavi korisnika
+order	^prijavi zlo
+order	^prijavi prevar
+order	^deaktiviraj
+order	^odbaci.
+order	^pristupi.
+order	^pristupite.
+order	^podijeli$
+order	^podijeli s.
+order	^podijeli link
+order	^podijeli poveznicu
+order	^dijeli zaslon
+order	^odbij.
+order	^iskoristi.
+order	^iskoristite.
+order	^potpiši.
+order	^prijavi$
+order	^ovlasti ovo
+order	^odgovori
+order	^pozovi
+order	^pridruži
+order	^smeće$

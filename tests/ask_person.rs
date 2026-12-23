@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Mcp, finder_in_front, front_pid, launch, launch_url};
+use common::{Mcp, ScreenWatch, finder_in_front, front_pid, launch, launch_url, to_front};
 use serde_json::json;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -49,8 +49,10 @@ fn an_unanswered_question_ends_with_the_call_and_leaves_nothing_on_screen() {
             dialogs()
         });
         let start = Instant::now();
+        let watch = ScreenWatch::on(pid);
         let (err, out) = mcp.call("act", json!({"pid": pid, "lines": line, "deadline_s": 4}));
         let took = start.elapsed();
+        assert_eq!(watch.changes(), Vec::<String>::new());
         assert_eq!(during.join().unwrap(), 1, "the dialog never showed");
         assert_eq!(dialogs(), 0, "the dialog stayed on screen");
         println!(
@@ -66,12 +68,13 @@ fn an_unanswered_question_ends_with_the_call_and_leaves_nothing_on_screen() {
 
 #[test]
 #[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
-fn text_lands_even_when_the_question_took_the_front() {
+fn nothing_is_typed_when_the_person_left_the_app_while_asked() {
     let chrome = launch_url("askfront", "chrome://newtab");
     let answer = "/usr/bin/open -a Finder; sleep 1";
     let mut mcp = Mcp::start_with(&[("PLUNGE_CONFIRM", "person"), ("PLUNGE_CONFIRM_CMD", answer)]);
     let pid = chrome.pid;
-    let front = finder_in_front();
+    let finder = finder_in_front();
+    to_front(pid);
     let (_, tree) = mcp.call("observe", json!({"pid": pid}));
     let lines = format!(
         "click {}\nwrite \"plunge-test.example/x\"",
@@ -80,10 +83,11 @@ fn text_lands_even_when_the_question_took_the_front() {
     let (err, out) = mcp.call("act", json!({"pid": pid, "lines": lines}));
     println!("{}", out.lines().take(4).collect::<Vec<_>>().join("\n"));
     assert!(
-        !err && out.contains("value=\"plunge-test.example/x\""),
+        err && out.contains("went to the back while plunge waited")
+            && !out.contains("value=\"plunge-test.example/x\""),
         "{out}"
     );
-    assert_eq!(front_pid(), front, "plunge did not give the front back");
+    assert_eq!(front_pid(), finder, "plunge took the front back");
     let lines = format!("type {} \"plunge-test.example/y\"", address_bar(&out));
     let (err, out) = mcp.call("act", json!({"pid": pid, "lines": lines}));
     assert!(

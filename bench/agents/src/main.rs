@@ -38,9 +38,7 @@ fn tasks() -> Vec<Task> {
             name: "shop",
             page: Some("shop"),
             ask: "Search the products for \"lamp\", open \"Brass Desk Lamp\", set the quantity to 3 and press \"Add to cart\".",
-            expect: |r, _| {
-                r.is_some_and(|v| v["item"] == "Brass Desk Lamp" && v["qty"] == 3)
-            },
+            expect: |r, _| r.is_some_and(|v| v["item"] == "Brass Desk Lamp" && v["qty"] == 3),
         },
         Task {
             name: "editor",
@@ -49,7 +47,11 @@ fn tasks() -> Vec<Task> {
             expect: |r, _| {
                 r.is_some_and(|v| {
                     let body = v["body"].as_str().unwrap_or("").replace("\r\n", "\n");
-                    let lines: Vec<&str> = body.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+                    let lines: Vec<&str> = body
+                        .lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty())
+                        .collect();
                     v["title"] == "Weekly notes"
                         && lines == ["Ship the beta.", "Fix the login bug."]
                         && v["tags"] == json!(["rust", "mac"])
@@ -123,7 +125,11 @@ fn answer(mut stream: TcpStream, pages: &Path, records: &Records) {
         }
         ("GET", p) if p.starts_with("/pages/") => {
             let name = p.trim_start_matches("/pages/");
-            let safe = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') && !name.contains("..");
+            let safe = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+                && !name.contains("..");
             match std::fs::read(pages.join(if safe { name } else { "missing" })) {
                 Ok(b) => ("200 OK", "text/html; charset=utf-8", b),
                 Err(_) => ("404 Not Found", "text/plain", b"no".to_vec()),
@@ -144,18 +150,28 @@ fn bench_chrome(url: &str, profile: &Path) -> Option<i32> {
     Command::new("/usr/bin/open")
         .args(["-na", "Google Chrome", "--args"])
         .arg(format!("--user-data-dir={}", profile.display()))
-        .args(["--no-first-run", "--no-default-browser-check", "--new-window", url])
+        .args([
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-features=MacAppCodeSignClone",
+            "--new-window",
+            url,
+        ])
         .status()
         .ok()?;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
         std::thread::sleep(Duration::from_millis(300));
-        let out = Command::new("/bin/ps").args(["-axo", "pid=,command="]).output().ok()?;
+        let out = Command::new("/bin/ps")
+            .args(["-axo", "pid=,command="])
+            .output()
+            .ok()?;
         let found = String::from_utf8_lossy(&out.stdout).lines().find_map(|l| {
             let l = l.trim();
-            (l.contains(&format!("--user-data-dir={}", profile.display())) && !l.contains("--type="))
-                .then(|| l.split_whitespace().next()?.parse().ok())
-                .flatten()
+            (l.contains(&format!("--user-data-dir={}", profile.display()))
+                && !l.contains("--type="))
+            .then(|| l.split_whitespace().next()?.parse().ok())
+            .flatten()
         });
         if found.is_some() {
             std::thread::sleep(Duration::from_secs(2));
@@ -166,7 +182,10 @@ fn bench_chrome(url: &str, profile: &Path) -> Option<i32> {
 }
 
 fn screen_shared() -> bool {
-    Command::new("/usr/bin/pgrep").args(["-x", "screensharingd"]).output().is_ok_and(|o| o.status.success())
+    Command::new("/usr/bin/pgrep")
+        .args(["-x", "screensharingd"])
+        .output()
+        .is_ok_and(|o| o.status.success())
 }
 
 fn wait_alone() {
@@ -180,16 +199,30 @@ fn wait_alone() {
     }
 }
 
+const WHAT_IT_DOES: &str = "agent-bench: each run is a Claude Code session on your plan that may use one tool without asking. plunge runs with PLUNGE_CONFIRM=caller, so the agent approves risky steps itself, and it can read every open window, not only the test page. Escape twice does not stop it; Ctrl-C here does. Freefall is started and closed. What the agents saw is kept in the logs folder. Close private windows first.";
+
 fn restart_freefall() {
-    let _ = Command::new("/usr/bin/pkill").args(["-x", "Freefall"]).status();
+    let _ = Command::new("/usr/bin/pkill")
+        .args(["-x", "Freefall"])
+        .status();
     std::thread::sleep(Duration::from_secs(2));
-    let _ = Command::new("/usr/bin/open").args(["-a", "Freefall"]).status();
+    let _ = Command::new("/usr/bin/open")
+        .args(["-a", "Freefall"])
+        .status();
     std::thread::sleep(Duration::from_secs(12));
 }
 
 fn pid_named(name: &str) -> Option<i32> {
-    let out = Command::new("/usr/bin/pgrep").args(["-x", name]).output().ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().next()?.trim().parse().ok()
+    let out = Command::new("/usr/bin/pgrep")
+        .args(["-x", name])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .next()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 fn kill(pid: i32) {
@@ -209,7 +242,17 @@ struct Outcome {
 fn claude(prompt: &str, tool: &str, mcp: &Path, model: &str, log: &Path) -> Outcome {
     let claude = std::env::var("CLAUDE").unwrap_or_else(|_| "claude".into());
     let mut child = match Command::new(claude)
-        .args(["-p", "--model", model, "--output-format", "stream-json", "--verbose", "--setting-sources", "project", "--strict-mcp-config"])
+        .args([
+            "-p",
+            "--model",
+            model,
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--setting-sources",
+            "project",
+            "--strict-mcp-config",
+        ])
         .arg("--mcp-config")
         .arg(mcp)
         .args(["--allowedTools", &format!("mcp__{tool}")])
@@ -220,7 +263,15 @@ fn claude(prompt: &str, tool: &str, mcp: &Path, model: &str, log: &Path) -> Outc
     {
         Ok(c) => c,
         Err(e) => {
-            return Outcome { answer: String::new(), usage: Value::Null, duration_ms: 0, turns: 0, cost: 0.0, tool_calls: 0, error: Some(e.to_string()) };
+            return Outcome {
+                answer: String::new(),
+                usage: Value::Null,
+                duration_ms: 0,
+                turns: 0,
+                cost: 0.0,
+                tool_calls: 0,
+                error: Some(e.to_string()),
+            };
         }
     };
     if let Some(mut i) = child.stdin.take() {
@@ -231,7 +282,10 @@ fn claude(prompt: &str, tool: &str, mcp: &Path, model: &str, log: &Path) -> Outc
         let start = Instant::now();
         while start.elapsed() < RUN_LIMIT {
             std::thread::sleep(Duration::from_millis(500));
-            let alive = Command::new("/bin/kill").args(["-0", &pid.to_string()]).status().is_ok_and(|s| s.success());
+            let alive = Command::new("/bin/kill")
+                .args(["-0", &pid.to_string()])
+                .status()
+                .is_ok_and(|s| s.success());
             if !alive {
                 return false;
             }
@@ -239,16 +293,28 @@ fn claude(prompt: &str, tool: &str, mcp: &Path, model: &str, log: &Path) -> Outc
         kill(pid);
         true
     });
-    let mut out = Outcome { answer: String::new(), usage: Value::Null, duration_ms: 0, turns: 0, cost: 0.0, tool_calls: 0, error: None };
+    let mut out = Outcome {
+        answer: String::new(),
+        usage: Value::Null,
+        duration_ms: 0,
+        turns: 0,
+        cost: 0.0,
+        tool_calls: 0,
+        error: None,
+    };
     let mut file = std::fs::File::create(log).ok();
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(f) = file.as_mut() {
                 let _ = writeln!(f, "{line}");
             }
-            let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
             if v["type"] == "assistant" {
-                let uses = v["message"]["content"].as_array().map_or(0, |c| c.iter().filter(|p| p["type"] == "tool_use").count());
+                let uses = v["message"]["content"]
+                    .as_array()
+                    .map_or(0, |c| c.iter().filter(|p| p["type"] == "tool_use").count());
                 out.tool_calls += uses as u64;
             }
             if v["type"] == "result" {
@@ -272,7 +338,12 @@ fn claude(prompt: &str, tool: &str, mcp: &Path, model: &str, log: &Path) -> Outc
 
 fn tokens(u: &Value) -> (u64, u64, u64, u64) {
     let n = |k: &str| u[k].as_u64().unwrap_or(0);
-    (n("input_tokens"), n("cache_creation_input_tokens"), n("cache_read_input_tokens"), n("output_tokens"))
+    (
+        n("input_tokens"),
+        n("cache_creation_input_tokens"),
+        n("cache_read_input_tokens"),
+        n("output_tokens"),
+    )
 }
 
 fn median(mut v: Vec<f64>) -> f64 {
@@ -299,10 +370,23 @@ fn summary(rows: &[Value]) -> String {
         }
     }
     let of = |tool: &str, task: Option<&str>| -> Vec<&Value> {
-        counted.iter().copied().filter(|r| r["tool"] == tool && task.is_none_or(|t| r["task"] == t)).collect()
+        counted
+            .iter()
+            .copied()
+            .filter(|r| r["tool"] == tool && task.is_none_or(|t| r["task"] == t))
+            .collect()
     };
-    let med = |rs: &[&Value], k: &str| median(rs.iter().filter(|r| r["ok"] == true).map(|r| r[k].as_f64().unwrap_or(0.0)).collect());
-    let mut s = String::from("Medians are over successful runs.\n\n| tool | success | median time (s) | median total tokens | median fresh tokens | median output tokens | median tool calls | median cost (USD) |\n|---|---|---|---|---|---|---|---|\n");
+    let med = |rs: &[&Value], k: &str| {
+        median(
+            rs.iter()
+                .filter(|r| r["ok"] == true)
+                .map(|r| r[k].as_f64().unwrap_or(0.0))
+                .collect(),
+        )
+    };
+    let mut s = String::from(
+        "Medians are over successful runs.\n\n| tool | success | median time (s) | median total tokens | median fresh tokens | median output tokens | median tool calls | median cost (USD) |\n|---|---|---|---|---|---|---|---|\n",
+    );
     for name in &names {
         let rs = of(name, None);
         let ok = rs.iter().filter(|r| r["ok"] == true).count();
@@ -317,7 +401,11 @@ fn summary(rows: &[Value]) -> String {
             med(&rs, "cost_usd")
         );
     }
-    s += &format!("\nPer task: successes, median time (s) of successful runs.\n\n| task | {} |\n|---|{}\n", names.join(" | "), "---|".repeat(names.len()));
+    s += &format!(
+        "\nPer task: successes, median time (s) of successful runs.\n\n| task | {} |\n|---|{}\n",
+        names.join(" | "),
+        "---|".repeat(names.len())
+    );
     for task in &tasks {
         let cells: Vec<String> = names
             .iter()
@@ -338,21 +426,51 @@ fn summary(rows: &[Value]) -> String {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let opt = |k: &str, d: &str| {
-        args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| d.to_string())
+        args.iter()
+            .position(|a| a == k)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .unwrap_or_else(|| d.to_string())
     };
-    if let Some(file) = args.iter().position(|a| a == "--summary").and_then(|i| args.get(i + 1)) {
+    if let Some(file) = args
+        .iter()
+        .position(|a| a == "--summary")
+        .and_then(|i| args.get(i + 1))
+    {
         let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}"));
-        let rows: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        let rows: Vec<Value> = text
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
         print!("{}", summary(&rows));
         return;
     }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let tools: Vec<String> = opt("--tools", "plunge,freefall,deskdive").split(',').map(str::to_string).collect();
-    let only: Vec<String> = opt("--tasks", "signup,shop,editor,settings,calculator").split(',').map(str::to_string).collect();
+    let tools: Vec<String> = opt("--tools", "plunge,freefall,deskdive")
+        .split(',')
+        .map(str::to_string)
+        .collect();
+    let only: Vec<String> = opt("--tasks", "signup,shop,editor,settings,calculator")
+        .split(',')
+        .map(str::to_string)
+        .collect();
     let reps: usize = opt("--reps", "5").parse().unwrap_or(5);
     let model = opt("--model", "sonnet");
     let mcp_dir = PathBuf::from(opt("--mcp-dir", &root.join("mcp").display().to_string()));
     let out_dir = PathBuf::from(opt("--out", &root.join("results").display().to_string()));
+    if only.iter().any(|t| t == "calculator") && pid_named("Calculator").is_some() {
+        eprintln!(
+            "Calculator is open; close it first, because this benchmark ends the one it works in"
+        );
+        std::process::exit(1);
+    }
+    eprintln!("{WHAT_IT_DOES}\nPress Return to start, or Ctrl-C to stop.");
+    if std::io::stdin()
+        .read_line(&mut String::new())
+        .is_ok_and(|n| n == 0)
+    {
+        std::process::exit(1);
+    }
     std::fs::create_dir_all(out_dir.join("logs")).expect("out dir");
     let records: Records = Arc::new(Mutex::new(HashMap::new()));
     serve(root.join("pages"), records.clone());
@@ -367,13 +485,27 @@ fn main() {
                     Some(page) => {
                         let url = format!("http://127.0.0.1:{PORT}/pages/{page}.html?run={run}");
                         let pid = bench_chrome(&url, &profile);
-                        (pid, format!("The page is open in the frontmost Google Chrome window (Chrome process id {}).", pid.unwrap_or(0)))
+                        (
+                            pid,
+                            format!(
+                                "The page is open in the frontmost Google Chrome window (Chrome process id {}).",
+                                pid.unwrap_or(0)
+                            ),
+                        )
                     }
                     None => {
-                        let _ = Command::new("/usr/bin/open").args(["-a", "Calculator"]).status();
+                        let _ = Command::new("/usr/bin/open")
+                            .args(["-a", "Calculator"])
+                            .status();
                         std::thread::sleep(Duration::from_secs(2));
                         let pid = pid_named("Calculator");
-                        (pid, format!("Calculator is open in front (process id {}).", pid.unwrap_or(0)))
+                        (
+                            pid,
+                            format!(
+                                "Calculator is open in front (process id {}).",
+                                pid.unwrap_or(0)
+                            ),
+                        )
                     }
                 };
                 if tool == "freefall" && pid_named("Freefall").is_none() {
@@ -397,18 +529,43 @@ fn main() {
                 });
                 let log = out_dir.join("logs").join(format!("{run}.jsonl"));
                 let mut started = Instant::now();
-                let mut o = claude(&prompt, tool, &mcp_dir.join(format!("{tool}.json")), &model, &log);
-                if tool == "freefall" && std::fs::read_to_string(&log).is_ok_and(|l| l.contains("dry-run")) {
-                    println!("{run}: freefall was not connected (dry-run), restarting it and running again");
+                let mut o = claude(
+                    &prompt,
+                    tool,
+                    &mcp_dir.join(format!("{tool}.json")),
+                    &model,
+                    &log,
+                );
+                if tool == "freefall"
+                    && std::fs::read_to_string(&log).is_ok_and(|l| l.contains("dry-run"))
+                {
+                    println!(
+                        "{run}: freefall was not connected (dry-run), restarting it and running again"
+                    );
                     restart_freefall();
                     records.lock().expect("records").remove(&run);
                     if let Some(page) = task.page {
-                        let _ = Command::new("/usr/bin/pkill").args(["-f", "--", &format!("--user-data-dir={}", profile.display())]).status();
+                        let _ = Command::new("/usr/bin/pkill")
+                            .args([
+                                "-f",
+                                "--",
+                                &format!("--user-data-dir={}", profile.display()),
+                            ])
+                            .status();
                         std::thread::sleep(Duration::from_secs(1));
-                        let _ = bench_chrome(&format!("http://127.0.0.1:{PORT}/pages/{page}.html?run={run}"), &profile);
+                        let _ = bench_chrome(
+                            &format!("http://127.0.0.1:{PORT}/pages/{page}.html?run={run}"),
+                            &profile,
+                        );
                     }
                     started = Instant::now();
-                    o = claude(&prompt, tool, &mcp_dir.join(format!("{tool}.json")), &model, &log);
+                    o = claude(
+                        &prompt,
+                        tool,
+                        &mcp_dir.join(format!("{tool}.json")),
+                        &model,
+                        &log,
+                    );
                 }
                 let wall_ms = started.elapsed().as_millis() as u64;
                 watching.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -425,21 +582,43 @@ fn main() {
                     "total_tokens": input + created + read + output, "fresh_tokens": input + created + output,
                     "cost_usd": o.cost, "touched": touched, "error": o.error, "record": record, "answer": o.answer.chars().take(300).collect::<String>(),
                 });
-                println!("{run}: ok={ok}{} {:.1}s tokens={} calls={}", if touched { " (screen sharing was on: not counted)" } else { "" }, wall_ms as f64 / 1000.0, input + created + read + output, o.tool_calls);
-                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&results) {
+                println!(
+                    "{run}: ok={ok}{} {:.1}s tokens={} calls={}",
+                    if touched {
+                        " (screen sharing was on: not counted)"
+                    } else {
+                        ""
+                    },
+                    wall_ms as f64 / 1000.0,
+                    input + created + read + output,
+                    o.tool_calls
+                );
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&results)
+                {
                     let _ = writeln!(f, "{row}");
                 }
                 rows.push(row);
                 if let Some(pid) = cleanup {
                     kill(pid);
                 }
-                let _ = Command::new("/usr/bin/pkill").args(["-f", "--", &format!("--user-data-dir={}", profile.display())]).status();
+                let _ = Command::new("/usr/bin/pkill")
+                    .args([
+                        "-f",
+                        "--",
+                        &format!("--user-data-dir={}", profile.display()),
+                    ])
+                    .status();
                 std::thread::sleep(Duration::from_secs(2));
             }
         }
     }
     if tools.iter().any(|t| t == "freefall") {
-        let _ = Command::new("/usr/bin/pkill").args(["-x", "Freefall"]).status();
+        let _ = Command::new("/usr/bin/pkill")
+            .args(["-x", "Freefall"])
+            .status();
     }
     let table = summary(&rows);
     let _ = std::fs::write(out_dir.join("summary.md"), &table);
@@ -453,15 +632,45 @@ mod tests {
     #[test]
     fn the_judges_accept_only_the_asked_result() {
         let t = tasks();
-        let judge = |name: &str, v: Value, a: &str| (t.iter().find(|x| x.name == name).unwrap().expect)(Some(&v), a);
-        assert!(judge("signup", json!({"name":"Kim Minji","email":"minji@example.com","country":"South Korea","newsletter":true}), ""));
-        assert!(!judge("signup", json!({"name":"Kim Minji","email":"minji@example.com","country":"South Korea","newsletter":false}), ""));
+        let judge = |name: &str, v: Value, a: &str| {
+            (t.iter().find(|x| x.name == name).unwrap().expect)(Some(&v), a)
+        };
+        assert!(judge(
+            "signup",
+            json!({"name":"Kim Minji","email":"minji@example.com","country":"South Korea","newsletter":true}),
+            ""
+        ));
+        assert!(!judge(
+            "signup",
+            json!({"name":"Kim Minji","email":"minji@example.com","country":"South Korea","newsletter":false}),
+            ""
+        ));
         assert!(judge("shop", json!({"item":"Brass Desk Lamp","qty":3}), ""));
-        assert!(!judge("shop", json!({"item":"Steel Desk Lamp","qty":3}), ""));
-        assert!(judge("editor", json!({"title":"Weekly notes","body":"Ship the beta.\nFix the login bug.","tags":["rust","mac"]}), ""));
-        assert!(!judge("editor", json!({"title":"Weekly notes","body":"Ship the beta. Fix the login bug.","tags":["rust","mac"]}), ""));
-        assert!(judge("settings", json!({"email":false,"digest":true,"visibility":"Friends","dark":false,"lang":"English"}), ""));
-        assert!(!judge("settings", json!({"email":false,"digest":true,"visibility":"Friends","dark":true,"lang":"English"}), ""));
+        assert!(!judge(
+            "shop",
+            json!({"item":"Steel Desk Lamp","qty":3}),
+            ""
+        ));
+        assert!(judge(
+            "editor",
+            json!({"title":"Weekly notes","body":"Ship the beta.\nFix the login bug.","tags":["rust","mac"]}),
+            ""
+        ));
+        assert!(!judge(
+            "editor",
+            json!({"title":"Weekly notes","body":"Ship the beta. Fix the login bug.","tags":["rust","mac"]}),
+            ""
+        ));
+        assert!(judge(
+            "settings",
+            json!({"email":false,"digest":true,"visibility":"Friends","dark":false,"lang":"English"}),
+            ""
+        ));
+        assert!(!judge(
+            "settings",
+            json!({"email":false,"digest":true,"visibility":"Friends","dark":true,"lang":"English"}),
+            ""
+        ));
         assert!(judge("calculator", Value::Null, "DONE 127 × 46 = 5842"));
         assert!(!judge("calculator", Value::Null, "DONE 5841"));
     }
@@ -474,7 +683,10 @@ mod tests {
             json!({"tool":"plunge","task":"shop","ok":true,"touched":true,"wall_ms":7000,"total_tokens":70,"fresh_tokens":35,"output_tokens":7,"tool_calls":7,"cost_usd":0.7}),
         ];
         let s = summary(&rows);
-        assert!(s.contains("| plunge | 1/2 | 1.0 | 10 | 5 | 2 | 3 | 0.100 |"), "{s}");
+        assert!(
+            s.contains("| plunge | 1/2 | 1.0 | 10 | 5 | 2 | 3 | 0.100 |"),
+            "{s}"
+        );
         assert!(s.contains("| shop | 1/2, 1.0 |"), "{s}");
     }
 }

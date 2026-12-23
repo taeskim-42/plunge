@@ -242,9 +242,7 @@ pub fn transcribe_here(file: Option<&str>, locale: Option<&str>) -> Result<Strin
     autoreleasepool(|_| match file {
         Some(path) => recognize(path, locale),
         None => {
-            let dir = sys::private_dir()?;
-            let path = dir
-                .join(format!("voice-{}.wav", std::process::id()))
+            let path = sys::passing_file("voice", "wav")?
                 .to_string_lossy()
                 .to_string();
             let heard = record(&path).and_then(|_| recognize(&path, locale));

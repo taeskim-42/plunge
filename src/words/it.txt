@@ -1,0 +1,130 @@
+word	invia.
+word	inviare
+word	eliminazione.
+word	cestina.
+word	cestino.
+word	svuota
+word	acquista.
+word	acquistare
+word	acquisto.
+word	^ordina$
+word	ordina ora
+word	effettua ordine
+word	effettua l ordine
+word	completa l ordine
+word	vai alla cassa
+word	^pubblica.
+word	e pubblica.
+word	pubblicare
+word	rispondi.
+word	rispondere
+word	scollegati
+word	esci dall account
+word	esci da tutti
+word	acconsent
+word	abbonati.
+word	abbonarsi
+word	sottoscrivi
+word	disiscriv
+word	annulla iscrizione
+word	annulla l iscrizione
+word	annulla abbonamento
+word	annulla l abbonamento
+word	fai una donazione
+word	bonifico
+word	preleva
+word	non salvare
+word	senza salvare
+word	ignora modifiche
+word	annulla modifiche
+word	annulla le modifiche
+word	scarta.
+word	reinizializza.
+word	azzera.
+word	riavvia.
+word	spegni il mac
+word	spegni il computer
+word	prenota.
+word	prenotare
+order	^invita.
+word	sovrascriv
+word	disattiva account
+word	disattiva l account
+word	chiudi account
+word	chiudi l account
+word	inoltra
+word	disconnett
+word	conferm
+word	spedisci
+word	accett
+word	iscriv
+word	disdi
+word	inizializza
+word	firma ora
+word	firma il documento
+word	sono d accordo
+word	consenti.
+word	consentire
+word	cancella.
+word	cancellare
+word	approva.
+word	approvare
+word	autorizza.
+word	autorizzare
+word	rimuovi
+word	rimuovere
+order	^esci$
+order	^esci da entrambi
+order	^esci dallo store
+order	^esci dal gruppo
+order	^spegni$
+order	^condividi$
+order	^condividi la posizione
+order	^condividi lo schermo
+order	^carica$
+order	^sblocca utente
+order	^segnala.
+order	^abbandona.
+order	^unisciti.
+order	^partecipa.
+order	^rifiuta.
+order	^nega.
+order	^concedi.
+order	^revoca.
+order	^rimborsa
+order	^riscatta
+order	^scollega.
+order	^esegui$
+order	^esegui script
+order	^sostituisci$
+order	^sostituisci tutt
+order	^sostituisci il file
+order	^ripristina.
+order	^trasferisci.
+order	^deposita
+order	^aggiungi denaro
+order	^aggiungi credito
+order	^ricarica credito
+order	^noleggia
+order	^vendi.
+order	^scommetti
+order	^registrati$
+order	^crea un account
+order	^rinnova.
+order	^prova gratis
+order	^inizia la prova
+order	^interrompi condivisione
+order	^interrompi la condivisione
+order	^non condividere piu
+order	^vota$
+order	^chiama$
+order	^apri comunque
+order	^blocca.
+order	^segui$
+order	^sostituisci esistent
+order	^esegui azion
+calm	segnala un problema
+calm	ripristina dimension
+calm	ripristina la dimensione
+calm	blocca schermo
+calm	blocca proporzioni
