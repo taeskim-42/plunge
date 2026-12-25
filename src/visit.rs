@@ -79,10 +79,9 @@ pub fn may_open_in(app: &App) -> Result<(), String> {
     if !opens_behind(&running) {
         return Err(START_IT_AGAIN.into());
     }
-    match (sys::is_a_chrome_of_google(app.pid), same_as_on_disk()) {
-        (true, _) => profile_of(app).map(|_| ()),
-        (false, true) => Err(NOT_THE_REAL_ONE.into()),
-        (false, false) => Err(START_IT_AGAIN.into()),
+    match sys::runs_as_a_chrome_of_google(app.pid) {
+        true => profile_of(app).map(|_| ()),
+        false => Err(NOT_THE_REAL_ONE.into()),
     }
 }
 

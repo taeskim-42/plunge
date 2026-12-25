@@ -58,7 +58,7 @@ const SESSION_TTL: Duration = Duration::from_secs(30 * 60);
 
 const USAGE: &str = "plunge: fast computer use for macOS apps through accessibility
 
-  plunge doctor [--touch-id]   show which permissions are on, and what is still missing
+  plunge doctor [--all] [--touch-id]   start here: says what to turn on and how to add plunge to your agent (--all: also what only run, listen and serve use)
   plunge --version
   plunge tree  --app NAME | --pid N [--window TITLE] [--repeat N]
   plunge act   --app NAME | --pid N [--window TITLE] [--yes] [--deadline SECS] 'click @search-button' ['type @f \"x\"' ...]
@@ -129,6 +129,9 @@ fn usage_of(sub: &str) -> String {
 
 fn target(args: &mut Args) -> Result<App, String> {
     mcp::may_work()?;
+    if let Some(missing) = apps::told_what_is_missing() {
+        eprintln!("plunge: {missing}");
+    }
     let pid = match (args.value("--pid"), args.value("--app")) {
         (Some(p), _) => p.parse().map_err(|_| "bad --pid")?,
         (None, Some(name)) => apps::find(&name)?,
@@ -182,53 +185,100 @@ fn doctor(mut args: Args) -> Result<(), String> {
         println!("Touch ID: confirmed");
         return Ok(());
     }
-    println!("plunge {}", env!("CARGO_PKG_VERSION"));
-    let holder = sys::permission_holder();
-    let path = sys::permission_holder_path().unwrap_or_default();
-    let ready = ax::trusted() && !ax::screen_locked();
-    match (ready, ax::trusted(), sys::sandboxed()) {
-        (true, ..) => println!("ready: tree, act and mcp --here work when {holder} starts plunge"),
-        (_, false, true) => println!(
-            "cannot tell: this shell runs in a sandbox (Codex and some agents do that), which hides the permission; let the agent call plunge's observe tool instead"
-        ),
-        (_, false, false) => println!(
-            "not ready: turn on {holder} {}. If it is not in the list, add {path} with the + button",
-            sys::ACCESSIBILITY_PAGE
-        ),
-        _ => println!("not ready: {}", ax::LOCKED),
+    let shows_all = args.flag("--all");
+    let health = Health {
+        trusted: ax::trusted(),
+        locked: ax::screen_locked(),
+        sandboxed: sys::sandboxed(),
+        takes_pictures: unsafe { ffi::CGPreflightScreenCaptureAccess() },
+        holder: sys::permission_holder(),
+        path: sys::permission_holder_path().unwrap_or_default(),
+        others: other_versions(),
+        missing: apps::told_what_is_missing(),
+        packaged: sys::packaged(),
+    };
+    health.lines().iter().for_each(|line| println!("{line}"));
+    if sys::may_respawn_as_app()
+        && let Err(e) = allow(true)
+    {
+        println!("Plunge.app: {e}");
     }
-    for (path, version) in other_versions() {
-        println!(
-            "another plunge: {} is {version}. Remove it (a cargo copy: cargo uninstall plunge), take it out of the list on the permission page if it is there, and set up the agent again if it was set up with that path",
-            path.display()
-        );
+    match shows_all {
+        true => for_the_model_commands(),
+        false => {
+            println!("{ONLY_WITH_ALL}");
+            Ok(())
+        }
     }
-    if ax::trusted() || !sys::sandboxed() {
-        println!(
-            "accessibility for tree, act and mcp --here: {}",
-            permission(ax::trusted(), &holder, "on the page named above")
-        );
-        println!(
-            "screen recording for the same (optional, for pictures): {}",
-            permission(
-                unsafe { ffi::CGPreflightScreenCaptureAccess() },
-                &holder,
-                SCREEN_PAGE
+}
+
+const ONLY_WITH_ALL: &str = "(plunge doctor --all also checks what only plunge run, listen and serve use, and sends the model you set up for them three short requests)";
+
+struct Health {
+    trusted: bool,
+    locked: bool,
+    sandboxed: bool,
+    takes_pictures: bool,
+    holder: String,
+    path: String,
+    others: Vec<(PathBuf, String)>,
+    missing: Option<String>,
+    packaged: bool,
+}
+
+impl Health {
+    fn state(&self) -> String {
+        let Health { holder, path, .. } = self;
+        match (self.trusted, self.locked, self.sandboxed) {
+            (true, false, _) => format!("ready: plunge can use your apps when {holder} starts it"),
+            (true, true, _) => format!("not ready: {}", ax::LOCKED),
+            (false, _, true) => "cannot tell: this shell runs in a sandbox (Codex and some agents do that), which hides the permission; let the agent call plunge's observe tool instead".into(),
+            (false, _, false) => format!(
+                "not ready: turn on {holder} {}. If it is not in the list, add {path} with the + button",
+                sys::ACCESSIBILITY_PAGE
+            ),
+        }
+    }
+
+    fn next(&self) -> Option<String> {
+        let here = match self.packaged {
+            true => "",
+            false => " --here",
+        };
+        self.trusted.then(|| {
+            format!("next, if your agent does not have plunge yet: {}{here}   (this is for Claude Code; for others see https://github.com/taeskim-42/plunge#others)", mcp::ADD_TO_CLAUDE_CODE)
+        })
+    }
+
+    fn lines(&self) -> Vec<String> {
+        let others = self.others.iter().map(|(path, version)| {
+            format!(
+                "another plunge: {} is {version}. Remove it (a cargo copy: cargo uninstall plunge), take it out of the list on the permission page if it is there, and set up the agent again if it was set up with that path",
+                path.display()
             )
-        );
+        });
+        let pictures = (self.trusted && !self.takes_pictures).then(|| {
+            let page = permission(false, &self.holder, SCREEN_PAGE);
+            format!(
+                "screen recording, only needed for pictures of apps that show little text: {page}"
+            )
+        });
+        let version = format!("plunge {}", env!("CARGO_PKG_VERSION"));
+        [version, self.state()]
+            .into_iter()
+            .chain(others)
+            .chain(self.missing.clone())
+            .chain(pictures)
+            .chain(self.next())
+            .collect()
     }
-    match (sys::packaged(), sys::may_respawn_as_app()) {
-        (true, true) => {
-            if let Err(e) = allow(true) {
-                println!("Plunge.app: {e}");
-            }
-        }
-        (false, _) => {
-            println!("Plunge.app: not installed, so every command uses the permissions above")
-        }
-        _ => {}
-    }
+}
+
+fn for_the_model_commands() -> Result<(), String> {
     println!("only for plunge run, listen and serve:");
+    if !sys::packaged() {
+        println!("Plunge.app: not installed, so every command uses the permission above");
+    }
     println!("signature: {}", signing_note());
     match keychain::available() {
         Ok(()) => println!(
@@ -378,11 +428,7 @@ fn check_indexes(app: &App, lines: &str, seen: &ax::Snapshot) -> Result<(), Stri
 
 fn only_commands(lines: &str) -> Result<(), String> {
     let given: Vec<&str> = lines.lines().filter(|l| !l.trim().is_empty()).collect();
-    let unknown: Vec<String> = given
-        .iter()
-        .filter(|l| plan::parse(l).is_none())
-        .map(|l| format!("{:?}", guard::clean(l.trim(), 80)))
-        .collect();
+    let unknown: Vec<String> = given.iter().filter_map(|l| plan::why_not(l)).collect();
     match (given.is_empty(), unknown.is_empty()) {
         (true, _) => Err("nothing to do; give at least one line, for example 'click \"7\"' (plunge act --help lists them)".into()),
         (_, false) => Err(format!(
@@ -1061,6 +1107,12 @@ fn listen(mut args: Args) -> Result<(), String> {
     main_thread::work_beside(move || run(args), finish)
 }
 
+fn rule_set_here(is_set: impl Fn(&str) -> bool) -> Option<&'static str> {
+    ["PLUNGE_NOT_IN", "PLUNGE_NEVER"]
+        .into_iter()
+        .find(|name| is_set(name))
+}
+
 fn run(mut args: Args) -> Result<(), String> {
     let local = args.flag("--local");
     let pid = args.value("--pid");
@@ -1074,7 +1126,13 @@ fn run(mut args: Args) -> Result<(), String> {
         return Err("give a task".into());
     }
     let secs = deadline.as_deref().and_then(|d| d.parse::<u64>().ok());
-    if !local {
+    let own_rule = rule_set_here(|name| std::env::var_os(name).is_some());
+    if let Some(name) = own_rule.filter(|_| !local) {
+        eprintln!(
+            "plunge: {name} is set here, and plunge serve would not know it, so this task does not go through plunge serve"
+        );
+    }
+    if !local && own_rule.is_none() {
         if yes {
             eprintln!(
                 "plunge: --yes is ignored when plunge serve runs the task; start it with plunge serve --yes instead"
@@ -1470,6 +1528,108 @@ fn finish(result: Result<(), String>) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn health(trusted: bool) -> Health {
+        Health {
+            trusted,
+            locked: false,
+            sandboxed: false,
+            takes_pictures: false,
+            holder: "Terminal".into(),
+            path: "/System/Applications/Utilities/Terminal.app".into(),
+            others: Vec::new(),
+            missing: None,
+            packaged: false,
+        }
+    }
+
+    #[test]
+    fn a_rule_of_the_person_is_not_lost_on_the_way_to_plunge_serve() {
+        assert_eq!(rule_set_here(|_| false), None);
+        assert_eq!(rule_set_here(|n| n == "PLUNGE_NEVER"), Some("PLUNGE_NEVER"));
+        assert_eq!(rule_set_here(|_| true), Some("PLUNGE_NOT_IN"));
+    }
+
+    #[test]
+    fn a_newcomer_reads_one_state_and_what_to_do_next() {
+        let only_for_some = ["model", "signature", "login", "Touch ID", "OFF"];
+        for (trusted, says) in [(false, "not ready: turn on Terminal"), (true, "ready: ")] {
+            let lines = health(trusted).lines();
+            assert!(lines.len() <= 4, "{lines:?}");
+            assert!(lines[1].starts_with(says), "{}", lines[1]);
+            for word in only_for_some {
+                assert!(!lines.iter().any(|l| l.contains(word)), "{word}: {lines:?}");
+            }
+        }
+        let opens_the_page = "open \"x-apple.systempreferences:";
+        assert!(health(false).lines()[1].contains(opens_the_page));
+        let next = health(true).next().unwrap();
+        assert!(next.contains(mcp::ADD_TO_CLAUDE_CODE) && next.contains(" --here"));
+        assert_eq!(health(false).next(), None, "one thing at a time");
+    }
+
+    fn settings_in(text: &str) -> Vec<String> {
+        text.split(|c: char| !(c.is_ascii_uppercase() || c == '_'))
+            .filter(|w| w.starts_with("PLUNGE_") && w.len() > "PLUNGE_".len())
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn every_line_of_the_list_of_screen_tests_names_a_test() {
+        let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let list = std::fs::read_to_string(tests.join("screen/list.txt")).unwrap();
+        for line in list.lines().filter(|l| !l.starts_with("units")) {
+            let (file, name) = line.split_once(' ').unwrap();
+            let source = std::fs::read_to_string(tests.join(format!("{file}.rs"))).unwrap();
+            assert!(source.contains(&format!("fn {name}()")), "{line}");
+        }
+    }
+
+    #[test]
+    fn every_readme_calls_the_buttons_as_the_question_does() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (language, names) in say::names_of_the_buttons() {
+            let file = match language {
+                "en" => "README.md".to_string(),
+                "zh" => "docs/i18n/README.zh-CN.md".to_string(),
+                "pt" => "docs/i18n/README.pt-BR.md".to_string(),
+                "zh-Hant" => continue,
+                other => format!("docs/i18n/README.{other}.md"),
+            };
+            let text = std::fs::read_to_string(here.join(&file)).unwrap();
+            for name in names {
+                assert!(text.contains(&format!("**{name}")), "{name}: {file}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_readme_gives_the_same_command_as_the_program() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let translated = std::fs::read_dir(here.join("docs/i18n")).unwrap().flatten();
+        let all = translated.map(|f| f.path()).chain([here.join("README.md")]);
+        let command = format!("{} --here", mcp::ADD_TO_CLAUDE_CODE);
+        let sources = std::fs::read_dir(here.join("src")).unwrap().flatten();
+        let rust = sources.filter_map(|f| std::fs::read_to_string(f.path()).ok());
+        let program: String = rust.collect();
+        let mut read = 0;
+        for file in all.filter(|f| f.extension().is_some_and(|e| e == "md")) {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.contains(&command), "{}", file.display());
+            assert!(text.contains("plunge doctor --all"), "{}", file.display());
+            let tag = format!("--tag v{} plunge", env!("CARGO_PKG_VERSION"));
+            for line in text.lines().filter(|l| l.contains("cargo install")) {
+                let is_right = !line.contains("--tag") || line.contains(&tag);
+                assert!(is_right, "{line}: {}", file.display());
+            }
+            for setting in settings_in(&text) {
+                assert!(program.contains(&setting), "{setting}: {}", file.display());
+            }
+            read += 1;
+        }
+        assert_eq!(read, 9);
+    }
 
     fn args(given: &[&str]) -> Args {
         Args {

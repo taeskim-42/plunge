@@ -67,48 +67,48 @@ impl Ask<'_> {
     }
 
     fn prompt(&self) -> String {
+        self.prompt_in(say::here())
+    }
+
+    fn prompt_in(&self, there: say::Language) -> String {
+        let say = |what: &str, parts: &[&str]| say::of_a_secret_in(there, what, parts);
         let checked = match self.verified {
-            Some(browser) => {
-                format!("https, reported by {browser}; the browser was checked, the site was not")
-            }
-            None => "reported by the app, NOT checked".to_string(),
+            Some(browser) => say("checked", &[browser]),
+            None => say("unchecked", &[]),
         };
         let site = match (self.page, self.host()) {
             (Some(_), Some(host)) => {
                 let shown = guard::show_host(&self.site().unwrap_or(host));
+                let shown = format!("{shown} ({checked})");
                 match self.top_site {
-                    Some(top) if Some(top.to_string()) != self.site() => format!(
-                        "{shown} ({checked}), inside a frame on {}",
-                        guard::show_host(top)
-                    ),
-                    _ => format!("{shown} ({checked})"),
+                    Some(top) if Some(top.to_string()) != self.site() => {
+                        say("frame", &[&shown, &guard::show_host(top)])
+                    }
+                    _ => shown,
                 }
             }
             (Some(page), None) => guard::clean(page, 60),
-            (None, _) => "not a web page".into(),
+            (None, _) => say("no page", &[]),
         };
-        let kind = if self.secure_field {
-            "hidden field"
-        } else {
-            "ORDINARY field: what you type stays visible on screen"
+        let kind = match self.secure_field {
+            true => say("hidden", &[]),
+            false => say("open", &[]),
         };
-        let signed = self
-            .signer
-            .map_or("signature not verified".to_string(), |s| {
-                format!("signed by {}", guard::clean(s, 80))
-            });
-        let warning = self.risk.map_or(String::new(), |r| {
-            format!(
-                "\nWARNING: other programs may read what you type here: {}",
-                guard::clean(r, 100)
-            )
-        });
-        format!(
-            "App: {} ({signed})\nSite: {site}\nField: {} ({kind})\nNote written by the model, not checked: {}{warning}",
-            guard::clean(&sys::bundle_of(self.app_path), 120),
-            guard::clean(self.field, 40),
-            guard::clean(self.purpose, 60)
-        )
+        let signer = self.signer.map(|s| guard::clean(s, 80));
+        let bundle = guard::clean(&sys::bundle_of(self.app_path), 120);
+        let note = guard::clean(self.purpose, 60);
+        let risk = self.risk.map(|r| guard::clean(r, 100));
+        let lines = [
+            Some(say(
+                "app",
+                &[&bundle, &say::signed_in(there, signer.as_deref())],
+            )),
+            Some(say("site", &[&site])),
+            Some(say("field", &[&guard::clean(self.field, 40), &kind])),
+            Some(say("note", &[&note])),
+            risk.map(|r| say("warning", &[&r])),
+        ];
+        lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
     }
 }
 
@@ -245,31 +245,39 @@ fn osascript(lines: &[&str], args: &[String]) -> Command {
 }
 
 fn mac_dialog(ask: &Ask, can_save: bool, limit: Duration) -> Result<(Secret, bool), String> {
-    let buttons = if can_save {
-        "{\"Cancel\", \"Enter and save\", \"Enter\"}"
-    } else {
-        "{\"Cancel\", \"Enter\"}"
+    let button = |what| say::of_a_secret(what, &[]);
+    let (cancel, enter, save) = (button("cancel"), button("enter"), button("save"));
+    let buttons = match can_save {
+        true => {
+            "buttons {item 3 of argv, item 5 of argv, item 4 of argv} default button 3 cancel button 1"
+        }
+        false => "buttons {item 3 of argv, item 4 of argv} default button 2 cancel button 1",
     };
     let ask_line = format!(
-        "set r to display dialog (item 1 of argv) default answer \"\" with hidden answer with title \"plunge\" buttons {buttons} default button \"Enter\" giving up after (item 2 of argv as integer)"
+        "set r to display dialog (item 1 of argv) default answer \"\" with hidden answer with title \"plunge\" {buttons} giving up after (item 2 of argv as integer)"
     );
     let script = [
         "on run argv",
         ask_line.as_str(),
         "if gave up of r then error number -128",
-        "return (button returned of r) & linefeed & (text returned of r)",
+        "if button returned of r is item 3 of argv then error number -128",
+        "set b to \"enter\"",
+        "if button returned of r is item 5 of argv then set b to \"save\"",
+        "return b & linefeed & (text returned of r)",
         "end run",
     ];
-    let note = if can_save {
-        "\n\"Enter and save\" keeps it in your Keychain for this exact site only; plunge asks for Touch ID before it uses it."
-    } else {
-        ""
+    let note = match can_save {
+        true => format!("\n{}", say::of_a_secret("keeps", &[&save])),
+        false => String::new(),
     };
     let command = osascript(
         &script,
         &[
             format!("{}{note}", ask.prompt()),
             limit.as_secs().max(1).to_string(),
+            cancel,
+            enter,
+            save,
         ],
     );
     let (secret, save) =
@@ -399,11 +407,35 @@ mod tests {
             Some("https://nid.naver.com/x"),
             "Apple ID\npassword\u{1b}[31m",
         )
-        .prompt();
+        .prompt_in(0);
         assert!(p.contains("Site: nid.naver.com [site: naver.com] (https, reported by Safari; the browser was checked, the site was not)"));
         assert!(p.contains("App: /Applications/Safari.app (signed by Software Signing)"));
         assert!(!p.contains('\u{1b}'));
         assert!(p.contains("not checked: Apple ID password"));
+    }
+
+    #[test]
+    fn the_password_dialog_names_app_site_and_field_in_every_language() {
+        for there in 0..say::HOW_MANY {
+            let mut asked = ask(Some("https://nid.naver.com/x"), "my note");
+            asked.risk = Some("remote debugging");
+            asked.top_site = Some("evil.example");
+            let p = asked.prompt_in(there);
+            for shown in [
+                "/Applications/Safari.app",
+                "Software Signing",
+                "nid.naver.com",
+                "evil.example",
+                "Safari",
+                "my note",
+                "remote debugging",
+                asked.field,
+            ] {
+                assert!(p.contains(shown), "language {there} lost {shown}: {p}");
+            }
+            assert_eq!(p.lines().count(), 5, "{p}");
+            assert!(!p.contains(['{', '}']), "{p}");
+        }
     }
 
     #[test]

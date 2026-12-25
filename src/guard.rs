@@ -250,6 +250,49 @@ pub fn not_a_login_secret(s: &str) -> bool {
     NOT_A_LOGIN_SECRET.iter().any(|w| t.contains(w))
 }
 
+pub fn is_a_login_secret(names: &str) -> bool {
+    const WORDS: [&str; 3] = ["pin", "tan", "otp"];
+    const CODES: [&str; 13] = [
+        "one-time",
+        "verification code",
+        "authentication code",
+        "인증번호",
+        "인증 번호",
+        "認証コード",
+        "確認コード",
+        "验证码",
+        "驗證碼",
+        "codigo de verificacion",
+        "codigo de verificacao",
+        "code de verification",
+        "bestatigungscode",
+    ];
+    let folded = squash(names);
+    let mut words = folded.split(|c: char| !c.is_alphanumeric());
+    password_label(names)
+        || CODES.iter().any(|w| folded.contains(w))
+        || words.any(|w| WORDS.contains(&w))
+}
+
+pub fn asks_for_a_code(names: &str) -> bool {
+    const CODES: [&str; 12] = [
+        "2fa",
+        "totp",
+        "one time",
+        "onetime",
+        "verify",
+        "digit code",
+        "passcode",
+        "authenticat",
+        "인증",
+        "認証",
+        "验证",
+        "驗證",
+    ];
+    let folded = squash(names);
+    not_a_login_secret(names) || sensitive_label(names) || CODES.iter().any(|w| folded.contains(w))
+}
+
 pub fn sensitive_label(s: &str) -> bool {
     let t = squash(s);
     SENSITIVE.iter().any(|w| t.contains(w))
@@ -899,6 +942,19 @@ impl Target {
     }
 }
 
+fn as_a_browser_reads(written: &str) -> String {
+    let decoded = percent_decoded(written);
+    let shown = decoded.replace(['\u{ad}', '\u{200b}', '\u{2060}', '\u{feff}'], "");
+    let plain = crate::cf::same_letters(&shown)
+        .to_lowercase()
+        .replace('\u{3002}', ".");
+    let is_new = |sign: char| plain.contains(sign) && !decoded.contains(sign);
+    match "/\\?#:".chars().any(is_new) {
+        true => decoded,
+        false => plain,
+    }
+}
+
 fn authority_parts(authority: &str) -> (Option<String>, Option<u16>, bool) {
     let userinfo = authority.contains('@');
     let hostport = authority.rsplit('@').next().unwrap_or("");
@@ -1131,7 +1187,7 @@ fn first_word_as_a_target(flat: &str) -> Option<Target> {
     }
     if let Some((scheme, rest)) = scheme_of(token) {
         let (host, port, userinfo) = match matches!(scheme, "http" | "https") {
-            true => authority_parts(&percent_decoded(
+            true => authority_parts(&as_a_browser_reads(
                 rest.trim_start_matches(['/', '\\'])
                     .split(['/', '\\', '?', '#'])
                     .next()
@@ -1147,7 +1203,7 @@ fn first_word_as_a_target(flat: &str) -> Option<Target> {
         });
     }
     let raw_authority = token.split(['/', '\\', '?', '#']).next().unwrap_or("");
-    let decoded = percent_decoded(raw_authority);
+    let decoded = as_a_browser_reads(raw_authority);
     let authority = decoded.as_str();
     let in_a_host = |c: char| c.is_ascii_alphanumeric() || ".-:_[]%".contains(c) || !c.is_ascii();
     let hostlike = !raw_authority.is_empty()
@@ -1225,7 +1281,10 @@ pub fn named_site(url: &str) -> Option<String> {
 }
 
 pub fn show_host(host: &str) -> String {
-    let host = clean(host, 400);
+    let joined = host
+        .replace('\u{200c}', "[zwnj]")
+        .replace('\u{200d}', "[zwj]");
+    let host = clean(&joined, 400);
     let chars: Vec<char> = host.chars().collect();
     let tail = if chars.len() > 60 {
         format!("…{}", chars[chars.len() - 60..].iter().collect::<String>())
@@ -1572,6 +1631,51 @@ mod tests {
         ] {
             assert!(!is_named_as_a_search(value), "{value}");
         }
+    }
+
+    #[test]
+    fn a_site_is_read_as_a_browser_reads_it() {
+        for written in [
+            "https://evil.example/x",
+            "https://evil%EF%BC%8Eexample/x",
+            "https://evil%E2%80%A4example/x",
+            "https://evil\u{2024}example/x",
+            "https://evil\u{fe52}example/x",
+            "https://evil%E3%80%82example/x",
+            "https://\u{ff45}vil.ex\u{ff41}mple/x",
+            "https://EVIL.EXAMPLE/x",
+            "https://evil.exam\u{ad}ple/x",
+            "https://e\u{200b}vil.example/x",
+            "evil%EF%BC%8Eexample/x",
+            "evil\u{2024}example",
+        ] {
+            assert_eq!(
+                url_host(written).as_deref(),
+                Some("evil.example"),
+                "{written:?}"
+            );
+        }
+        let behind = "https://bank.example%EF%BC%8Eevil.example/login";
+        let shown = show_host(&url_host(behind).unwrap());
+        assert_eq!(shown, "bank.example.evil.example [site: evil.example]");
+        let joined = |sign: &str| url_host(&format!("https://نام{sign}ه.example/"));
+        let shown = ["", "\u{200c}", "\u{200d}"].map(|sign| show_host(&joined(sign).unwrap()));
+        assert!(
+            shown[0] != shown[1] && shown[1] != shown[2] && shown[0] != shown[2],
+            "{shown:?}"
+        );
+        let slash = "https://bank.example\u{ff0f}login.evil.example/";
+        let host = url_host(slash).unwrap_or_default();
+        assert_ne!(host, "bank.example", "{slash:?}");
+        assert!(
+            url_target("https://bank.example\u{ff20}evil.example/")
+                .unwrap()
+                .userinfo
+        );
+        assert_eq!(
+            url_host("https://münchen.example/").as_deref(),
+            Some("münchen.example")
+        );
     }
 
     #[test]
@@ -2400,6 +2504,63 @@ mod tests {
             "검색",
         ] {
             assert!(!sensitive_label(label), "{label}");
+            assert!(!asks_for_a_code(label), "{label}");
+        }
+        for name in [
+            "Authentication code app_totp",
+            "one-time-code",
+            "otp_input",
+            "Enter the 6-digit code",
+            "Verify your phone",
+            "인증번호 6자리",
+            "본인인증 코드",
+            "認証コード",
+            "验证码",
+            "Código de verificación",
+            "Bestätigungscode",
+            "Code de vérification",
+            "Код из SMS",
+        ] {
+            assert!(asks_for_a_code(name), "{name}");
+        }
+        for secret in [
+            "Password",
+            "PIN",
+            "Your PIN code",
+            "OTP",
+            "인증번호 6자리",
+            "验证码",
+            "TAN",
+        ] {
+            assert!(is_a_login_secret(secret), "{secret}");
+        }
+        for shown in [
+            "IBAN",
+            "Account number",
+            "계좌번호",
+            "Card number",
+            "카드 번호",
+            "Phone",
+            "전화번호",
+            "Pinned note",
+            "Shipping",
+            "Tango",
+            "Código postal",
+            "口座番号",
+        ] {
+            assert!(
+                !is_a_login_secret(shown),
+                "{shown} must be seen before money goes there"
+            );
+        }
+        for name in [
+            "Username",
+            "Email",
+            "Leave a comment",
+            "댓글 쓰기",
+            "What's on your mind?",
+        ] {
+            assert!(!asks_for_a_code(name), "{name}");
         }
         assert_eq!(clean("a\u{202E}b\u{2028}c", 10), "a b c");
         assert_eq!(

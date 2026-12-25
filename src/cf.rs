@@ -147,6 +147,13 @@ pub fn unseen(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
+pub fn same_letters(text: &str) -> String {
+    match text.is_ascii() {
+        true => text.to_string(),
+        false => normalized(text, FORM_KC),
+    }
+}
+
 pub fn compatible(text: &str) -> String {
     let shown: String = text.chars().filter(|c| !unseen(*c)).collect();
     match shown.is_ascii() {

@@ -676,7 +676,7 @@ unsafe fn icon() -> Option<Retained<AnyObject>> {
     }
 }
 
-const PANEL_WIDTH: f64 = 440.0;
+const PANEL_WIDTH: f64 = 470.0;
 const MARGIN: f64 = 18.0;
 const TEXT_LEFT: f64 = 76.0;
 const LONGEST_TEXT: f64 = 400.0;
@@ -1595,6 +1595,32 @@ fn answer_to(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn in_bold(text: &str) -> f64 {
+        unsafe {
+            let font: Retained<AnyObject> =
+                msg_send![class("NSFont"), boldSystemFontOfSize: 13.0f64];
+            let looks: Retained<AnyObject> = msg_send![class("NSDictionary"), dictionaryWithObject: &*font, forKey: &*ns_string("NSFont")];
+            let size: Size = msg_send![&*ns_string(text), sizeWithAttributes: &*looks];
+            size.w
+        }
+    }
+
+    #[test]
+    fn the_buttons_of_every_language_fit_into_the_question() {
+        const AROUND_A_LABEL: f64 = 4.0;
+        for buttons in crate::say::buttons_of_every_language() {
+            let deny = deny_title(buttons.deny, Duration::from_secs(90));
+            let named = [
+                (Button::Deny, deny.as_str()),
+                (Button::Allow, buttons.once),
+                (Button::GoOn, buttons.go_on),
+            ];
+            let wide = named.map(|(which, name)| (which, in_bold(name) + AROUND_A_LABEL));
+            let first = places(&wide)[0].1.origin.x;
+            assert!(first >= MARGIN - 1.0, "{} starts at {first}", buttons.go_on);
+        }
+    }
 
     #[test]
     fn screen_and_accessibility_coordinates_meet() {

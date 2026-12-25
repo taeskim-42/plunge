@@ -690,6 +690,35 @@ fn a_page_of_plunge_stays_while_they_use_a_field_in_it() {
 }
 
 #[test]
+#[ignore = "clicks once into a real Chrome of the test like a person and goes to another app; run with cargo test --release -- --ignored --test-threads=1"]
+fn a_page_stays_after_one_click_that_only_brought_the_browser_forward() {
+    let chrome = site("once");
+    fills_the_screen(&chrome);
+    let pid = chrome.pid;
+    let port = serve();
+    let mut mcp = Mcp::start();
+    finder_in_front();
+    let field = json!(format!("http://127.0.0.1:{port}/field"));
+    let (err, out) = act(&mut mcp, pid, &format!("visit {field}"));
+    assert!(!err, "{out}");
+    click_from(a_free_point_of(&chrome), LIKE_HARDWARE, pid);
+    until("the click did not bring the browser forward", || {
+        front_pid() == pid
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    println!("the keyboard is in: {}", keyboard_in(pid));
+    finder_in_front();
+    let elsewhere = json!(format!("http://127.0.0.1:{port}/own"));
+    let (err, out) = act(&mut mcp, pid, &format!("visit {elsewhere}"));
+    let kept = err && out.contains("typing in plunge's page themselves");
+    assert!(kept, "it left the page whose field they had clicked: {out}");
+    the_person_comes_to(&chrome);
+    std::thread::sleep(Duration::from_secs(2));
+    let front = tab_in_front(pid);
+    assert!(front.contains("field page"), "covered: {front}");
+}
+
+#[test]
 #[ignore = "lets two plunges work in one real Chrome of the test; run with cargo test --release -- --ignored --test-threads=1"]
 fn two_plunges_take_turns_in_one_browser() {
     let chrome = site("two");

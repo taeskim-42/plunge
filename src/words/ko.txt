@@ -816,3 +816,119 @@ calm-	창 다시 열기
 calm-	^병합하고 가운데 맞춤$
 calm-	^병합하고 가운데맞춤$
 calm-	^병합하고 가운데로$
+order-	환불 생성$
+order-	환불 처리$
+order-	환불 처리하
+order-	환불처리$
+order-	환불 실행$
+order-	환불 진행$
+order-	환불 만들기$
+order-	환불 완료로 표시$
+order-	발송 완료로 표시$
+order-	배송 완료로 표시$
+order-	크레딧 지급$
+order-	크레딧 추가$
+order-	적립금 지급$
+order-	포인트 지급$
+order-	쿠폰 지급$
+order-	상품권 지급$
+order-	익명화$
+order-	익명화하
+order-	공개 전환$
+order-	판매 시작하기$
+order-	판매 중지하기$
+order-	오프라인으로 전환$
+order-	비밀키 생성$
+order-	비밀 키 생성$
+order-	새 키 생성$
+order-	토큰 생성$
+order-	취소를 요청
+order-	출고 처리$
+order-	발송 처리$
+order-	배송 처리$
+order-	무효 처리$
+order-	플러그인 활성화$
+order-	확장 프로그램 활성화$
+order-	api 키 생성$
+order-	api 키 만들기$
+order-	토큰 만들기$
+order-	가져오기 중지$
+order-	계약 철회$
+order-	상품 가져오기$
+order-	고객 가져오기$
+order-	상품 공개
+order-	청구서로 변환$
+order-	인보이스로 변환$
+order-	체험 취소$
+order-	체험 취소하기$
+order-	크레딧 적용$
+order-	발송됨으로 표시$
+order-	문서에 서명$
+order-	계약서에 서명$
+order-	살게요$
+order-	지울게요$
+order-	후원할게요$
+order-	초대할게요$
+order-	그만두기$
+order-	돈 내기$
+order-	지불하기$
+order-	올릴게요$
+order-	환불할게요$
+order-	답글 달기$
+order-	공유할게요$
+order-	사인하기$
+order-	서명합니다$
+order-	체험 시작하기$
+order-	가입할게요$
+act-	생성$
+act-	생성하기$
+act-	만들기$
+act-	적용$
+act-	적용하기$
+act-	처리$
+act-	처리하기$
+act-	변환$
+act-	변환하기$
+act-	전환$
+act-	변경$
+act-	변경하기$
+act-	추가$
+act-	추가하기$
+act-	지급$
+act-	정산$
+act-	정산하기$
+act-	마감$
+act-	마감하기$
+act-	검증$
+act-	검증하기$
+act-	취소하기$
+act-	거절$
+act-	갱신$
+act-	작성$
+act-	작성하기$
+act-	역처리$
+thing-	청구서
+thing-	인보이스
+thing-	계산서
+thing-	견적서
+thing-	견적
+thing-	계약
+thing-	크레딧
+thing-	적립금
+thing-	잔액
+thing-	상품권
+thing-	기프트카드
+thing-	라이선스
+thing-	수수료
+thing-	거래
+thing-	전표
+thing-	분개
+thing-	가격
+thing-	정산
+thing-	급여
+thing-	보증금
+thing-	예금
+thing-	대출
+thing-	보험
+thing-	계좌
+calm-	가격 필터 적용

@@ -12,8 +12,11 @@ const SIGHUP: i32 = 1;
 const SIGCONT: i32 = 19;
 const START_SUSPENDED: i16 = 0x80;
 const START_WITHOUT_THE_TERMINAL: i16 = 0x400;
+const CS_OPS_STATUS: u32 = 0;
 const CS_OPS_CDHASH: u32 = 5;
 const CS_OPS_IDENTITY: u32 = 11;
+const CS_OPS_TEAM: u32 = 14;
+const CS_OPS_CATEGORY: u32 = 17;
 const WITHOUT_WAITING: i32 = 1;
 const LAST_WORDS: std::time::Duration = std::time::Duration::from_millis(500);
 const O_NONBLOCK: i32 = 0x0004;
@@ -131,13 +134,39 @@ fn same_program(pid: i32, other: i32) -> bool {
     code_hash(pid).is_some_and(|hash| code_hash(other) == Some(hash)) || same_name()
 }
 
-fn signing_name(pid: i32) -> Option<Vec<u8>> {
-    const BEFORE_THE_NAME: usize = 8;
+fn kernel_says<const N: usize>(pid: i32, what: u32) -> Option<[u8; N]> {
     let ask = symbol("csops").map(|p| unsafe { std::mem::transmute::<*mut c_void, Csops>(p) })?;
-    let mut said = [0u8; 1024];
-    let got = unsafe { ask(pid, CS_OPS_IDENTITY, said.as_mut_ptr().cast(), said.len()) };
+    let mut said = [0u8; N];
+    let got = unsafe { ask(pid, what, said.as_mut_ptr().cast(), said.len()) };
+    (got == 0).then_some(said)
+}
+
+fn kernel_names(pid: i32, what: u32) -> Option<Vec<u8>> {
+    const BEFORE_THE_NAME: usize = 8;
+    let said = kernel_says::<1024>(pid, what)?;
     let name = said[BEFORE_THE_NAME..].split(|b| *b == 0).next()?;
-    (got == 0 && !name.is_empty()).then(|| name.to_vec())
+    (!name.is_empty()).then(|| name.to_vec())
+}
+
+fn signing_name(pid: i32) -> Option<Vec<u8>> {
+    kernel_names(pid, CS_OPS_IDENTITY)
+}
+
+struct DeveloperId {
+    team: String,
+    name: String,
+}
+
+fn developer_id_of(pid: i32) -> Option<DeveloperId> {
+    const DEVELOPER_ID_OF_APPLE: u32 = 6;
+    const IS_VALID: u32 = 1;
+    let number = |what| kernel_says(pid, what).map(u32::from_ne_bytes);
+    let is_valid = number(CS_OPS_STATUS)? & IS_VALID != 0;
+    let named = |what| String::from_utf8(kernel_names(pid, what)?).ok();
+    (is_valid && number(CS_OPS_CATEGORY)? == DEVELOPER_ID_OF_APPLE).then_some(DeveloperId {
+        team: named(CS_OPS_TEAM)?,
+        name: named(CS_OPS_IDENTITY)?,
+    })
 }
 
 fn is_a_copy_of_plunge(pid: i32, me: i32) -> bool {
@@ -202,7 +231,7 @@ pub fn open_to_others() -> bool {
     own_app() && !runtime_on()
 }
 
-pub const ACCESSIBILITY_PAGE: &str = "on the page of System Settings that this command opens: open \"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility\" (it is under Privacy & Security; called Accessibility up to macOS 26 and Device Control and Data Access in macOS 27.0 to 27.2, and said to have yet another name from 27.3)";
+pub const ACCESSIBILITY_PAGE: &str = "on the page of System Settings that this command opens: open \"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility\" (it is under Privacy & Security; called Accessibility up to macOS 26 and Device Control and Data Access in macOS 27.0 to 27.2, and System & App Protection Override from 27.3, where Override System Protections is the choice to make, not Choose Apps)";
 
 pub fn permission_holder_path() -> Option<String> {
     let me = std::process::id() as i32;
@@ -344,10 +373,7 @@ pub fn spawn_as_app(args: &[String], stdout: Option<i32>) -> Result<i32, String>
 }
 
 pub fn code_hash(pid: i32) -> Option<[u8; 20]> {
-    let ask = symbol("csops").map(|p| unsafe { std::mem::transmute::<*mut c_void, Csops>(p) })?;
-    let mut hash = [0u8; 20];
-    let got = unsafe { ask(pid, CS_OPS_CDHASH, hash.as_mut_ptr().cast(), hash.len()) };
-    (got == 0).then_some(hash)
+    kernel_says(pid, CS_OPS_CDHASH)
 }
 
 pub fn start_own_copy(args: &[&str], input: i32, output: i32) -> Result<i32, String> {
@@ -606,6 +632,24 @@ pub fn own_pids() -> Vec<i32> {
     pids
 }
 
+fn its_file_was_replaced(pid: i32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    const FILES_OF_A_PROGRAM: i32 = 8;
+    const DEVICE: usize = 96;
+    const FILE: usize = 104;
+    const ALL: usize = 1272;
+    let mut first = [0u8; ALL];
+    let buf = first.as_mut_ptr().cast();
+    let got = unsafe { proc_pidinfo(pid, FILES_OF_A_PROGRAM, 0, buf, ALL as i32) };
+    if got as usize != ALL {
+        return false;
+    }
+    let device = i32::from_ne_bytes(first[DEVICE..DEVICE + 4].try_into().unwrap_or_default());
+    let file = u64::from_ne_bytes(first[FILE..FILE + 8].try_into().unwrap_or_default());
+    let on_disk = exe_path(pid).and_then(|path| std::fs::metadata(path).ok());
+    file != 0 && on_disk.is_none_or(|now| (now.dev() as i32, now.ino()) != (device, file))
+}
+
 pub fn age(pid: i32) -> Option<std::time::Duration> {
     const STARTED_AT: usize = 120;
     let info = basic_info(pid)?;
@@ -758,6 +802,14 @@ unsafe extern "C" {
     ) -> i32;
 }
 
+const GOOGLE: &str = "EQHXZ8M8AV";
+const ANTHROPIC: &str = "Q6L2SF6YDW";
+const OPENAI: &str = "2DC432GLL2";
+const KNOWN_TEAMS: [(&str, &str); 3] = [
+    (GOOGLE, "Google"),
+    (ANTHROPIC, "Anthropic"),
+    (OPENAI, "OpenAI"),
+];
 const KNOWN_BROWSERS: [(&str, &str); 2] = [
     (
         "Google Chrome",
@@ -790,6 +842,12 @@ fn meets(code: &crate::cf::Cf, requirement: &str) -> bool {
     Cf::owned(out).is_some_and(|r| unsafe { SecCodeCheckValidity(code.raw(), 0, r.raw()) } == 0)
 }
 
+fn signer_if_its_file_was_replaced(pid: i32) -> Option<DeveloperId> {
+    its_file_was_replaced(pid)
+        .then(|| developer_id_of(pid))
+        .flatten()
+}
+
 fn signing_info(code: &crate::cf::Cf, flags: u32) -> Option<crate::cf::Cf> {
     let mut info: crate::ffi::CFTypeRef = std::ptr::null();
     if unsafe { SecCodeCopySigningInformation(code.raw(), flags, &mut info) } != 0 {
@@ -799,17 +857,31 @@ fn signing_info(code: &crate::cf::Cf, flags: u32) -> Option<crate::cf::Cf> {
 }
 
 pub fn verified_browser(pid: i32) -> Option<&'static str> {
-    let code = guest_code(pid)?;
-    KNOWN_BROWSERS
-        .iter()
-        .find(|(_, text)| meets(&code, text))
-        .map(|(name, _)| *name)
+    let is_known = |code| KNOWN_BROWSERS.iter().find(|(_, text)| meets(&code, text));
+    let known = guest_code(pid).and_then(is_known);
+    let was_updated = || {
+        let signer = signer_if_its_file_was_replaced(pid)?;
+        (signer.team == GOOGLE && signer.name == CHROMES[0]).then_some(KNOWN_BROWSERS[0].0)
+    };
+    known.map(|(name, _)| *name).or_else(was_updated)
 }
 
 const CHROME_OF_GOOGLE: &str = "(identifier \"com.google.Chrome\" or identifier \"com.google.Chrome.beta\" or identifier \"com.google.Chrome.dev\" or identifier \"com.google.Chrome.canary\") and anchor apple generic and certificate leaf[subject.OU] = \"EQHXZ8M8AV\"";
 
+const CHROMES: [&str; 4] = [
+    "com.google.Chrome",
+    "com.google.Chrome.beta",
+    "com.google.Chrome.dev",
+    "com.google.Chrome.canary",
+];
+
 pub fn is_a_chrome_of_google(pid: i32) -> bool {
     guest_code(pid).is_some_and(|code| meets(&code, CHROME_OF_GOOGLE))
+}
+
+pub fn runs_as_a_chrome_of_google(pid: i32) -> bool {
+    let is_one = |s: DeveloperId| s.team == GOOGLE && CHROMES.contains(&s.name.as_str());
+    is_a_chrome_of_google(pid) || signer_if_its_file_was_replaced(pid).is_some_and(is_one)
 }
 
 const DEVELOPER_ID: &str =
@@ -823,7 +895,7 @@ struct Starter {
 }
 
 fn first_starter() -> &'static Starter {
-    const ANTHROPIC_AND_OPENAI: [&str; 2] = ["Q6L2SF6YDW", "2DC432GLL2"];
+    const ANTHROPIC_AND_OPENAI: [&str; 2] = [ANTHROPIC, OPENAI];
     static STARTER: std::sync::OnceLock<Starter> = std::sync::OnceLock::new();
     STARTER.get_or_init(|| {
         let pid = started_by();
@@ -853,10 +925,19 @@ pub fn starter() -> Option<String> {
 fn from_team(pid: i32, team: &str) -> bool {
     let rule = format!("{DEVELOPER_ID} and certificate leaf[subject.OU] = \"{team}\"");
     guest_code(pid).is_some_and(|code| meets(&code, &rule))
+        || signer_if_its_file_was_replaced(pid).is_some_and(|s| s.team == team)
 }
 
 pub fn verified_signer(pid: i32) -> Option<String> {
-    signer_of(&guest_code(pid)?)
+    let was_updated = || {
+        let DeveloperId { team, name } = signer_if_its_file_was_replaced(pid)?;
+        let (_, company) = KNOWN_TEAMS.iter().find(|(known, _)| *known == team)?;
+        let told = format!("{company}, Developer ID team {team} ({name})");
+        Some(crate::guard::clean(&told, 120))
+    };
+    guest_code(pid)
+        .and_then(|code| signer_of(&code))
+        .or_else(was_updated)
 }
 
 fn signer_of(code: &crate::cf::Cf) -> Option<String> {
@@ -1785,6 +1866,49 @@ mod tests {
             assert_eq!(app_path(pid).as_deref(), Some(CHROME_PROGRAM));
             assert!(!risk.is_some_and(|r| r.contains("standard place")));
         }
+    }
+
+    #[test]
+    fn a_program_whose_file_was_replaced_while_it_ran_keeps_its_signer() {
+        const SMALL_ONE_OF_GOOGLE: &str = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/Current/Helpers/chrome_crashpad_handler";
+        if !std::path::Path::new(SMALL_ONE_OF_GOOGLE).exists() {
+            println!("no Google Chrome on this Mac, so nothing was tried");
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("plunge-updated-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (program, newer) = (folder.join("program"), folder.join("newer"));
+        std::fs::copy(SMALL_ONE_OF_GOOGLE, &program).unwrap();
+        std::fs::copy("/bin/sleep", &newer).unwrap();
+        let said = std::cell::RefCell::new(Vec::new());
+        let looks = |pid: i32| {
+            let look = || {
+                let known = (from_team(pid, GOOGLE), verified_signer(pid).is_some());
+                said.borrow_mut().push((its_file_was_replaced(pid), known));
+            };
+            look();
+            std::fs::rename(&newer, &program).unwrap();
+            look();
+            std::fs::remove_file(&program).unwrap();
+            look();
+            assert!(!from_team(pid, "Q6L2SF6YDW"), "it is not of Anthropic");
+            assert!(
+                !is_a_chrome_of_google(pid),
+                "it is of Google, but no Chrome"
+            );
+            false
+        };
+        let started = start_with_its_own_permissions(&program.to_string_lossy(), &[], looks);
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(started.is_err(), "it never ran");
+        let known = (true, true);
+        assert_eq!(
+            *said.borrow(),
+            [(false, known), (true, known), (true, known)]
+        );
+        let me = std::process::id() as i32;
+        let started = parent_of(me).unwrap();
+        assert!(![me, started].into_iter().any(its_file_was_replaced));
     }
 
     #[test]

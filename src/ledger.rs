@@ -12,6 +12,7 @@ struct Stand {
     closed_without_them: bool,
     they_use_it: bool,
     in_a_field: bool,
+    waits_for_the_keyboard: bool,
     astray: Option<Instant>,
     not_before: Option<Instant>,
 }
@@ -34,6 +35,12 @@ enum Front {
     Another,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum On {
+    AControl,
+    AField,
+}
+
 #[derive(Clone, Copy)]
 struct Sight {
     over: bool,
@@ -42,7 +49,7 @@ struct Sight {
     they_are_there: bool,
     a_moment_away: bool,
     they_use_the_browser: bool,
-    they_clicked_into_it: bool,
+    they_clicked: Option<On>,
     keyboard_in_a_field: bool,
     another_works: bool,
     resting: bool,
@@ -58,10 +65,15 @@ enum Next {
 impl Stand {
     fn after(self, seen: &Sight, now: Instant) -> (Stand, Next) {
         let there = seen.they_are_there;
-        let clicked = there && seen.they_clicked_into_it;
+        let clicked = there && seen.they_clicked.is_some();
         let begins_to_use_it = clicked && seen.front == Front::PlungesTab;
+        let clicked_a_field = match seen.they_clicked.filter(|_| there) {
+            Some(on) => on == On::AField && seen.front == Front::PlungesTab,
+            None => self.waits_for_the_keyboard,
+        };
+        let waits_for_the_keyboard = clicked_a_field && !seen.keyboard_in_a_field;
         let in_a_field = match seen.before_them {
-            true => seen.keyboard_in_a_field,
+            true => seen.keyboard_in_a_field || waits_for_the_keyboard,
             false => self.in_a_field,
         };
         let in_another_app = !seen.before_them && !seen.they_use_the_browser;
@@ -72,6 +84,7 @@ impl Stand {
             closed_without_them: self.closed_without_them || closed_just_now,
             they_use_it: has_not_left && (self.they_use_it || begins_to_use_it),
             in_a_field: has_not_left && in_a_field,
+            waits_for_the_keyboard: has_not_left && waits_for_the_keyboard,
             astray: None,
             ..self
         };
@@ -128,16 +141,22 @@ impl Debt {
         program.is_some_and(|p| !guard::is_plunge(&p))
     }
 
-    fn they_clicked_into_it(&self, looked_at: Instant) -> bool {
+    fn they_clicked(&self, looked_at: Instant) -> Option<On> {
         let before = looked_at.checked_sub(COMES_AFTER_A_CLICK);
         let since = before.max(hud::last_answer()).unwrap_or(looked_at);
-        let Some(at) = human::clicked_since(since) else {
-            return false;
-        };
+        let at = human::clicked_since(since)?;
         let lies_in = |el: &Cf| ax::frame_of(el).is_some_and(|f| ax::holds(f, at));
-        let on_a_control = || ax::is_meant_for_a_control(self.pid, at);
-        let elsewhere = vision::is_on_a_sign(at) || self.another_program_took(at);
-        !elsewhere && (lies_in(&self.own) || lies_in(&self.window) && on_a_control())
+        if vision::is_on_a_sign(at) || self.another_program_took(at) {
+            return None;
+        }
+        if lies_in(&self.own) {
+            return Some(On::AControl);
+        }
+        match lies_in(&self.window).then(|| ax::under_a_click(self.pid, at))? {
+            ax::Under::Nothing => None,
+            ax::Under::AControl => Some(On::AControl),
+            ax::Under::AField(_) => Some(On::AField),
+        }
     }
 
     fn they_are_a_moment_away(&self) -> bool {
@@ -166,7 +185,7 @@ impl Debt {
             they_are_there: there,
             a_moment_away: used_it && self.they_are_a_moment_away(),
             they_use_the_browser: there || tab::the_person_is_in(self.pid, None),
-            they_clicked_into_it: may_click && self.they_clicked_into_it(looked_at),
+            they_clicked: may_click.then(|| self.they_clicked(looked_at)).flatten(),
             keyboard_in_a_field: types_into_it && ax::field_with_the_keyboard(self.pid).is_some(),
             another_works: front == Front::Another && turns::another_works(self.pid),
             resting,
@@ -316,7 +335,7 @@ mod tests {
         they_are_there: false,
         a_moment_away: false,
         they_use_the_browser: false,
-        they_clicked_into_it: false,
+        they_clicked: None,
         keyboard_in_a_field: false,
         another_works: false,
         resting: false,
@@ -362,7 +381,7 @@ mod tests {
     #[test]
     fn a_page_they_clicked_into_stays_until_they_leave_the_window() {
         let clicked = Sight {
-            they_clicked_into_it: true,
+            they_clicked: Some(On::AControl),
             ..THEY_ARE_THERE
         };
         let rests_there = Sight {
@@ -389,7 +408,7 @@ mod tests {
     #[test]
     fn a_page_whose_field_they_fill_in_waits_while_they_fetch_a_password_elsewhere() {
         let clicked = Sight {
-            they_clicked_into_it: true,
+            they_clicked: Some(On::AControl),
             ..THEY_ARE_THERE
         };
         let in_the_field = Sight {
@@ -418,9 +437,35 @@ mod tests {
     }
 
     #[test]
+    fn a_first_click_on_a_field_counts_though_it_only_brought_the_browser_forward() {
+        let clicked = |on| Sight {
+            they_clicked: Some(on),
+            ..THEY_ARE_THERE
+        };
+        let in_another_app = Sight {
+            resting: true,
+            ..PLUNGES_TAB
+        };
+        let fetches = [(4_000, in_another_app), (90_000, in_another_app)];
+        let twice = [
+            &fetches[..],
+            &[(95_000, THEY_ARE_THERE)],
+            &[(99_000, in_another_app)],
+        ]
+        .concat();
+        let on_a_field = [(0, clicked(On::AField)), (700, THEY_ARE_THERE)];
+        let steps = [&on_a_field[..], &twice].concat();
+        assert_eq!(ends(&steps), [const { Next::Wait }; 6]);
+        let beside_it = [&on_a_field[..], &[(2_000, clicked(On::AControl))]].concat();
+        let steps = [&beside_it[..], &fetches[..1]].concat();
+        let expected = [Next::Wait, Next::Wait, Next::Wait, Next::Pay];
+        assert_eq!(ends(&steps), expected);
+    }
+
+    #[test]
     fn a_page_they_use_waits_for_them_during_a_login_window_or_while_they_only_read() {
         let clicked = Sight {
-            they_clicked_into_it: true,
+            they_clicked: Some(On::AControl),
             ..THEY_ARE_THERE
         };
         let in_a_small_window = Sight {
@@ -449,9 +494,64 @@ mod tests {
     }
 
     #[test]
+    fn in_every_order_of_steps_a_field_they_chose_keeps_the_page_and_another_window_ends_it() {
+        let clicked = |on| Sight {
+            they_clicked: Some(on),
+            ..THEY_ARE_THERE
+        };
+        let in_the_field = Sight {
+            keyboard_in_a_field: true,
+            ..THEY_ARE_THERE
+        };
+        let in_another_app = Sight {
+            resting: true,
+            ..PLUNGES_TAB
+        };
+        let in_another_window = Sight {
+            they_use_the_browser: true,
+            ..PLUNGES_TAB
+        };
+        let steps = [
+            clicked(On::AField),
+            clicked(On::AControl),
+            in_the_field,
+            THEY_ARE_THERE,
+            in_another_app,
+            in_another_window,
+        ];
+        const LONGEST: u32 = 6;
+        for order in 0..steps.len().pow(LONGEST) {
+            let digits = (0..LONGEST).map(|n| order / steps.len().pow(n) % steps.len());
+            let chosen: Vec<usize> = digits.collect();
+            let sights: Vec<(u64, Sight)> = chosen
+                .iter()
+                .enumerate()
+                .map(|(n, step)| (n as u64 * 700, steps[*step]))
+                .collect();
+            let next = ends(&sights);
+            for n in 1..chosen.len() {
+                let since = chosen[..n].iter().rposition(|step| *step < 2 || *step == 5);
+                let last = since.map(|at| chosen[at]);
+                let undisturbed = since.is_some_and(|at| {
+                    let after = &chosen[at + 1..=n];
+                    let typed = after.iter().position(|step| *step == 2);
+                    typed.is_none_or(|typed| !after[typed..].contains(&3))
+                });
+                let stays = matches!(chosen[n], 3 | 4);
+                if last == Some(0) && undisturbed && stays {
+                    assert_eq!(next[n], Next::Wait, "covered at {n} in {chosen:?}");
+                }
+                if last == Some(5) && chosen[n] == 3 {
+                    assert_eq!(next[n], Next::Pay, "kept from them at {n} in {chosen:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_click_in_another_app_is_no_click_into_the_page() {
         let elsewhere = Sight {
-            they_clicked_into_it: true,
+            they_clicked: Some(On::AControl),
             ..PLUNGES_TAB
         };
         let steps = [(0, elsewhere), (100, THEY_ARE_THERE)];
@@ -473,7 +573,7 @@ mod tests {
         let steps = [(0, another), (2_000, left), (4_000, another)];
         assert_eq!(ends(&steps), [Next::Wait, Next::Wait, Next::Wait]);
         let clicked = Sight {
-            they_clicked_into_it: true,
+            they_clicked: Some(On::AControl),
             another_works: true,
             ..another
         };
@@ -511,7 +611,7 @@ mod tests {
         let steps = [(0, by_itself), (5_000, closed)];
         assert_eq!(ends(&steps), [Next::Wait, Next::Pay]);
         let clicked_another_tab = Sight {
-            they_clicked_into_it: true,
+            they_clicked: Some(On::AControl),
             ..closed
         };
         let steps = [(0, by_itself), (5_000, clicked_another_tab)];

@@ -191,6 +191,30 @@ fn budget() -> Duration {
     Duration::from_millis(ms)
 }
 
+#[derive(Clone)]
+pub struct Written {
+    pub field: Cf,
+    pub label: String,
+    pub place: PlaceOfAnElement,
+    pub left_there: u64,
+}
+
+#[derive(Clone)]
+pub struct PlaceOfAnElement {
+    page: Option<Cf>,
+    window: Option<u32>,
+}
+
+impl PlaceOfAnElement {
+    pub fn is(&self, other: &PlaceOfAnElement) -> bool {
+        match (&self.page, &other.page) {
+            (Some(a), Some(b)) => cf::same(a, b),
+            (None, None) => self.window.is_some() && self.window == other.window,
+            _ => false,
+        }
+    }
+}
+
 pub struct App {
     pub pid: i32,
     pub path: String,
@@ -203,6 +227,7 @@ pub struct App {
     pub pressed_tab: RefCell<Option<Cf>>,
     pub opened: RefCell<Vec<Hold>>,
     pub known_values: RefCell<Vec<(Cf, u64)>>,
+    pub written: RefCell<Vec<Written>>,
     pub file_asked_by: RefCell<Option<String>>,
     signer: OnceCell<Option<String>>,
     saves_drawing: OnceCell<bool>,
@@ -322,16 +347,35 @@ pub struct FieldOfAPage {
     pub secret: bool,
 }
 
+pub enum Under {
+    Nothing,
+    AControl,
+    AField(FieldOfAPage),
+}
+
+fn element_in(of: &Cf, what: &str) -> Option<Cf> {
+    read(of, what).filter(|e| cf::is_element(e.raw()))
+}
+
 pub fn field_with_the_keyboard(browser: i32) -> Option<FieldOfAPage> {
-    const PARENTS_AT_MOST: usize = 200;
     let app = Cf::owned(unsafe { AXUIElementCreateApplication(browser) })?;
-    let element = |of: &Cf, what: &str| read(of, what).filter(|e| cf::is_element(e.raw()));
-    let field = element(&app, "AXFocusedUIElement")?;
+    field_of_a_page(element_in(&app, "AXFocusedUIElement")?)
+}
+
+fn field_of_a_page(field: Cf) -> Option<FieldOfAPage> {
+    const PARENTS_AT_MOST: usize = 200;
     if !TEXT_FIELDS.contains(&text(&field, "AXRole").as_str()) {
         return None;
     }
-    let secret = text(&field, "AXSubrole") == "AXSecureTextField";
-    let around = std::iter::successors(Some(field), |el| element(el, "AXParent"));
+    let names = [
+        "AXTitle",
+        "AXDescription",
+        "AXPlaceholderValue",
+        "AXDOMIdentifier",
+    ];
+    let named = names.map(|name| text(&field, name)).join(" ");
+    let secret = text(&field, "AXSubrole") == "AXSecureTextField" || guard::asks_for_a_code(&named);
+    let around = std::iter::successors(Some(field), |el| element_in(el, "AXParent"));
     let pages = around.take(PARENTS_AT_MOST);
     let top = pages
         .filter(|el| text(el, "AXRole") == "AXWebArea")
@@ -429,23 +473,25 @@ pub fn holds((left, top, wide, high): Frame, (x, y): (f64, f64)) -> bool {
     (left..left + wide).contains(&x) && (top..top + high).contains(&y)
 }
 
-pub fn is_meant_for_a_control(pid: i32, at: (f64, f64)) -> bool {
+pub fn under_a_click(pid: i32, at: (f64, f64)) -> Under {
     const ANSWERS_FOR_SURE_AFTER: Duration = Duration::from_millis(40);
     const PARTS_AROUND: usize = 6;
     let Some(app) = Cf::owned(unsafe { AXUIElementCreateApplication(pid) }) else {
-        return true;
+        return Under::AControl;
     };
     let _ = element_under(&app, at);
     std::thread::sleep(ANSWERS_FOR_SURE_AFTER);
-    let around = std::iter::successors(element_under(&app, at), |el| {
-        read(el, "AXParent").filter(|p| cf::is_element(p.raw()))
-    });
-    let roles: Vec<String> = around
-        .take(PARTS_AROUND)
-        .map(|el| short_role(&text(&el, "AXRole")))
-        .collect();
-    let takes_a_click = |r: &String| editable(r) || pressable(r) && !only_lists(r);
-    roles.is_empty() || roles.iter().any(takes_a_click)
+    let around = std::iter::successors(element_under(&app, at), |el| element_in(el, "AXParent"));
+    let parts: Vec<Cf> = around.take(PARTS_AROUND).collect();
+    let takes_a_click = |el: &&Cf| {
+        let role = short_role(&text(el, "AXRole"));
+        editable(&role) || pressable(&role) && !only_lists(&role)
+    };
+    match parts.iter().find(takes_a_click) {
+        Some(part) => field_of_a_page(part.clone()).map_or(Under::AControl, Under::AField),
+        None if parts.is_empty() => Under::AControl,
+        None => Under::Nothing,
+    }
 }
 
 pub fn is_on(el: &Cf) -> bool {
@@ -593,8 +639,11 @@ pub fn pid_at(app: Option<i32>, at: (f64, f64)) -> Option<i32> {
 }
 
 fn refuse_permission_window(owner: Option<String>, what: &str) -> Result<(), String> {
-    match owner.filter(|path| guard::asks_for_permission(path)) {
-        Some(path) => Err(guard::left_to_the_person(&path, what)),
+    match owner {
+        Some(path) if guard::asks_for_permission(&path) => {
+            Err(guard::left_to_the_person(&path, what))
+        }
+        Some(path) => crate::apps::may_look_into(&path),
         None => Ok(()),
     }
 }
@@ -791,6 +840,7 @@ impl App {
         if guard::is_plunge(&path) {
             return Err(guard::PLUNGES_OWN.into());
         }
+        crate::apps::may_look_into(&path)?;
         let el = Cf::owned(unsafe { AXUIElementCreateApplication(pid) })
             .ok_or("could not reach the app")?;
         unsafe { AXUIElementSetMessagingTimeout(el.raw(), 1.0) };
@@ -812,6 +862,7 @@ impl App {
             pressed_tab: RefCell::default(),
             opened: RefCell::default(),
             known_values: RefCell::default(),
+            written: RefCell::default(),
             file_asked_by: RefCell::default(),
             signer: OnceCell::new(),
             saves_drawing: OnceCell::new(),
@@ -1793,6 +1844,13 @@ impl App {
         }
     }
 
+    pub fn place_of(&self, el: &Cf) -> PlaceOfAnElement {
+        PlaceOfAnElement {
+            page: self.page_root(el),
+            window: window_id(el),
+        }
+    }
+
     pub fn page_root(&self, inside: &Cf) -> Option<Cf> {
         std::iter::successors(Some(inside.clone()), |el| {
             self.attr(el, "AXParent")
@@ -1838,6 +1896,12 @@ impl App {
         self.walk(roots)
     }
 
+    fn shows_an_app_kept_out(&self, el: &Cf) -> bool {
+        let another = pid_of(el).filter(|pid| *pid != self.pid);
+        let program = another.and_then(sys::app_path);
+        program.is_some_and(|p| crate::apps::may_look_into(&p).is_err())
+    }
+
     fn walk(&self, roots: Vec<Cf>) -> Snapshot {
         let start = Instant::now();
         let limit = budget();
@@ -1853,7 +1917,7 @@ impl App {
         let mut later: Vec<Item> = Vec::new();
         let mut met = cf::Met::default();
         while let Some((el, depth, view, page, parent)) = stack.pop().or_else(|| later.pop()) {
-            if !met.for_the_first_time(&el) {
+            if !met.for_the_first_time(&el) || self.shows_an_app_kept_out(&el) {
                 continue;
             }
             if nodes.len() >= MAX_NODES || start.elapsed() > limit || sys::cancelled() {
@@ -2221,6 +2285,24 @@ mod tests {
 
     fn tree_marks(rows: &[(&'static str, usize, &'static str, &'static str)]) -> Vec<u64> {
         marks(rows.iter().copied())
+    }
+
+    #[test]
+    fn a_field_belongs_to_a_button_only_in_the_same_page_or_window() {
+        let element = |pid| Cf::owned(unsafe { AXUIElementCreateApplication(pid) });
+        let place = |page: Option<i32>, window| PlaceOfAnElement {
+            page: page.and_then(element),
+            window,
+        };
+        assert!(place(Some(1_000_001), Some(7)).is(&place(Some(1_000_001), Some(8))));
+        assert!(!place(Some(1_000_001), Some(7)).is(&place(Some(1_000_002), Some(7))));
+        assert!(place(None, Some(7)).is(&place(None, Some(7))));
+        assert!(!place(None, Some(7)).is(&place(None, Some(8))));
+        assert!(
+            !place(None, None).is(&place(None, None)),
+            "unknown is not the same"
+        );
+        assert!(!place(Some(1_000_001), Some(7)).is(&place(None, Some(7))));
     }
 
     #[test]

@@ -40,6 +40,9 @@ const INSTRUCTIONS: &str = "plunge operates macOS apps through their accessibili
 
 const OBSERVE_HELP: &str = "Read what a macOS app shows through its accessibility tree: windows, buttons, links, fields and text, one element per line, each starting with #index. Takes milliseconds and needs no screenshot. act points at these #indexes, so look again after the screen changes (act already returns the new tree unless observe: false). Set screenshot: true for canvases or apps whose tree shows little, or to check how something looks; tap X Y in act then uses that picture's pixels. In a browser it may first put plunge's own tab in front inside its window, and wait up to 20 s while the person uses that browser.";
 
+pub const ADD_TO_CLAUDE_CODE: &str =
+    "claude mcp add --scope user plunge -- \"$(command -v plunge)\" mcp";
+
 pub const ACT_HELP: &str = r#"Run plunge command lines in a macOS app, one command per line, in order. A line that fails stops the rest and says why. Returns what each line did and, unless observe: false, the app's tree afterwards.
 
 click SEL            press a button, link, checkbox, tab, menu item or row
@@ -116,10 +119,19 @@ struct Server {
     asked_trust: bool,
     asked_screen: bool,
     forgot_a_page: bool,
+    told_what_is_missing: bool,
     own: OwnFile,
 }
 
 type Content = (Vec<Value>, bool);
+
+fn instructions(kept_out: Option<String>) -> String {
+    [Some(INSTRUCTIONS.to_string()), kept_out]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 fn client_name(name: &str) -> String {
     let plain = name.replace(|c: char| !(c.is_alphanumeric() || "-_. ".contains(c)), " ");
@@ -178,6 +190,7 @@ impl Server {
             asked_trust: false,
             asked_screen: false,
             forgot_a_page: false,
+            told_what_is_missing: false,
             own: OwnFile::now(),
         }
     }
@@ -222,7 +235,7 @@ impl Server {
                     "protocolVersion": KNOWN.iter().find(|v| **v == asked).copied().unwrap_or(LATEST),
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "plunge", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": INSTRUCTIONS
+                    "instructions": instructions(apps::told_what_is_kept_out())
                 }))
             }
             "ping" => Ok(json!({})),
@@ -253,7 +266,12 @@ impl Server {
             grant::end_all();
         }
         tab::rest();
-        let (content, failed) = outcome.unwrap_or_else(|e| (vec![text(e)], true));
+        let (mut content, failed) = outcome.unwrap_or_else(|e| (vec![text(e)], true));
+        if !std::mem::replace(&mut self.told_what_is_missing, true)
+            && let Some(missing) = apps::told_what_is_missing()
+        {
+            content.insert(0, text(missing));
+        }
         json!({"content": content, "isError": failed})
     }
 
@@ -404,8 +422,7 @@ impl Server {
             .collect();
         let unknown: Vec<String> = parsed
             .iter()
-            .filter(|(_, c)| c.is_none())
-            .map(|(l, _)| format!("{:?}", guard::clean(l, 80)))
+            .filter_map(|(l, _)| plan::why_not(l))
             .collect();
         if !unknown.is_empty() {
             return Err(format!(
@@ -557,7 +574,7 @@ pub fn serve(here: bool) -> Result<(), String> {
     sys::remember_who_started_plunge();
     if std::io::stdin().is_terminal() {
         eprintln!(
-            "plunge mcp: waiting for an MCP client on standard input; to add it to Claude Code: claude mcp add --scope user plunge -- plunge mcp --here"
+            "plunge mcp: waiting for an MCP client on standard input; to add it to Claude Code: {ADD_TO_CLAUDE_CODE} --here"
         );
     }
     std::thread::spawn(sight::put_back_what_was_left_over);
