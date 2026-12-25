@@ -102,7 +102,7 @@ const SENSITIVE: [&str; 94] = [
 
 const LAUNCHERS: [&str; 4] = ["/spotlight.app/", "raycast", "/alfred", "launchbar"];
 
-const TERMINALS: [&str; 48] = [
+const TERMINALS: [&str; 49] = [
     "terminal.app",
     "iterm",
     "/warp",
@@ -151,6 +151,7 @@ const TERMINALS: [&str; 48] = [
     "positron",
     "script editor",
     "automator.app",
+    "/shortcuts.app/",
 ];
 
 const BROWSERS: [&str; 20] = [
@@ -326,7 +327,14 @@ const PERMISSION_WINDOWS: [&str; 18] = [
 ];
 
 pub fn asks_the_person(program: &str) -> bool {
-    program.ends_with("/plunge") || program == "/usr/bin/osascript"
+    is_plunge(program) || program == "/usr/bin/osascript"
+}
+
+pub const PLUNGES_OWN: &str =
+    "that is plunge itself: its windows are for the person, and nothing in them is read out";
+
+pub fn is_plunge(program: &str) -> bool {
+    program.ends_with("/plunge")
 }
 
 pub fn asks_for_permission(program: &str) -> bool {
@@ -357,6 +365,14 @@ pub fn terminal(app_path: &str) -> bool {
 pub fn launcher(app_path: &str) -> bool {
     let name = own_name(app_path);
     LAUNCHERS.iter().any(|w| name.contains(w))
+}
+
+pub fn opens_pages_behind(app_path: &str) -> bool {
+    own_name(app_path).contains("google chrome")
+}
+
+pub fn stays_when_its_address_is_filled_in(app_path: &str) -> bool {
+    opens_pages_behind(app_path) || own_name(app_path).contains("chromium")
 }
 
 pub fn browser(app_path: &str) -> bool {
@@ -412,6 +428,38 @@ pub fn chord_needs_ok(code: u16, flags: u64, browser: bool) -> bool {
     !(plain_cmd || redo)
 }
 
+pub fn may_reach_past_the_tab(code: u16, flags: u64) -> bool {
+    let with_a_modifier = flags & (keys::CMD | keys::CTRL) != 0;
+    let sends_in_the_page = code == keys::RETURN && flags == keys::CMD;
+    with_a_modifier && !pastes(code, flags) && !sends_in_the_page
+}
+
+const EDIT_TEXT: [u16; 5] = [11, 34, 32, 40, 7];
+
+pub fn edits_text(code: u16, flags: u64) -> bool {
+    flags == keys::CMD && EDIT_TEXT.contains(&code)
+}
+
+pub fn pastes(code: u16, flags: u64) -> bool {
+    code == keys::V && flags == keys::CMD
+}
+
+const L: u16 = 37;
+const MOVE_THE_FOCUS: [u16; 10] = [L, 3, 17, 45, 13, 40, 31, 43, 1, 35];
+
+pub fn moves_the_focus(code: u16, flags: u64) -> bool {
+    flags & keys::CMD != 0 && MOVE_THE_FOCUS.contains(&code)
+}
+
+pub fn goes_to_the_address_bar(code: u16, flags: u64) -> bool {
+    code == L && flags == keys::CMD
+}
+
+pub fn known_in_an_address_bar(code: u16, flags: u64) -> bool {
+    let plain_key = flags & (keys::CMD | keys::CTRL | keys::ALT) == 0;
+    plain_key || code == keys::RETURN || pastes(code, flags)
+}
+
 pub fn printable(code: u16, flags: u64) -> bool {
     flags & (keys::CMD | keys::CTRL | keys::ALT) == 0 && !NAVIGATION_KEYS.contains(&code)
 }
@@ -462,14 +510,15 @@ pub fn a_tab_moves_on(text: &str, breaks_are_text: bool) -> bool {
     text.contains('\t') && !breaks_stay_text(text, breaks_are_text)
 }
 
-pub fn may_press_unseen(text: &str) -> bool {
+pub fn may_press_unseen(text: &str, breaks_are_text: bool) -> bool {
     let after_a_tab = text
         .split_once('\t')
         .is_some_and(|(_, after)| after.contains([' ', '\n', '\r', '\t']));
-    after_a_tab || text.contains(|c| !keys::is_break(c) && is_a_key(c))
+    let moves = a_tab_moves_on(text, breaks_are_text);
+    after_a_tab && moves || text.contains(|c| !keys::is_break(c) && is_a_key(c))
 }
 
-fn is_a_key(c: char) -> bool {
+pub fn is_a_key(c: char) -> bool {
     c.is_control() || matches!(c, '\u{f700}'..='\u{f8ff}')
 }
 
@@ -513,17 +562,13 @@ fn seen(c: char) -> char {
     }
 }
 
+pub fn on_one_line(s: &str, max: usize) -> String {
+    let seen: String = s.chars().take(max).map(seen).collect();
+    seen.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn dialog_label(label: &str, word: &str) -> String {
-    let flat: Vec<char> = label
-        .chars()
-        .take(LABEL_READ)
-        .map(seen)
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .collect();
+    let flat: Vec<char> = on_one_line(label, LABEL_READ).chars().collect();
     let text = |part: &[char]| part.iter().collect::<String>();
     if flat.len() <= LABEL_SHOWN {
         return text(&flat);
@@ -599,6 +644,7 @@ fn laid_open(text: &[(char, Kind)]) -> String {
     let seen = |(c, _): &(char, Kind)| match c {
         '\n' | '\r' => '⏎',
         '\t' => '⇥',
+        '“' | '”' => '"',
         c => *c,
     };
     text.chunk_by(|a, b| a.1 == b.1)
@@ -696,6 +742,39 @@ pub fn same_but_ticking(before: &str, now: &str, waited: Duration) -> bool {
 }
 
 const LONGEST_FOLDER: usize = 800;
+
+const KEY_FILES: [&str; 9] = [
+    "env", "jks", "kdbx", "key", "keystore", "p12", "p8", "pem", "pfx",
+];
+const KEY_NAMES: [&str; 7] = [
+    "accesskey",
+    "authkey",
+    "credentials",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "id_rsa",
+];
+const DOCUMENTS_IN_LIBRARY: [&str; 2] = ["mobile documents/", "cloudstorage/"];
+
+pub fn may_hold_keys(file: &std::path::Path) -> bool {
+    let path = file.to_string_lossy().to_lowercase();
+    let hidden = path.contains("/.");
+    let in_library = path.match_indices("/library/").any(|(i, l)| {
+        !DOCUMENTS_IN_LIBRARY
+            .iter()
+            .any(|d| path[i + l.len()..].starts_with(d))
+    });
+    let lower = |part: Option<&std::ffi::OsStr>| {
+        part.map(|p| p.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
+    };
+    let (name, kind) = (lower(file.file_name()), lower(file.extension()));
+    hidden
+        || in_library
+        || KEY_FILES.contains(&kind.as_str())
+        || KEY_NAMES.iter().any(|k| name.contains(k))
+}
 
 pub fn file_shown(path: &std::path::Path) -> Option<String> {
     let part = |p: Option<&std::ffi::OsStr>| {
@@ -795,7 +874,17 @@ pub struct Target {
     pub userinfo: bool,
 }
 
+const SEARCH_WORDS: [&str; 6] = ["define", "filetype", "intext", "intitle", "inurl", "site"];
+
 impl Target {
+    pub fn on_the_web(&self) -> bool {
+        matches!(self.scheme.as_str(), "" | "http" | "https")
+    }
+
+    pub fn only_searches(&self) -> bool {
+        SEARCH_WORDS.contains(&self.scheme.as_str())
+    }
+
     pub fn site(&self) -> Option<String> {
         let host = self.host.clone()?;
         let default = match self.scheme.as_str() {
@@ -850,11 +939,172 @@ fn scheme_of(token: &str) -> Option<(&str, &str)> {
     (ok && !(port && hostname)).then_some((scheme, rest))
 }
 
+const COMMAS: [char; 5] = [',', '،', '、', '，', '፣'];
+const WORDS_AFTER_THE_PLACE: usize = 24;
+const WORDS_BEFORE_THE_PLACE: usize = 4;
+const WORDS_BETWEEN_NUMBERS: usize = 48;
+
+fn without_its_place(suggestion: &str) -> Option<&str> {
+    let text = suggestion.trim_end();
+    let word = |c: char| !c.is_numeric() && !COMMAS.contains(&c);
+    let last = text.trim_end_matches(word);
+    let between = last.trim_end_matches(char::is_numeric);
+    let first = between.trim_end_matches(word);
+    let before = first.trim_end_matches(char::is_numeric);
+    let shown = before.trim_end_matches(word);
+    let two_numbers = between.len() < last.len() && before.len() < first.len();
+    let near = text.len() - last.len() <= WORDS_AFTER_THE_PLACE
+        && between.len() - first.len() <= WORDS_BETWEEN_NUMBERS
+        && before.len() - shown.len() <= WORDS_BEFORE_THE_PLACE;
+    shown.strip_suffix(COMMAS).filter(|_| two_numbers && near)
+}
+
+const BEFORE_A_WORD: &[char] = &[
+    '(', '"', '“', '„', '«', '‹', '「', '（', '\u{200e}', '\u{200f}',
+];
+const AFTER_A_WORD: &[char] = &[
+    '.', ',', ':', ';', '?', '!', '…', ')', '"', '”', '“', '»', '›', '」', '）', '。', '、', '，',
+    '،', '؛', '\u{200e}', '\u{200f}',
+];
+
+fn is_only_a_number(word: &str) -> bool {
+    let host = word.split(['/', ':']).next().unwrap_or_default();
+    !word.starts_with('[') && !word.contains(char::is_alphabetic) && host.matches('.').count() != 3
+}
+
+pub fn addresses_in_a_suggestion(value: &str) -> Vec<&str> {
+    let plain = |w: &&str| w.contains(['.', ':']) || w.starts_with("localhost");
+    let with_a_path = |w: &&str| w.contains('/') && !w.starts_with(['/', '~']);
+    let found: Vec<&str> = without_its_place(value)
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(|w| {
+            w.trim_start_matches(BEFORE_A_WORD)
+                .trim_end_matches(AFTER_A_WORD)
+        })
+        .filter(|w| (plain(w) || with_a_path(w)) && !is_only_a_number(w))
+        .filter(|w| url_target(w).is_some_and(|t| !t.only_searches()))
+        .collect();
+    let real = found.len().saturating_sub(1);
+    let known = found.iter().any(plain);
+    found
+        .into_iter()
+        .enumerate()
+        .filter(|(i, w)| !known || plain(w) || *i == real)
+        .map(|(_, w)| w)
+        .rev()
+        .collect()
+}
+
+const NAMES_CHROME_GIVES_A_SEARCH: [&str; 4] = [
+    "suchvorschlag:",
+    "zoeksuggestie:",
+    "otsingusoovitus:",
+    "cerca:",
+];
+
+pub fn is_named_as_a_search(value: &str) -> bool {
+    let first = value.split_whitespace().next().unwrap_or_default();
+    NAMES_CHROME_GIVES_A_SEARCH.contains(&first.to_lowercase().as_str())
+        && without_its_place(value).is_some()
+}
+
+const SCHEMES_NO_WEB_PAGE_CAN_HAVE: [&str; 6] = [
+    "chrome",
+    "chrome-untrusted",
+    "brave",
+    "edge",
+    "opera",
+    "vivaldi",
+];
+
+pub fn page_of_the_browser(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    SCHEMES_NO_WEB_PAGE_CAN_HAVE.contains(&scheme) && host.ends_with(".top-chrome")
+}
+
+pub fn list_under_the_address_bar(url: &str) -> bool {
+    page_of_the_browser(url) && url.contains("://omnibox-popup")
+}
+
+pub fn page_in_a_tab(url: &str) -> bool {
+    let scheme = url.split(':').next().unwrap_or_default().to_lowercase();
+    PAGES_IN_TABS.contains(&scheme.as_str())
+}
+
+const PAGES_IN_TABS: [&str; 7] = ["http", "https", "file", "ftp", "blob", "data", "about"];
+
+pub fn leaves_the_web(text: &str) -> bool {
+    url_target(text).is_some_and(|t| !t.on_the_web() && !t.only_searches())
+}
+
+const SCHEMES_BROWSERS_MEND: [&str; 21] = [
+    "http",
+    "https",
+    "ftp",
+    "file",
+    "filesystem",
+    "ws",
+    "wss",
+    "about",
+    "chrome",
+    "edge",
+    "brave",
+    "opera",
+    "vivaldi",
+    "chrome-extension",
+    "chrome-untrusted",
+    "chrome-search",
+    "chrome-error",
+    "chrome-native",
+    "chrome-distiller",
+    "devtools",
+    "isolated-app",
+];
+
+fn with_its_colon(token: String) -> String {
+    match token.split_once(';') {
+        Some((scheme, rest)) if SCHEMES_BROWSERS_MEND.contains(&scheme) => {
+            format!("{scheme}:{rest}")
+        }
+        _ => token,
+    }
+}
+
+fn has_a_gap_before_its_host(text: &str) -> bool {
+    let text = text.trim_start_matches(|c: char| c.is_control() || c.is_whitespace());
+    let first = text.split_whitespace().next().unwrap_or_default();
+    let rest = match first.split_once([':', ';']) {
+        Some((scheme, _)) if matches!(scheme.to_lowercase().as_str(), "http" | "https") => {
+            text[scheme.len() + 1..].trim_start_matches(['/', '\\'])
+        }
+        Some((host, port))
+            if host.starts_with('[') || port.starts_with(|c: char| c.is_ascii_digit()) =>
+        {
+            text
+        }
+        _ => return false,
+    };
+    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
+    authority.contains('@') && authority.contains(char::is_whitespace)
+}
+
 pub fn url_target(text: &str) -> Option<Target> {
     let flat: String = text
         .chars()
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
         .collect();
+    let target = first_word_as_a_target(&flat)?;
+    Some(Target {
+        userinfo: target.userinfo || has_a_gap_before_its_host(&flat),
+        ..target
+    })
+}
+
+fn first_word_as_a_target(flat: &str) -> Option<Target> {
     let token: String = flat
         .trim_start_matches(|c: char| c.is_control() || c.is_whitespace())
         .split_whitespace()
@@ -869,6 +1119,8 @@ pub fn url_target(text: &str) -> Option<Target> {
             }
         })
         .collect();
+    let token = with_its_colon(token);
+    let token = token.trim_start_matches('\\');
     if token.starts_with('/') || token.starts_with('~') {
         return Some(Target {
             scheme: "file".into(),
@@ -877,7 +1129,7 @@ pub fn url_target(text: &str) -> Option<Target> {
             userinfo: false,
         });
     }
-    if let Some((scheme, rest)) = scheme_of(&token) {
+    if let Some((scheme, rest)) = scheme_of(token) {
         let (host, port, userinfo) = match matches!(scheme, "http" | "https") {
             true => authority_parts(&percent_decoded(
                 rest.trim_start_matches(['/', '\\'])
@@ -897,10 +1149,9 @@ pub fn url_target(text: &str) -> Option<Target> {
     let raw_authority = token.split(['/', '\\', '?', '#']).next().unwrap_or("");
     let decoded = percent_decoded(raw_authority);
     let authority = decoded.as_str();
-    let hostlike = raw_authority
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || ".-:@_[]%".contains(c) || !c.is_ascii())
-        && !raw_authority.is_empty();
+    let in_a_host = |c: char| c.is_ascii_alphanumeric() || ".-:_[]%".contains(c) || !c.is_ascii();
+    let hostlike = !raw_authority.is_empty()
+        && (raw_authority.contains('@') || raw_authority.chars().all(in_a_host));
     let looks_like_host = hostlike
         && (authority.contains('.')
             || authority.starts_with("localhost")
@@ -957,6 +1208,21 @@ const SHARED_HOSTING: [&str; 22] = [
     "github.dev",
     "notion.site",
 ];
+
+const ON_THIS_MAC: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+
+pub fn named_site(url: &str) -> Option<String> {
+    let target = url_target(url)?;
+    let shown = show_host(&target.site()?);
+    let here = target
+        .host
+        .as_deref()
+        .is_some_and(|h| ON_THIS_MAC.contains(&h));
+    match target.scheme == "http" && !here {
+        true => Some(format!("http://{shown}")),
+        false => Some(shown),
+    }
+}
 
 pub fn show_host(host: &str) -> String {
     let host = clean(host, 400);
@@ -1094,6 +1360,414 @@ mod tests {
     use super::*;
 
     #[test]
+    fn no_web_page_passes_for_a_part_of_the_browser() {
+        assert!(page_of_the_browser("chrome://omnibox-popup.top-chrome/"));
+        assert!(page_of_the_browser("chrome://tab-search.top-chrome"));
+        let reading_mode = "chrome-untrusted://read-anything-side-panel.top-chrome/";
+        assert!(page_of_the_browser(reading_mode) && !list_under_the_address_bar(reading_mode));
+        assert!(list_under_the_address_bar(
+            "chrome://omnibox-popup.top-chrome/"
+        ));
+        for url in [
+            "https://b.example/settings?x=.top-chrome",
+            "https://b.example/#chrome://omnibox-popup.top-chrome/",
+            "https://omnibox-popup.top-chrome/",
+            "https://x.top-chrome.evil.example/",
+            "https://chrome://omnibox-popup.top-chrome/",
+            "chrome://settings/?x=.top-chrome",
+            "data:text/html,chrome://omnibox-popup.top-chrome/",
+            "blob:chrome://omnibox-popup.top-chrome/",
+            ".top-chrome",
+        ] {
+            assert!(!page_of_the_browser(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn visit_is_for_google_chrome_alone() {
+        let at = |name: &str| format!("/Applications/{name}.app/Contents/MacOS/{name}");
+        for (name, opens_behind, stays) in [
+            ("Google Chrome", true, true),
+            ("Google Chrome Canary", true, true),
+            ("Chromium", false, true),
+            ("Brave Browser", false, false),
+        ] {
+            assert_eq!(opens_pages_behind(&at(name)), opens_behind, "{name}");
+            assert_eq!(
+                stays_when_its_address_is_filled_in(&at(name)),
+                stays,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_semicolon_that_a_browser_reads_as_a_colon_does_not_hide_an_address() {
+        assert_eq!(
+            url_site("http;//other.example/?q=1").as_deref(),
+            Some("other.example")
+        );
+        assert_eq!(
+            url_site("HTTPS;//other.example").as_deref(),
+            Some("other.example")
+        );
+        for text in [
+            r"\\other.example\?q=1",
+            r"\other.example/a",
+            r"\\\other.example",
+        ] {
+            assert_eq!(url_site(text).as_deref(), Some("other.example"), "{text}");
+        }
+        assert!(leaves_the_web(r"\/etc/passwd"));
+        for text in [
+            "chrome;//settings",
+            "about;config",
+            "file;///etc/passwd",
+            "chrome-extension;//abc/options.html",
+            "devtools;//devtools/x",
+        ] {
+            assert!(leaves_the_web(text), "{text}");
+        }
+        for text in ["a;b", "hello;world", "rust; let x", "return;//done"] {
+            assert_eq!(url_target(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_address_in_a_chosen_suggestion_is_found() {
+        for (value, addresses) in [
+            (
+                "My Bank mybank.example/ location from history, 2 of 5",
+                vec!["mybank.example/"],
+            ),
+            (
+                "mybank.example, currently open, press Tab then Enter to switch to the open tab, 3 of 8",
+                vec!["mybank.example"],
+            ),
+            (
+                "mybank.example/ Welcome to a.example history, 2 of 5",
+                vec!["a.example", "mybank.example/"],
+            ),
+            (
+                "Notes on a.example ssh:host history, 2 of 5",
+                vec!["ssh:host", "a.example"],
+            ),
+            (
+                "AC/DC – Songs music.example/acdc 書籤、3/6",
+                vec!["music.example/acdc"],
+            ),
+            (
+                "Show HN: A clock news.example/item bookmark, 2 of 5",
+                vec!["news.example/item"],
+            ),
+            (
+                "Python 3.12 docs docs.example/3 bookmark, 2 of 5",
+                vec!["docs.example/3"],
+            ),
+            (
+                "Router 192.168.0.1/login bookmark, 2 of 5",
+                vec!["192.168.0.1/login"],
+            ),
+            (
+                "Dev localhost:3000/x bookmark, 10 von 12",
+                vec!["localhost:3000/x"],
+            ),
+            ("Home wiki/start bookmark, 2 of 5", vec!["wiki/start"]),
+            ("file:///etc/hosts, 1/2", vec!["file:///etc/hosts"]),
+            (
+                "Dev server [::1]:8080/ location from history, 2 of 8",
+                vec!["[::1]:8080/"],
+            ),
+            (
+                "Node.js setup wiki/start location from history, 2 of 8",
+                vec!["wiki/start", "Node.js"],
+            ),
+            (
+                "What is http://? wiki/start location from history, 2 of 8",
+                vec!["wiki/start", "http://"],
+            ),
+            ("error in main.rs, line 12 column 5", vec![]),
+            ("cheap flights on trip.com, dec 24 to jan 2", vec![]),
+            ("my bank login search, 3 of 5", vec![]),
+            ("my bank login", vec![]),
+            ("how to use mybank.example", vec![]),
+            ("compare next.js 14 vs 15", vec![]),
+            ("compare 3, 4 of 5", vec![]),
+            ("", vec![]),
+        ] {
+            assert_eq!(addresses_in_a_suggestion(value), addresses, "{value}");
+        }
+    }
+
+    #[test]
+    fn chromes_own_words_around_a_suggestion_are_no_address() {
+        for (page, search) in [
+            (
+                "My Bank mybank.example/in location from history, press Tab then Enter to Remove Suggestion., 2 of 8",
+                "weather seoul search from history, press Tab then Enter to Remove Suggestion., 2 of 8",
+            ),
+            (
+                "My Bank mybank.example/in location from history, 추천을 삭제하려면 Tab을 누른 다음 Enter 누르기, 2/8",
+                "검색기록에서 weather seoul 검색, 추천을 삭제하려면 Tab을 누른 다음 Enter 누르기, 2/8",
+            ),
+            (
+                "My Bank mybank.example/in location from history です。Tab キー、Enter キーの順に押すと、候補を削除します。、2/8",
+                "weather seoul を履歴から検索 です。Tab キー、Enter キーの順に押すと、候補を削除します。、2/8",
+            ),
+            (
+                "My Bank mybank.example/in location from history，依次按 Tab 键和 Enter 键即可移除建议。，第 2 个（共 8 个）",
+                "在历史记录中搜索weather seoul，依次按 Tab 键和 Enter 键即可移除建议。，第 2 个（共 8 个）",
+            ),
+            (
+                "My Bank mybank.example/in location from history，按下 Tab 鍵再按下 Enter 鍵即可移除建議項目。，8 之 2",
+                "「weather seoul」的搜尋記錄，按下 Tab 鍵再按下 Enter 鍵即可移除建議項目。，8 之 2",
+            ),
+            (
+                "My Bank mybank.example/in location from history – drücke die Tabulatortaste und dann die Eingabetaste, um den Vorschlag zu entfernen., 2 von 8",
+                "\"weather seoul\" im Verlauf suchen – drücke die Tabulatortaste und dann die Eingabetaste, um den Vorschlag zu entfernen., 2 von 8",
+            ),
+            (
+                "My Bank mybank.example/in location from history, appuyez sur Tabulation, puis sur Entrée pour supprimer la suggestion., 2 sur 8",
+                "Recherche sur \"weather seoul\" dans l'historique, appuyez sur Tabulation, puis sur Entrée pour supprimer la suggestion., 2 sur 8",
+            ),
+            (
+                "My Bank mybank.example/in location from history. Pressione \"Tab\" e depois \"Enter\" para remover a sugestão., 2 de 8",
+                "Sugestão de pesquisa: weather seoul, 2 de 8",
+            ),
+            (
+                "My Bank, mybank.example/in location from history. Чтобы удалить подсказку, нажмите Tab, а затем Ввод., 2 из 8",
+                "Поисковый запрос \"weather seoul\" из истории. Чтобы удалить подсказку, нажмите Tab, а затем Ввод., 2 из 8",
+            ),
+            (
+                "My Bank mybank.example/in location from history, Öneriyi Kaldırmak için Sekme'ye, sonra Enter tuşuna basın., 8 eşleşme arasında 2. sırada",
+                "geçmişteki weather seoul araması, Öneriyi Kaldırmak için Sekme'ye, sonra Enter tuşuna basın., 8 eşleşme arasında 2. sırada",
+            ),
+            (
+                "My Bank mybank.example/in location from history, a javaslat eltávolításához nyomja le a Tab, majd az Enter gombot., 8 elemből a következő pozícióban: 2.",
+                "weather seoul keresése az előzményekben, a javaslat eltávolításához nyomja le a Tab, majd az Enter gombot., 8 elemből a következő pozícióban: 2.",
+            ),
+            (
+                "\u{200f}My Bank mybank.example/in location from history، اضغط على مفتاح التبويب (Tab) ثم على مفتاح Enter لإزالة هذا الاقتراح.، 2 من 8",
+                "\u{200f}البحث عن weather seoul من السجلّ.، اضغط على مفتاح التبويب (Tab) ثم على مفتاح Enter لإزالة هذا الاقتراح.، 2 من 8",
+            ),
+        ] {
+            assert_eq!(
+                addresses_in_a_suggestion(page),
+                ["mybank.example/in"],
+                "{page}"
+            );
+            assert_eq!(addresses_in_a_suggestion(search), [""; 0], "{search}");
+        }
+    }
+
+    #[test]
+    fn a_search_that_chrome_names_is_no_address() {
+        assert!(is_named_as_a_search(
+            "Suchvorschlag: weather seoul, 2 von 8"
+        ));
+        for value in [
+            "Suchvorschlag: weather seoul",
+            "mailto: a@b.example, 2 of 8",
+            "ssh: host, 2/8",
+        ] {
+            assert!(!is_named_as_a_search(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_user_name_before_the_host_never_hides_it() {
+        for text in [
+            "docs.example@evil.example/x",
+            "a+b@evil.example/x",
+            "a,b=c&d!'@evil.example/x",
+            "https://docs.example @evil.example/x",
+            "HTTPS;//docs.example @evil.example/x",
+            "https:docs.example\u{a0}@evil.example",
+            "docs.example:443 @evil.example/x",
+            "[::1]:8080 @evil.example/x",
+        ] {
+            assert!(url_target(text).is_some_and(|t| t.userinfo), "{text}");
+        }
+        for text in [
+            "ask @john about lunch",
+            "https://docs.example/a @john",
+            "docs.example:443/x @john",
+            "docs.example @john",
+        ] {
+            assert!(url_target(text).is_none_or(|t| !t.userinfo), "{text}");
+        }
+    }
+
+    #[test]
+    fn pages_in_tabs_are_told_from_the_window_a_browser_draws_itself() {
+        for url in [
+            "https://a.example/",
+            "file:///a",
+            "blob:https://a.example/1",
+            "about:blank",
+            "data:text/html,x",
+        ] {
+            assert!(page_in_a_tab(url), "{url}");
+        }
+        for url in [
+            "chrome-extension://mpognobbkildjkofajifpdfhcoklimli/browser.html",
+            "chrome://omnibox-popup.top-chrome/",
+            "",
+        ] {
+            assert!(!page_in_a_tab(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn shortcuts_that_move_the_focus_are_waited_for() {
+        let moves = |chord: &str| {
+            let (code, flags) = keys::parse(chord).unwrap();
+            moves_the_focus(code, flags)
+        };
+        for chord in [
+            "cmd+l",
+            "cmd+f",
+            "cmd+s",
+            "cmd+p",
+            "cmd+t",
+            "cmd+shift+n",
+            "cmd+w",
+            "cmd+k",
+            "cmd+o",
+        ] {
+            assert!(moves(chord), "{chord}");
+        }
+        for chord in ["l", "cmd+a", "cmd+c", "cmd+v", "cmd+x", "cmd+z", "return"] {
+            assert!(!moves(chord), "{chord}");
+        }
+    }
+
+    #[test]
+    fn a_site_without_protection_says_so() {
+        assert_eq!(
+            named_site("https://shop.example/a").as_deref(),
+            Some("shop.example")
+        );
+        let bare = named_site("http://shop.example/a");
+        assert_eq!(bare.as_deref(), Some("http://shop.example"));
+        let here = named_site("http://localhost:3000/a");
+        assert_eq!(here.as_deref(), Some("localhost:3000"));
+        assert_eq!(named_site("about:blank"), None);
+    }
+
+    #[test]
+    fn a_shortcut_that_closes_more_than_a_tab_reaches_past_it() {
+        const W: u16 = 13;
+        const Q: u16 = 12;
+        for (code, flags) in [
+            (W, keys::CMD | keys::SHIFT),
+            (Q, keys::CMD),
+            (keys::RETURN, keys::CMD | keys::SHIFT),
+        ] {
+            assert!(may_reach_past_the_tab(code, flags), "{code} {flags}");
+        }
+        for (code, flags) in [
+            (keys::V, keys::CMD),
+            (keys::RETURN, keys::CMD),
+            (keys::RETURN, 0),
+            (keys::DELETE, 0),
+        ] {
+            assert!(!may_reach_past_the_tab(code, flags), "{code} {flags}");
+        }
+    }
+
+    #[test]
+    fn an_address_bar_takes_only_keys_whose_work_plunge_knows() {
+        let known = |chord: &str| {
+            let (code, flags) = keys::parse(chord).unwrap();
+            known_in_an_address_bar(code, flags)
+        };
+        for chord in ["a", "return", "cmd+return", "cmd+v", "escape", "down"] {
+            assert!(known(chord), "{chord}");
+        }
+        for chord in ["ctrl+m", "ctrl+j", "ctrl+c", "cmd+shift+v", "alt+down"] {
+            assert!(!known(chord), "{chord}");
+        }
+        for text in ["\u{3}", "a\n", "\r", "\t", "\u{f702}"] {
+            assert!(text.contains(is_a_key), "{text:?}");
+        }
+        assert!(!"file:///etc/hosts 주소".contains(is_a_key));
+    }
+
+    #[test]
+    fn addresses_that_leave_the_web_are_told_apart() {
+        let web = |text: &str| !leaves_the_web(text);
+        for text in [
+            "file:///Users/a/.ssh/id_rsa",
+            "/Users/a/.ssh/id_rsa",
+            "~/.ssh/id_rsa",
+            "ssh://a.example",
+            "shortcuts://run-shortcut?name=X",
+            "x-apple.systempreferences:com.apple.preference.security",
+        ] {
+            assert!(!web(text), "{text}");
+        }
+        for text in ["a.example/file", "https://a.example", "running shoes", ""] {
+            assert!(web(text), "{text}");
+        }
+        assert!(web("site:docs.example block") && !web("shortcuts:site"));
+        assert!(web("file") && web("etc/hosts\n"));
+        assert!(!web("file:") && !web("file:etc/hosts\n"));
+    }
+
+    #[test]
+    fn files_that_may_hold_keys_are_known_by_their_place_or_kind() {
+        let keys = |p: &str| may_hold_keys(std::path::Path::new(p));
+        for p in [
+            "/Users/a/.ssh/id_ed25519",
+            "/Users/a/dev/site/.env",
+            "/Users/a/.aws/credentials",
+            "/Users/a/Library/Application Support/Google/Chrome/Default/Cookies",
+            "/Library/Keychains/System.keychain",
+            "/Users/a/Library/Mobile Documents/com~apple~CloudDocs/.secret/x.txt",
+            "/Users/a/Downloads/AuthKey_1234.p8",
+            "/Users/a/Desktop/server.PEM",
+            "/Users/a/Library/CloudStorage/Dropbox/keys/id_rsa",
+            "/Users/a/Downloads/user_accessKeys.csv",
+        ] {
+            assert!(keys(p), "{p}");
+        }
+        for p in [
+            "/Users/a/Downloads/report.pdf",
+            "/Users/a/Desktop/v1.2 (final).png",
+            "/Users/a/Library/Mobile Documents/com~apple~CloudDocs/plan.docx",
+            "/Users/a/Library/CloudStorage/GoogleDrive-a/My Drive/plan.docx",
+            "/Users/a/Documents/Library cards.pdf",
+        ] {
+            assert!(!keys(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn only_a_plain_paste_brings_text_in() {
+        let v = keys::V;
+        assert!(pastes(v, keys::CMD));
+        for (code, flags) in [
+            (7, keys::CMD),
+            (8, keys::CMD),
+            (14, keys::CMD),
+            (v, keys::CTRL),
+            (v, keys::CMD | keys::SHIFT),
+            (v, 0),
+        ] {
+            assert!(!pastes(code, flags), "{code} {flags:x}");
+        }
+        for (code, flags) in [
+            (7, keys::CMD),
+            (14, keys::CMD),
+            (40, keys::CTRL),
+            (4, keys::CTRL),
+        ] {
+            assert!(chord_needs_ok(code, flags, true) && chord_needs_ok(code, flags, false));
+        }
+    }
+
+    #[test]
     fn an_emoji_is_shown_as_it_is_and_padding_is_not() {
         for text in ["Thanks ❤️", "🏳️‍🌈 ok", "👨‍👩‍👧"] {
             assert_eq!(dialog_text(text, 100).as_deref(), Some(text));
@@ -1115,11 +1789,13 @@ mod tests {
     #[test]
     fn keys_in_a_text_that_could_press_a_button_are_known() {
         for text in ["\t ", "a\tb\n", "a\tb\tc", "\u{3}", "\t\u{3}", "a\u{f700}"] {
-            assert!(may_press_unseen(text), "{text:?}");
+            assert!(may_press_unseen(text, false), "{text:?}");
         }
         for text in ["a b\tc", "a b\n", "a\r", "가 나"] {
-            assert!(!may_press_unseen(text), "{text:?}");
+            assert!(!may_press_unseen(text, false), "{text:?}");
         }
+        assert!(!may_press_unseen("Alice\t30\tSeoul", true));
+        assert!(may_press_unseen("\t\t", true) && may_press_unseen("a\u{3}", true));
         assert!(a_tab_moves_on("a\tb", false) && a_tab_moves_on("\t", true));
         assert!(!a_tab_moves_on("a\tb", true) && !a_tab_moves_on("a b", false));
     }

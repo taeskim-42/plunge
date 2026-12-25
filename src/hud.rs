@@ -1,14 +1,19 @@
 use crate::ffi::*;
+use crate::grant;
 use crate::human::{self, KEY_DOWN};
 use crate::main_thread;
+use crate::say;
+use crate::sight;
 use crate::sys;
+use crate::tab;
+use crate::turns::alone;
 use block2::RcBlock;
 use objc2::encode::{Encode, Encoding};
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use serde_json::{Value, json};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{CString, c_void};
 use std::fs::File;
 use std::io::{BufRead, BufReader, PipeWriter, Read, Write, pipe};
@@ -34,7 +39,6 @@ unsafe extern "C" {
 }
 
 unsafe extern "C" {
-    fn flock(fd: i32, how: i32) -> i32;
     static _dispatch_main_q: c_void;
     fn dispatch_time(from: u64, nanoseconds: i64) -> u64;
     fn dispatch_after_f(
@@ -50,6 +54,8 @@ unsafe extern "C" {
     );
 }
 
+mod marks;
+
 const ESCAPE: i64 = 53;
 const TWICE: Duration = Duration::from_millis(600);
 const HUMAN_EVERY: Duration = Duration::from_millis(250);
@@ -60,7 +66,6 @@ const TAKEOVER_PATIENCE: Duration = Duration::from_secs(10);
 const START_WAIT: Duration = Duration::from_secs(5);
 const DIALOG_TICK: f64 = 0.1;
 const ALLOW_AFTER: Duration = Duration::from_secs(1);
-const LOCK_NOW: i32 = 2 | 4;
 const SOURCE_STATE_FIELD: u32 = 45;
 const USER_DATA_FIELD: u32 = 42;
 const HID_STATE: i64 = 1;
@@ -114,7 +119,7 @@ unsafe impl Encode for ColorRef {
     const ENCODING: Encoding = Encoding::Pointer(&Encoding::Struct("CGColor", &[]));
 }
 
-fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
+const fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
     Rect {
         origin: Point { x, y },
         size: Size { w, h },
@@ -154,13 +159,22 @@ pub fn from_person(source_state: i64, user_data: i64) -> bool {
 const TRANSIENT: usize = 1 << 3;
 const IGNORES_CYCLE: usize = 1 << 6;
 const BESIDE_A_FULL_SCREEN_WINDOW: usize = 1 << 8;
+const STOP_INSET: f64 = 3.0;
 const STAYS_WITH_ITS_WINDOW: usize = TRANSIENT | IGNORES_CYCLE | BESIDE_A_FULL_SCREEN_WINDOW;
 const ABOVE: isize = 1;
 const SIGN_LEVEL: isize = 1000;
+pub const STOP_LEVEL: isize = SIGN_LEVEL + 1;
+const QUESTION_LEVEL: isize = STOP_LEVEL + 1;
 const AT_WORK: u64 = 0x00ff_ffff & !(1 << 20);
 const SIGN_HIGH: f64 = 26.0;
+const NOWHERE: Rect = rect(0.0, 0.0, 1.0, 1.0);
 const SIGN_WIDEST: f64 = 420.0;
-const SIGN_STAYS_MS: i64 = 3000;
+const SIGN_STAYS: Duration = Duration::from_secs(25);
+const SHORTEST_TEXT: f64 = 60.0;
+const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
+const MEANT_FOR_ANOTHER_APP: Duration = Duration::from_millis(500);
+const PURPLE: (f64, f64, f64) = (0.49, 0.36, 1.0);
+const WHITE: (f64, f64, f64) = (1.0, 1.0, 1.0);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Spot {
@@ -177,22 +191,47 @@ struct Overlay {
 }
 
 thread_local! {
+    static SIGN_CAME: Cell<Option<Instant>> = const { Cell::new(None) };
     static OVERLAY: RefCell<Option<Overlay>> = const { RefCell::new(None) };
     static LAST_POINT: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
-    static SIGN: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    static SIGN: OnceCell<Plate> = const { OnceCell::new() };
 }
 
+static STOPPED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static STOPS: AtomicU64 = AtomicU64::new(0);
+static UNHEARD: AtomicBool = AtomicBool::new(false);
+const STOP_HOLDS: Duration = Duration::from_secs(30);
 static LAST_ESCAPE: Mutex<Option<Instant>> = Mutex::new(None);
 static LAST_HUMAN: Mutex<Option<Instant>> = Mutex::new(None);
 static ABORTED: AtomicU64 = AtomicU64::new(0);
 static SIGNS: AtomicU64 = AtomicU64::new(0);
 static WORKING_IN: Mutex<String> = Mutex::new(String::new());
+static ANSWERED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Answer {
     Allowed,
+    GoOn,
     Denied,
     Silent,
+}
+
+impl Answer {
+    fn of(word: &str) -> Answer {
+        match word {
+            "allow" => Answer::Allowed,
+            "go on" => Answer::GoOn,
+            _ => Answer::Denied,
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Answer::Allowed => "allow",
+            Answer::GoOn => "go on",
+            Answer::Denied | Answer::Silent => "deny",
+        }
+    }
 }
 
 static ANSWERS_GO_TO: OnceLock<Mutex<Box<dyn Write + Send>>> = OnceLock::new();
@@ -215,25 +254,37 @@ unsafe fn plain_window(frame: Rect) -> Retained<AnyObject> {
     unsafe {
         let w: objc2::rc::Allocated<AnyObject> = msg_send![class("NSWindow"), alloc];
         let w: Retained<AnyObject> = msg_send![w, initWithContentRect: frame, styleMask: 0usize, backing: 2usize, defer: Bool::NO];
-        let _: () = msg_send![&*w, setReleasedWhenClosed: Bool::NO];
-        let _: () = msg_send![&*w, setOpaque: Bool::NO];
-        let clear: Retained<AnyObject> = msg_send![class("NSColor"), clearColor];
-        let _: () = msg_send![&*w, setBackgroundColor: &*clear];
-        let _: () = msg_send![&*w, setIgnoresMouseEvents: Bool::YES];
-        let _: () = msg_send![&*w, setHasShadow: Bool::NO];
-        let _: () = msg_send![&*w, setCollectionBehavior: STAYS_WITH_ITS_WINDOW];
-        let _: () = msg_send![&*w, setSharingType: sharing()];
-        let view: *mut AnyObject = msg_send![&*w, contentView];
-        let _: () = msg_send![view, setWantsLayer: Bool::YES];
+        dress(&w);
         w
+    }
+}
+
+unsafe fn dress(w: &AnyObject) {
+    unsafe {
+        let _: () = msg_send![w, setReleasedWhenClosed: Bool::NO];
+        let _: () = msg_send![w, setOpaque: Bool::NO];
+        let clear: Retained<AnyObject> = msg_send![class("NSColor"), clearColor];
+        let _: () = msg_send![w, setBackgroundColor: &*clear];
+        let _: () = msg_send![w, setIgnoresMouseEvents: Bool::YES];
+        let _: () = msg_send![w, setHasShadow: Bool::NO];
+        let _: () = msg_send![w, setCollectionBehavior: STAYS_WITH_ITS_WINDOW];
+        let _: () = msg_send![w, setSharingType: sharing()];
+        let view: *mut AnyObject = msg_send![w, contentView];
+        let _: () = msg_send![view, setWantsLayer: Bool::YES];
+    }
+}
+
+unsafe fn primary_height() -> f64 {
+    unsafe {
+        let screens: *mut AnyObject = msg_send![class("NSScreen"), screens];
+        let first: *mut AnyObject = msg_send![screens, firstObject];
+        let frame: Rect = msg_send![first, frame];
+        frame.size.h
     }
 }
 
 unsafe fn build() -> Overlay {
     unsafe {
-        let screens: *mut AnyObject = msg_send![class("NSScreen"), screens];
-        let first: *mut AnyObject = msg_send![screens, firstObject];
-        let frame: Rect = msg_send![first, frame];
         let cursor = plain_window(rect(0.0, 0.0, 320.0, 40.0));
         let view: *mut AnyObject = msg_send![&*cursor, contentView];
         let layer: *mut AnyObject = msg_send![view, layer];
@@ -281,7 +332,7 @@ unsafe fn build() -> Overlay {
             cursor,
             label,
             border,
-            primary_height: frame.size.h,
+            primary_height: primary_height(),
         }
     }
 }
@@ -315,57 +366,211 @@ extern "C" fn run_on_main(ctx: *mut c_void) {
     });
 }
 
-fn put_sign(new: Option<Retained<AnyObject>>) {
-    let old = SIGN.with(|s| std::mem::replace(&mut *s.borrow_mut(), new));
-    if let Some(old) = old {
+struct Plate {
+    words: Retained<AnyObject>,
+    stop: Retained<AnyObject>,
+}
+
+impl Plate {
+    unsafe fn new() -> Plate {
         unsafe {
-            let _: () = msg_send![&*old, orderOut: std::ptr::null::<AnyObject>()];
+            Plate {
+                words: plain_window(NOWHERE),
+                stop: window_to_click(),
+            }
+        }
+    }
+
+    unsafe fn write(&self, text: &str, stop: &str) -> Written {
+        unsafe {
+            let (words, wide) = banner(text);
+            let _: () = msg_send![&*self.words, setContentView: &*words];
+            let (button, room) = stop_button(stop);
+            let _: () = msg_send![&*self.stop, setContentView: &*button];
+            Written {
+                wide: wide + room.w + STOP_INSET,
+                stop: room,
+            }
+        }
+    }
+
+    unsafe fn away(&self) {
+        unsafe {
+            away(&self.stop);
+            away(&self.words);
         }
     }
 }
 
-unsafe fn show_sign(text: &str) {
+#[derive(Clone, Copy)]
+struct Written {
+    wide: f64,
+    stop: Size,
+}
+
+impl Written {
+    fn stop_in(&self, plate: &Rect) -> Rect {
+        rect(
+            plate.origin.x + plate.size.w - self.stop.w - STOP_INSET,
+            plate.origin.y + STOP_INSET,
+            self.stop.w,
+            self.stop.h,
+        )
+    }
+}
+
+unsafe fn away(w: &AnyObject) {
+    unsafe {
+        let _: () = msg_send![w, orderOut: std::ptr::null::<AnyObject>()];
+    }
+}
+
+fn take_signs_away() {
+    SIGN.with(|s| {
+        if let Some(plate) = s.get() {
+            unsafe { plate.away() };
+        }
+    });
+}
+
+unsafe fn window_to_click() -> Retained<AnyObject> {
+    unsafe {
+        let w: objc2::rc::Allocated<AnyObject> = msg_send![class("NSPanel"), alloc];
+        let w: Retained<AnyObject> = msg_send![w, initWithContentRect: NOWHERE, styleMask: LEAVES_THE_OTHER_APP_ACTIVE, backing: 2usize, defer: Bool::NO];
+        dress(&w);
+        let _: () = msg_send![&*w, setHidesOnDeactivate: Bool::NO];
+        let _: () = msg_send![&*w, setBecomesKeyOnlyIfNeeded: Bool::YES];
+        let _: () = msg_send![&*w, setIgnoresMouseEvents: Bool::NO];
+        w
+    }
+}
+
+unsafe fn written(
+    text: &str,
+    points: f64,
+    (r, g, b): (f64, f64, f64),
+) -> (Retained<AnyObject>, Size) {
     unsafe {
         let field: Retained<AnyObject> =
             msg_send![class("NSTextField"), labelWithString: &*ns_string(text)];
-        let font: Retained<AnyObject> = msg_send![class("NSFont"), boldSystemFontOfSize: 12.0f64];
+        let font: Retained<AnyObject> = msg_send![class("NSFont"), boldSystemFontOfSize: points];
         let _: () = msg_send![&*field, setFont: &*font];
-        let _: () = msg_send![&*field, setTextColor: &*color(1.0, 1.0, 1.0, 1.0)];
+        let _: () = msg_send![&*field, setTextColor: &*color(r, g, b, 1.0)];
         let _: () = msg_send![&*field, setLineBreakMode: 4usize];
         let needs: Size = msg_send![&*field, fittingSize];
-        let words = needs.w.ceil().min(SIGN_WIDEST);
-        let screen: *mut AnyObject = msg_send![class("NSScreen"), mainScreen];
-        let free: Rect = msg_send![screen, visibleFrame];
-        let wide = words + 40.0;
-        let w = plain_window(rect(
-            free.origin.x + free.size.w - wide - 14.0,
-            free.origin.y + free.size.h - SIGN_HIGH - 10.0,
-            wide,
-            SIGN_HIGH,
-        ));
-        let _: () = msg_send![&*w, setCollectionBehavior: ON_EVERY_SPACE];
-        let _: () = msg_send![&*w, setLevel: SIGN_LEVEL];
-        let view: *mut AnyObject = msg_send![&*w, contentView];
-        let layer: *mut AnyObject = msg_send![view, layer];
-        let _: () = msg_send![layer, setCornerRadius: SIGN_HIGH / 2.0];
-        let _: () = msg_send![layer, setBackgroundColor: cg_color(0.49, 0.36, 1.0, 0.92)];
+        (field, needs)
+    }
+}
+
+unsafe fn rounded(frame: Rect, (r, g, b): (f64, f64, f64)) -> Retained<AnyObject> {
+    unsafe {
+        let view: objc2::rc::Allocated<AnyObject> = msg_send![class("NSView"), alloc];
+        let view: Retained<AnyObject> = msg_send![view, initWithFrame: frame];
+        let _: () = msg_send![&*view, setWantsLayer: Bool::YES];
+        let layer: *mut AnyObject = msg_send![&*view, layer];
+        let _: () = msg_send![layer, setCornerRadius: frame.size.h / 2.0];
+        let _: () = msg_send![layer, setBackgroundColor: cg_color(r, g, b, 0.94)];
+        view
+    }
+}
+
+unsafe fn put(into: &AnyObject, field: &AnyObject, needs: Size, x: f64, high: f64) {
+    unsafe {
+        let low = ((high - needs.h) / 2.0).floor();
+        let _: () = msg_send![field, setFrame: rect(x, low, needs.w, needs.h.ceil())];
+        let _: () = msg_send![into, addSubview: field];
+    }
+}
+
+unsafe fn banner(text: &str) -> (Retained<AnyObject>, f64) {
+    unsafe {
+        let (says, mut needs) = written(text, 12.0, WHITE);
+        needs.w = needs.w.ceil().min(SIGN_WIDEST);
+        let wide = 29.0 + needs.w + 8.0;
+        let view = rounded(rect(0.0, 0.0, wide, SIGN_HIGH), PURPLE);
         if let Some(image) = icon() {
             let picture: Retained<AnyObject> =
                 msg_send![class("NSImageView"), imageViewWithImage: &*image];
             let _: () = msg_send![&*picture, setFrame: rect(7.0, 4.0, 18.0, 18.0)];
-            let _: () = msg_send![view, addSubview: &*picture];
+            let _: () = msg_send![&*view, addSubview: &*picture];
         }
-        let low = ((SIGN_HIGH - needs.h) / 2.0).floor();
-        let _: () = msg_send![&*field, setFrame: rect(29.0, low, words, needs.h.ceil())];
-        let _: () = msg_send![view, addSubview: &*field];
-        let _: () = msg_send![&*w, orderFrontRegardless];
-        put_sign(Some(w));
+        put(&view, &says, needs, 29.0, SIGN_HIGH);
+        (view, wide)
     }
+}
+
+unsafe fn stop_button(text: &str) -> (Retained<AnyObject>, Size) {
+    unsafe {
+        let (word, mut needs) = written(text, 11.5, PURPLE);
+        needs.w = needs.w.ceil();
+        let room = Size {
+            w: needs.w + 18.0,
+            h: SIGN_HIGH - 2.0 * STOP_INSET,
+        };
+        let view = rounded(rect(0.0, 0.0, room.w, room.h), WHITE);
+        put(&view, &word, needs, 9.0, room.h);
+        (view, room)
+    }
+}
+
+unsafe fn show_sign(text: &str, stop: &str) {
+    SIGN.with(|s| unsafe {
+        let plate = s.get_or_init(|| Plate::new());
+        let there: Bool = msg_send![&*plate.words, isVisible];
+        if !there.as_bool() {
+            SIGN_CAME.set(Some(Instant::now()));
+        }
+        let written = plate.write(text, stop);
+        let screen: *mut AnyObject = msg_send![class("NSScreen"), mainScreen];
+        let free: Rect = msg_send![screen, visibleFrame];
+        let at = rect(
+            free.origin.x + free.size.w - written.wide - 14.0,
+            free.origin.y + free.size.h - SIGN_HIGH - 10.0,
+            written.wide,
+            SIGN_HIGH,
+        );
+        let both = [
+            (&plate.words, SIGN_LEVEL, at),
+            (&plate.stop, STOP_LEVEL, written.stop_in(&at)),
+        ];
+        for (w, level, at) in both {
+            let _: () = msg_send![&**w, setCollectionBehavior: ON_EVERY_SPACE];
+            let _: () = msg_send![&**w, setLevel: level];
+            let _: () = msg_send![&**w, setFrame: at, display: Bool::YES];
+            let _: () = msg_send![&**w, orderFrontRegardless];
+        }
+    });
+}
+
+fn is_on_the_sign(window: *const AnyObject) -> bool {
+    let is_it = |stop: &Retained<AnyObject>| Retained::as_ptr(stop) == window;
+    SIGN.with(|s| s.get().is_some_and(|p| is_it(&p.stop)))
+}
+
+fn is_a_stop_button(window: *const AnyObject) -> bool {
+    is_on_the_sign(window) || marks::is_the_stop_button(window)
+}
+
+fn just_came_under_the_mouse(window: *const AnyObject) -> bool {
+    let just_now = |shown: Instant| shown.elapsed() < MEANT_FOR_ANOTHER_APP;
+    is_on_the_sign(window) && SIGN_CAME.get().is_some_and(just_now)
 }
 
 extern "C" fn sign_is_over(shown_as: *mut c_void) {
     if SIGNS.load(Ordering::SeqCst) == shown_as as u64 {
-        put_sign(None);
+        take_signs_away();
+    }
+}
+
+fn sign_ends_in(ms: i64) {
+    let now = SIGNS.fetch_add(1, Ordering::SeqCst) + 1;
+    unsafe {
+        dispatch_after_f(
+            dispatch_time(0, ms * 1_000_000),
+            &raw const _dispatch_main_q,
+            now as *mut c_void,
+            sign_is_over,
+        );
     }
 }
 
@@ -398,8 +603,21 @@ unsafe fn handle(o: &Overlay, c: &Value) {
         match c.get("op").and_then(Value::as_str).unwrap_or("") {
             "sign" => {
                 SIGNS.fetch_add(1, Ordering::SeqCst);
-                show_sign(c["text"].as_str().unwrap_or("plunge"));
+                marks::leaves_the_corner_to_an_announcement(c["announces"] == true);
+                let word = |k: &str| c[k].as_str().unwrap_or("plunge");
+                show_sign(word("text"), word("stop"));
             }
+            "sign away" => {
+                take_signs_away();
+                marks::hold_the_tag_back(true);
+                say(json!({"here": c["id"]}));
+            }
+            "signs back" => marks::hold_the_tag_back(false),
+            "no sign" if !marks::holds_the_corner() => {
+                marks::leaves_the_corner_to_an_announcement(false);
+                take_signs_away();
+            }
+            "marks" => marks::draw_what_came(),
             "point" => {
                 let (Some(x), Some(y)) = (num("x"), num("y")) else {
                     return;
@@ -428,31 +646,26 @@ unsafe fn handle(o: &Overlay, c: &Value) {
             },
             "hide" => {
                 take_away(o);
-                let now = SIGNS.fetch_add(1, Ordering::SeqCst) + 1;
-                let later = dispatch_time(0, SIGN_STAYS_MS * 1_000_000);
-                dispatch_after_f(
-                    later,
-                    &raw const _dispatch_main_q,
-                    now as *mut c_void,
-                    sign_is_over,
-                );
+                if !marks::holds_the_corner() {
+                    sign_ends_in(c["stays_ms"].as_i64().unwrap_or(0));
+                }
             }
             "confirm" => {
                 let id = c.get("id").and_then(Value::as_u64).unwrap_or(0);
                 let text = c.get("text").and_then(Value::as_str).unwrap_or("");
                 let title = c.get("title").and_then(Value::as_str).unwrap_or("");
                 let limit = Duration::from_millis(c["limit_ms"].as_u64().unwrap_or(0));
-                put_sign(None);
-                let (ok, person) = ask(id, title, text, limit);
-                say(json!({"confirm": id, "ok": ok, "person": person}));
+                take_signs_away();
+                let answer = ask(id, title, text, c, limit);
+                say(json!({"confirm": id, "answer": answer.word()}));
             }
             _ => {}
         }
     }
 }
 
-pub fn deny_title(left: Duration) -> String {
-    format!("Deny ({})", left.as_secs_f64().ceil() as u64)
+pub fn deny_title(name: &str, left: Duration) -> String {
+    format!("{name} ({})", left.as_secs_f64().ceil() as u64)
 }
 
 unsafe fn icon() -> Option<Retained<AnyObject>> {
@@ -468,6 +681,7 @@ const MARGIN: f64 = 18.0;
 const TEXT_LEFT: f64 = 76.0;
 const LONGEST_TEXT: f64 = 400.0;
 const BUTTON: Size = Size { w: 104.0, h: 30.0 };
+const BETWEEN_BUTTONS: f64 = 8.0;
 const TITLED: usize = 1;
 const LEAVES_THE_OTHER_APP_ACTIVE: usize = 1 << 7;
 const CONTENT_UNDER_TITLE: usize = 1 << 15;
@@ -478,6 +692,7 @@ const MOUSE_UP: usize = 2;
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Button {
     Allow,
+    GoOn,
     Deny,
 }
 
@@ -499,7 +714,7 @@ impl Clicks {
         person: bool,
         may_allow: bool,
     ) -> Option<Button> {
-        let counts = person && (may_allow || on != Some(Button::Allow));
+        let counts = person && (may_allow || on == Some(Button::Deny));
         let on = on.filter(|_| counts);
         match kind {
             MOUSE_DOWN => {
@@ -513,10 +728,19 @@ impl Clicks {
 
 struct Question {
     panel: Retained<AnyObject>,
-    allow: Retained<AnyObject>,
-    deny: Retained<AnyObject>,
-    allow_at: Rect,
-    deny_at: Rect,
+    deny: String,
+    buttons: Vec<(Button, Retained<AnyObject>, Rect)>,
+    scrolls_at: Option<Rect>,
+}
+
+impl Question {
+    unsafe fn draw_as_held(&self, held: Option<Button>) {
+        for (which, view, _) in &self.buttons {
+            unsafe {
+                let _: () = msg_send![&**view, highlight: Bool::new(held == Some(*which))];
+            }
+        }
+    }
 }
 
 unsafe fn label(text: &str, size: f64, bold: bool, width: f64) -> (Retained<AnyObject>, f64) {
@@ -543,19 +767,36 @@ unsafe fn button(title: &str, at: Rect) -> Retained<AnyObject> {
     }
 }
 
-unsafe fn put_question(title: &str, text: &str, limit: Duration) -> Question {
+fn names_of(c: &Value) -> Vec<(Button, String)> {
+    let name = |k: &str, else_: &str| c[k].as_str().unwrap_or(else_).to_string();
+    let two = [
+        (Button::Deny, name("deny", "Deny")),
+        (Button::Allow, name("once", "Allow")),
+    ];
+    let third = c["go_on"].as_str().map(|n| (Button::GoOn, n.to_string()));
+    two.into_iter().chain(third).collect()
+}
+
+unsafe fn put_question(title: &str, text: &str, c: &Value, limit: Duration) -> Question {
     unsafe {
         let width = PANEL_WIDTH - TEXT_LEFT - MARGIN;
         let (heading, heading_high) = label(title, 13.0, true, width);
         let (body, body_high) = label(text, 12.0, false, width);
-        let scrolls = body_high > LONGEST_TEXT;
-        let shown = body_high.min(LONGEST_TEXT);
-        let high = MARGIN * 3.0 + BUTTON.h + shown + 8.0 + heading_high + 6.0;
+        let small = c["means"]
+            .as_str()
+            .map(|what| label(what, 11.0, false, PANEL_WIDTH - 2.0 * MARGIN));
+        let small_high = small.as_ref().map_or(0.0, |(_, h)| h + 10.0);
+        let around = MARGIN * 3.0 + BUTTON.h + small_high + 8.0 + heading_high + 6.0;
         let screen: *mut AnyObject = msg_send![class("NSScreen"), mainScreen];
         let free: Rect = msg_send![screen, visibleFrame];
+        let room = free.size.h - around - SIGN_HIGH - 30.0;
+        let longest = LONGEST_TEXT.min(room).max(SHORTEST_TEXT);
+        let scrolls = body_high > longest;
+        let shown = body_high.min(longest);
+        let high = around + shown;
         let frame = rect(
             free.origin.x + free.size.w - PANEL_WIDTH - 14.0,
-            free.origin.y + free.size.h - high - 14.0,
+            free.origin.y + free.size.h - high - SIGN_HIGH - 20.0,
             PANEL_WIDTH,
             high,
         );
@@ -569,7 +810,7 @@ unsafe fn put_question(title: &str, text: &str, limit: Duration) -> Question {
         let _: () = msg_send![&*panel, setHidesOnDeactivate: Bool::NO];
         let _: () = msg_send![&*panel, setBecomesKeyOnlyIfNeeded: Bool::YES];
         let _: () = msg_send![&*panel, setCollectionBehavior: ON_EVERY_SPACE];
-        let _: () = msg_send![&*panel, setLevel: 1001isize];
+        let _: () = msg_send![&*panel, setLevel: QUESTION_LEVEL];
         let _: () = msg_send![&*panel, setSharingType: sharing()];
         let _: () = msg_send![&*panel, setAccessibilitySubrole: &*ns_string("AXDialog")];
         let view: *mut AnyObject = msg_send![&*panel, contentView];
@@ -602,34 +843,57 @@ unsafe fn put_question(title: &str, text: &str, limit: Duration) -> Question {
             let _: () = msg_send![&*body, setFrame: body_at];
             let _: () = msg_send![view, addSubview: &*body];
         }
-        let deny_at = Rect {
-            origin: Point {
-                x: PANEL_WIDTH - MARGIN - BUTTON.w,
-                y: MARGIN,
-            },
-            size: BUTTON,
+        if let Some((small, high)) = &small {
+            let grey: Retained<AnyObject> = msg_send![class("NSColor"), secondaryLabelColor];
+            let _: () = msg_send![&**small, setTextColor: &*grey];
+            let wide = PANEL_WIDTH - 2.0 * MARGIN;
+            let _: () =
+                msg_send![&**small, setFrame: rect(MARGIN, MARGIN + BUTTON.h + 10.0, wide, *high)];
+            let _: () = msg_send![view, addSubview: &**small];
+        }
+        let names = names_of(c);
+        let deny = names[0].1.clone();
+        let shown = |which: Button, name: &str| match which {
+            Button::Deny => deny_title(name, limit),
+            _ => name.to_string(),
         };
-        let allow_at = Rect {
-            origin: Point {
-                x: deny_at.origin.x - 8.0 - BUTTON.w,
-                y: MARGIN,
-            },
-            size: BUTTON,
-        };
-        let deny = button(&deny_title(limit), deny_at);
-        let allow = button("Allow", allow_at);
-        let _: () = msg_send![&*allow, setEnabled: Bool::NO];
-        let _: () = msg_send![view, addSubview: &*deny];
-        let _: () = msg_send![view, addSubview: &*allow];
-        let _: () = msg_send![&*panel, orderFrontRegardless];
+        let wide: Vec<(Button, f64)> = names
+            .iter()
+            .map(|(which, name)| (*which, written(&shown(*which, name), 13.0, WHITE).1.w))
+            .collect();
+        let buttons: Vec<(Button, Retained<AnyObject>, Rect)> = places(&wide)
+            .into_iter()
+            .zip(&names)
+            .map(|((which, at), (_, name))| {
+                let made = button(&shown(which, name), at);
+                if which == Button::GoOn {
+                    let (r, g, b) = PURPLE;
+                    let _: () = msg_send![&*made, setBezelColor: &*color(r, g, b, 1.0)];
+                }
+                let _: () = msg_send![&*made, setEnabled: Bool::new(which == Button::Deny)];
+                let _: () = msg_send![view, addSubview: &*made];
+                (which, made, at)
+            })
+            .collect();
         Question {
             panel,
-            allow,
             deny,
-            allow_at,
-            deny_at,
+            buttons,
+            scrolls_at: scrolls.then_some(body_at),
         }
     }
+}
+
+fn places(texts: &[(Button, f64)]) -> Vec<(Button, Rect)> {
+    let wide = |text: f64| (text.ceil() + 32.0).max(BUTTON.w);
+    let all: f64 = texts.iter().map(|(_, t)| wide(*t) + BETWEEN_BUTTONS).sum();
+    let mut left = PANEL_WIDTH - MARGIN + BETWEEN_BUTTONS - all;
+    let row = |(which, text): &(Button, f64)| {
+        let at = rect(left, MARGIN, wide(*text), BUTTON.h);
+        left += at.size.w + BETWEEN_BUTTONS;
+        (*which, at)
+    };
+    texts.iter().map(row).collect()
 }
 
 fn by_person(event: *mut AnyObject) -> bool {
@@ -640,24 +904,34 @@ fn by_person(event: *mut AnyObject) -> bool {
     }
 }
 
-unsafe fn ask(id: u64, title: &str, text: &str, limit: Duration) -> (bool, bool) {
+unsafe fn ask(id: u64, title: &str, text: &str, c: &Value, limit: Duration) -> Answer {
     let start = Instant::now();
     let over = || ABORTED.load(Ordering::SeqCst) >= id || start.elapsed() > limit;
     if over() {
-        return (false, false);
+        return Answer::Silent;
     }
     unsafe {
         let app: *mut AnyObject = msg_send![class("NSApplication"), sharedApplication];
-        let q = put_question(title, text, limit);
+        let q = put_question(title, text, c, limit);
+        let _: () = msg_send![&*q.panel, orderFrontRegardless];
         let mut calm_since = Instant::now();
         let mut clicks = Clicks::default();
         let mut answer = None;
         while answer.is_none() && !over() {
+            marks::draw_what_came();
             answer = objc2::rc::autoreleasepool(|_| {
                 let may_allow = calm_since.elapsed() > ALLOW_AFTER;
-                let _: () = msg_send![&*q.allow, setEnabled: Bool::new(may_allow)];
-                let left = deny_title(limit.saturating_sub(start.elapsed()));
-                let _: () = msg_send![&*q.deny, setTitle: &*ns_string(&left)];
+                let left = deny_title(&q.deny, limit.saturating_sub(start.elapsed()));
+                for (which, view, _) in &q.buttons {
+                    match which {
+                        Button::Deny => {
+                            let _: () = msg_send![&**view, setTitle: &*ns_string(&left)];
+                        }
+                        Button::Allow | Button::GoOn => {
+                            let _: () = msg_send![&**view, setEnabled: Bool::new(may_allow)];
+                        }
+                    }
+                }
                 let tick: Retained<AnyObject> =
                     msg_send![class("NSDate"), dateWithTimeIntervalSinceNow: DIALOG_TICK];
                 let event: *mut AnyObject = msg_send![app, nextEventMatchingMask: u64::MAX, untilDate: &*tick, inMode: &*ns_string("kCFRunLoopDefaultMode"), dequeue: Bool::YES];
@@ -671,25 +945,54 @@ unsafe fn ask(id: u64, title: &str, text: &str, limit: Duration) -> (bool, bool)
                     return None;
                 }
                 let at: Point = msg_send![event, locationInWindow];
-                let on = [(Button::Allow, &q.allow_at), (Button::Deny, &q.deny_at)]
-                    .into_iter()
-                    .find(|(_, r)| holds(r, at))
-                    .map(|(b, _)| b);
-                let given = clicks.answer(kind, on, by_person(event), may_allow);
+                let on = q.buttons.iter().find(|(.., r)| holds(r, at));
+                let on = on.map(|(which, ..)| *which);
                 if kind == MOUSE_DOWN && !may_allow {
                     calm_since = Instant::now();
                 }
-                for (b, view) in [(Button::Allow, &q.allow), (Button::Deny, &q.deny)] {
-                    let held = Bool::new(clicks.down_on == Some(b));
-                    let _: () = msg_send![&**view, highlight: held];
+                let scrolls = q.scrolls_at.as_ref().is_some_and(|r| holds(r, at));
+                if on.is_none() && scrolls && by_person(event) {
+                    clicks = Clicks::default();
+                    q.draw_as_held(None);
+                    let _: () = msg_send![app, sendEvent: event];
+                    return None;
                 }
+                let given = clicks.answer(kind, on, by_person(event), may_allow);
+                q.draw_as_held(clicks.down_on);
                 given
             });
         }
         let _: () = msg_send![&*q.panel, orderOut: std::ptr::null::<AnyObject>()];
         let _: () = msg_send![&*q.panel, close];
-        (answer == Some(Button::Allow), answer.is_some())
+        match answer {
+            Some(Button::Allow) => Answer::Allowed,
+            Some(Button::GoOn) => Answer::GoOn,
+            Some(Button::Deny) => Answer::Denied,
+            None => Answer::Silent,
+        }
     }
+}
+
+fn from_plunge(event: *mut AnyObject) -> bool {
+    let cg: CGEventRef = unsafe { msg_send![event, CGEvent] };
+    !cg.is_null() && unsafe { CGEventGetIntegerValueField(cg, USER_DATA_FIELD) } == human::TAG
+}
+
+fn on_a_click_here(event: *mut AnyObject) -> *mut AnyObject {
+    if event.is_null() || from_plunge(event) {
+        return event;
+    }
+    let window: *const AnyObject = unsafe { msg_send![event, window] };
+    if !is_a_stop_button(window) {
+        return event;
+    }
+    if just_came_under_the_mouse(window) {
+        return std::ptr::null_mut();
+    }
+    take_signs_away();
+    marks::take_all_away();
+    say(json!({"stop": true, "by": "button"}));
+    std::ptr::null_mut()
 }
 
 fn on_event(event: *mut AnyObject) {
@@ -735,11 +1038,18 @@ fn on_event(event: *mut AnyObject) {
 }
 
 pub fn serve() -> Result<(), String> {
-    draw(std::io::stdin(), std::io::stdout());
+    let server = std::os::unix::process::parent_id() as i32;
+    draw(std::io::stdin(), std::io::stdout(), move || {
+        sight::put_back_what_a_dead_plunge_moved(server);
+    });
     Ok(())
 }
 
-pub fn draw(input: impl Read + Send + 'static, output: impl Write + Send + 'static) {
+pub fn draw(
+    input: impl Read + Send + 'static,
+    output: impl Write + Send + 'static,
+    at_the_end: impl FnOnce() + Send + 'static,
+) {
     let _ = ANSWERS_GO_TO.set(Mutex::new(Box::new(output)));
     unsafe {
         let app: *mut AnyObject = msg_send![class("NSApplication"), sharedApplication];
@@ -751,6 +1061,10 @@ pub fn draw(input: impl Read + Send + 'static, output: impl Write + Send + 'stat
         let handler = RcBlock::new(|event: *mut AnyObject| on_event(event));
         let monitor: *mut AnyObject = msg_send![class("NSEvent"), addGlobalMonitorForEventsMatchingMask: mask, handler: &*handler];
         std::mem::forget(handler);
+        let here = RcBlock::new(|event: *mut AnyObject| on_a_click_here(event));
+        let clicks: *mut AnyObject = msg_send![class("NSEvent"), addLocalMonitorForEventsMatchingMask: 1u64 << MOUSE_DOWN, handler: &*here];
+        std::mem::forget(here);
+        let _ = clicks;
         std::thread::spawn(|| {
             for line in BufReader::new(input).lines() {
                 match line
@@ -760,10 +1074,16 @@ pub fn draw(input: impl Read + Send + 'static, output: impl Write + Send + 'stat
                     Some(v) if v["op"] == "abort" => {
                         ABORTED.fetch_max(v["id"].as_u64().unwrap_or(0), Ordering::SeqCst);
                     }
+                    Some(v) if v["op"] == "call" => say(json!({"here": v["id"]})),
+                    Some(v) if v["op"] == "tab" => {
+                        marks::next(v);
+                        on_main(json!({"op": "marks"}));
+                    }
                     Some(v) => on_main(v),
                     None => continue,
                 }
             }
+            at_the_end();
             std::process::exit(0);
         });
         say(json!({"ready": true, "watching": !monitor.is_null()}));
@@ -774,11 +1094,14 @@ pub fn draw(input: impl Read + Send + 'static, output: impl Write + Send + 'stat
 pub struct Hud {
     input: Mutex<PipeWriter>,
     child: Option<i32>,
-    answers: Mutex<Receiver<(u64, bool)>>,
+    answers: Mutex<Receiver<(u64, Answer)>>,
     last_human_ms: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     ready: Arc<AtomicBool>,
+    gone: Arc<AtomicBool>,
     asks: AtomicU64,
+    called: AtomicU64,
+    answered: Arc<AtomicU64>,
 }
 
 fn now_ms() -> u64 {
@@ -807,11 +1130,15 @@ impl Hud {
                 )
             }
         };
-        let (tx, rx) = channel::<(u64, bool)>();
+        let (tx, rx) = channel::<(u64, Answer)>();
         let ready = Arc::new(AtomicBool::new(false));
         let last_human_ms = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
+        let gone = Arc::new(AtomicBool::new(false));
         let (human, halt, up) = (last_human_ms.clone(), stop.clone(), ready.clone());
+        let ended = gone.clone();
+        let answered = Arc::new(AtomicU64::new(0));
+        let heard = answered.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(output).lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else {
@@ -824,13 +1151,18 @@ impl Hud {
                     human.store(now_ms(), Ordering::SeqCst);
                 }
                 if v.get("stop").is_some() {
+                    note_the_stop(v["by"] == "button");
                     halt.store(true, Ordering::SeqCst);
                 }
+                if let Some(call) = v.get("here").and_then(Value::as_u64) {
+                    heard.fetch_max(call, Ordering::SeqCst);
+                }
                 if let Some(id) = v.get("confirm").and_then(Value::as_u64) {
-                    let ok = v.get("ok").and_then(Value::as_bool).unwrap_or(false);
-                    let _ = tx.send((id, ok));
+                    let answer = Answer::of(v["answer"].as_str().unwrap_or_default());
+                    let _ = tx.send((id, answer));
                 }
             }
+            ended.store(true, Ordering::SeqCst);
         });
         Some(Hud {
             input: Mutex::new(input),
@@ -839,8 +1171,37 @@ impl Hud {
             last_human_ms,
             stop,
             ready,
+            gone,
             asks: AtomicU64::new(0),
+            called: AtomicU64::new(0),
+            answered,
         })
+    }
+
+    fn comes_up(&self, until: Instant) -> bool {
+        let start = Instant::now();
+        let wait = human::patience(START_WAIT, until);
+        let ready = || self.ready.load(Ordering::SeqCst);
+        let gone = || self.gone.load(Ordering::SeqCst);
+        while !ready() && !gone() && start.elapsed() < wait && !given_up() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        ready() || gone()
+    }
+
+    fn answers(&self) -> bool {
+        self.heard(|id| json!({"op": "call", "id": id}))
+    }
+
+    fn heard(&self, what: impl Fn(u64) -> Value) -> bool {
+        let call = self.called.fetch_add(1, Ordering::SeqCst) + 1;
+        self.send(what(call));
+        let start = Instant::now();
+        let heard = || self.answered.load(Ordering::SeqCst) >= call;
+        while !heard() && start.elapsed() < ANSWERS_WITHIN && !self.gone.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        heard()
     }
 
     fn send(&self, v: Value) {
@@ -875,15 +1236,151 @@ fn hud() -> Option<&'static Hud> {
     unless_locked(&HUD, not_now, Hud::start)
 }
 
-fn sign(what: &str) {
+pub fn is_there(until: Instant) -> bool {
+    hud().is_some_and(|h| h.comes_up(until) && h.answers())
+}
+
+pub fn draw_the_tab(looks: &Value) {
+    if let Some(h) = hud() {
+        h.send(looks.clone());
+    }
+}
+
+fn note_the_stop(by_the_button: bool) {
+    STOPS.fetch_add(1, Ordering::SeqCst);
+    if by_the_button || tab::is_shown() {
+        grant::end_all();
+        let is_left = !by_the_button && !works_now();
+        if let Some(h) = HUD.get().and_then(Option::as_ref).filter(|_| is_left) {
+            h.send(json!({"op": "no sign"}));
+        }
+    }
+    if by_the_button {
+        if let Ok(mut at) = STOPPED_AT.lock() {
+            *at = Some(Instant::now());
+        }
+        UNHEARD.store(true, Ordering::SeqCst);
+        tab::end();
+    }
+}
+
+pub fn stops() -> u64 {
+    STOPS.load(Ordering::SeqCst)
+}
+
+pub fn told_to_stop() -> Option<String> {
+    let at = STOPPED_AT.lock().ok().and_then(|at| *at)?;
+    let left = STOP_HOLDS.checked_sub(at.elapsed())?;
+    Some(format!(
+        "stopped: the person pressed Stop on the screen. Do nothing more with plunge now; tell them what you were doing and ask how to go on. plunge does not work again for {} s",
+        left.as_secs() + 1
+    ))
+}
+
+pub fn a_stop_counts() -> bool {
+    told_to_stop().is_some() || UNHEARD.load(Ordering::SeqCst)
+}
+
+pub fn refusal() -> Option<String> {
+    let unheard = UNHEARD.swap(false, Ordering::SeqCst);
+    let ago = || {
+        STOPPED_AT
+            .lock()
+            .ok()
+            .and_then(|at| *at)
+            .map(|at| at.elapsed().as_secs())
+    };
+    told_to_stop().or_else(|| {
+        ago().filter(|_| unheard).map(|s| {
+            format!("stopped: the person pressed Stop {s} s ago, after your last call. If they have written to you since then, send this again; otherwise do nothing more with plunge, tell them what you were doing and ask how to go on")
+        })
+    })
+}
+
+fn show_what_it_does(first: &str, what: &str, announces: bool) {
+    if told_to_stop().is_some() {
+        return;
+    }
     if let Some(h) = hud()
         && let Ok(app) = WORKING_IN.lock()
     {
-        let text = match what.is_empty() {
-            true => app.clone(),
-            false => format!("{app} · {}", crate::guard::clean(what, 60)),
-        };
-        h.send(json!({"op": "sign", "text": text}));
+        let what = crate::guard::clean(what, 60);
+        let text: Vec<&str> = [first, &app, &what]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect();
+        let stop = say::on_the_marks().stop;
+        let text = text.join(" · ");
+        h.send(json!({"op": "sign", "text": text, "stop": stop, "announces": announces}));
+    }
+}
+
+fn sign(what: &str) {
+    if !tab::is_shown() {
+        show_what_it_does(say::on_the_marks().working, what, false);
+    }
+}
+
+#[derive(Default)]
+pub struct OpensAWindow {
+    shown: bool,
+}
+
+impl OpensAWindow {
+    pub fn shows(&mut self, yes: bool) {
+        let before = std::mem::replace(&mut self.shown, yes);
+        if yes {
+            show_what_it_does(say::on_the_marks().opens_a_window, "", true);
+        } else if before {
+            if let Some(h) = HUD.get().and_then(Option::as_ref) {
+                h.send(json!({"op": "no sign"}));
+            }
+            sign_again();
+        }
+    }
+}
+
+impl Drop for OpensAWindow {
+    fn drop(&mut self) {
+        self.shows(false);
+    }
+}
+
+pub fn works_now() -> bool {
+    WORKING_IN.lock().is_ok_and(|app| !app.is_empty())
+}
+
+pub fn sign_again() {
+    tab::draw_again();
+    if works_now() {
+        sign("");
+    }
+}
+
+pub struct SignAway;
+
+impl SignAway {
+    pub fn until_dropped() -> Result<SignAway, String> {
+        let gone = HUD.get().and_then(Option::as_ref).is_none_or(|h| {
+            let gone = h.heard(|id| json!({"op": "sign away", "id": id}));
+            if !gone {
+                h.send(json!({"op": "signs back"}));
+            }
+            gone
+        });
+        match gone {
+            true => Ok(SignAway),
+            false => Err("plunge's own Stop button may be in the way and did not go, so nothing was clicked; try again".into()),
+        }
+    }
+}
+
+impl Drop for SignAway {
+    fn drop(&mut self) {
+        if let Some(h) = HUD.get().and_then(Option::as_ref) {
+            h.send(json!({"op": "signs back"}));
+        }
+        sign_again();
     }
 }
 
@@ -891,12 +1388,18 @@ pub fn working_in(app: &str) {
     if let Ok(mut now) = WORKING_IN.lock() {
         *now = crate::guard::clean(app, 40);
     }
+    if tab::is_shown()
+        && let Some(h) = HUD.get().and_then(Option::as_ref)
+    {
+        h.send(json!({"op": "no sign"}));
+    }
     sign("");
 }
 
 pub fn looked_at(app: &str) {
     working_in(app);
     hide();
+    tab::draw_again();
 }
 
 pub fn point(spot: Option<Spot>, at: Option<(f64, f64)>, label: &str) {
@@ -920,9 +1423,31 @@ pub fn frame(shown: Option<Spot>) {
     }
 }
 
+fn goes_away_after(h: &Hud, stays: Duration) {
+    h.send(json!({"op": "hide", "stays_ms": stays.as_millis() as u64}));
+}
+
+pub fn show_an_app_left_to_plunge() -> bool {
+    let left = grant::app_left_to_plunge();
+    let Some((h, app)) = HUD.get().and_then(Option::as_ref).zip(left) else {
+        return false;
+    };
+    let words = say::on_the_marks();
+    let text = format!("{} · {}", words.left_to, crate::guard::clean(&app, 40));
+    h.send(json!({"op": "sign", "text": text, "stop": words.stop}));
+    goes_away_after(h, grant::UNUSED_AT_MOST);
+    true
+}
+
 pub fn hide() {
-    if let Some(h) = HUD.get().and_then(Option::as_ref) {
-        h.send(json!({"op": "hide"}));
+    tab::rest();
+    if let Ok(mut now) = WORKING_IN.lock() {
+        now.clear();
+    }
+    if !show_an_app_left_to_plunge()
+        && let Some(h) = HUD.get().and_then(Option::as_ref)
+    {
+        goes_away_after(h, SIGN_STAYS);
     }
 }
 
@@ -937,10 +1462,24 @@ pub fn begin() {
     }
 }
 
+fn lost_its_painter(h: &Hud) -> bool {
+    h.ready.load(Ordering::SeqCst) && h.gone.load(Ordering::SeqCst)
+}
+
+pub fn who_stopped() -> String {
+    let painter = HUD.get().and_then(Option::as_ref);
+    told_to_stop().unwrap_or_else(|| match painter.is_some_and(lost_its_painter) {
+        _ if sys::cancelled() => "stopped by the user".into(),
+        true => "stopped: the process that draws plunge's marks and its Stop button has ended; connect plunge again (in Claude Code: /mcp, plunge, Reconnect)".into(),
+        false => "stopped: the person pressed Escape twice. Do nothing more with plunge now; tell them what you were doing and ask how to go on".into(),
+    })
+}
+
 pub fn stopped() -> bool {
     HUD.get()
         .and_then(Option::as_ref)
-        .is_some_and(|h| h.stop.load(Ordering::SeqCst))
+        .is_some_and(|h| h.stop.load(Ordering::SeqCst) || lost_its_painter(h))
+        || told_to_stop().is_some()
 }
 
 fn human_age() -> Option<Duration> {
@@ -954,10 +1493,10 @@ pub fn wait_for_person(in_their_app: impl Fn() -> bool, until: Instant) -> Resul
     let patience = human::patience(TAKEOVER_PATIENCE, until);
     while human_age().is_some_and(|a| a < QUIET_FOR) && in_their_app() {
         if stopped() {
-            return Err("stopped: the person pressed Escape twice".into());
+            return Err(who_stopped());
         }
         if start.elapsed() > patience {
-            return Err("the person is using this app, so plunge stepped back and stopped here; call act again when they are done".into());
+            return Err("the person is using this app right now, so plunge stepped back and did nothing more. Do not ask them to stop; do something else first, or send the rest again in a minute".into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -976,11 +1515,12 @@ fn turns() -> Result<Vec<File>, String> {
         .map(|program| File::open(program).map_err(cannot))
         .transpose()?;
     let shared = sys::private_dir().and_then(|dir| {
-        File::options()
-            .create(true)
-            .append(true)
-            .open(dir.join("dialog.lock"))
-            .map_err(cannot)
+        let place = dir.join("dialog.lock");
+        let file = sys::own_file(&place, File::options().create(true).append(true));
+        file.ok_or_else(|| {
+            let place = place.display();
+            format!("could not take a turn on screen: {place} cannot be opened or is no plain file")
+        })
     });
     match (own_file, shared) {
         (Some(own), shared) => Ok(std::iter::once(own).chain(shared.ok()).collect()),
@@ -989,51 +1529,60 @@ fn turns() -> Result<Vec<File>, String> {
 }
 
 fn only_dialog(file: File, until: Instant) -> Result<File, String> {
-    while unsafe { flock(file.as_raw_fd(), LOCK_NOW) } != 0 {
-        if given_up() || Instant::now() >= until {
-            return Err("not done: another plunge dialog was still open on this Mac; tell the person, then send this line again".into());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    Ok(file)
+    alone(file, until).ok_or("not done: another plunge dialog was still open on this Mac; tell the person, then send this line again".into())
 }
 
-pub fn confirm(title: &str, text: &str, until: Instant) -> Result<Answer, String> {
+pub fn confirm(
+    title: &str,
+    text: &str,
+    means: Option<&str>,
+    buttons: &say::Buttons,
+    until: Instant,
+) -> Result<Answer, String> {
     let h = hud().ok_or("no screen to ask on (the HUD could not start)")?;
     let _turns = turns()?
         .into_iter()
         .map(|file| only_dialog(file, until))
         .collect::<Result<Vec<File>, String>>()?;
-    let start = Instant::now();
-    let start_wait = human::patience(START_WAIT, until);
-    while !h.ready.load(Ordering::SeqCst) {
-        if given_up() || start.elapsed() > start_wait {
-            return Err("the HUD did not come up to ask the person".into());
-        }
-        std::thread::sleep(Duration::from_millis(50));
+    if !h.comes_up(until) {
+        return Err("the HUD did not come up to ask the person".into());
     }
     let id = h.asks.fetch_add(1, Ordering::SeqCst) + 1;
     let limit = human::patience(CONFIRM_WAIT, until);
-    h.send(json!({"op": "confirm", "id": id, "title": title, "text": text, "limit_ms": limit.as_millis() as u64}));
+    h.send(json!({
+        "op": "confirm",
+        "id": id,
+        "title": title,
+        "text": text,
+        "means": means,
+        "deny": buttons.deny,
+        "once": buttons.once,
+        "go_on": means.map(|_| buttons.go_on),
+        "limit_ms": limit.as_millis() as u64,
+    }));
     let rx = h.answers.lock().map_err(|_| "the HUD broke")?;
     let answer = answer_to(id, &rx, Instant::now() + limit, given_up);
     if answer == Ok(Answer::Silent) {
         h.send(json!({"op": "abort", "id": id}));
+    } else if let Ok(mut at) = ANSWERED_AT.lock() {
+        *at = Some(Instant::now());
     }
     answer
 }
 
+pub fn last_answer() -> Option<Instant> {
+    ANSWERED_AT.lock().ok().and_then(|at| *at)
+}
+
 fn answer_to(
     id: u64,
-    rx: &Receiver<(u64, bool)>,
+    rx: &Receiver<(u64, Answer)>,
     until: Instant,
     stopped: impl Fn() -> bool,
 ) -> Result<Answer, String> {
     while Instant::now() < until && !stopped() {
         match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok((got, ok)) if got == id && Instant::now() < until => {
-                return Ok(if ok { Answer::Allowed } else { Answer::Denied });
-            }
+            Ok((got, answer)) if got == id && Instant::now() < until => return Ok(answer),
             Err(RecvTimeoutError::Disconnected) => {
                 return Err("not done: plunge's dialog went away before anyone answered; restart plunge (the MCP server)".into());
             }
@@ -1055,8 +1604,41 @@ mod tests {
 
     #[test]
     fn the_deny_button_counts_down() {
-        assert_eq!(deny_title(Duration::from_millis(59_200)), "Deny (60)");
-        assert_eq!(deny_title(Duration::ZERO), "Deny (0)");
+        let title = |ms| deny_title("Deny", Duration::from_millis(ms));
+        assert_eq!(title(59_200), "Deny (60)");
+        assert_eq!(title(0), "Deny (0)");
+    }
+
+    #[test]
+    fn what_was_clicked_is_what_is_understood() {
+        for answer in [Answer::Allowed, Answer::GoOn, Answer::Denied] {
+            assert_eq!(Answer::of(answer.word()), answer);
+        }
+        assert_eq!(Answer::Silent.word(), "deny");
+        for word in ["", "true", "ALWAYS", "allowed"] {
+            assert_eq!(Answer::of(word), Answer::Denied, "{word:?}");
+        }
+    }
+
+    #[test]
+    fn the_buttons_lie_side_by_side_inside_the_window() {
+        let texts = [
+            (Button::Deny, 62.0),
+            (Button::Allow, 52.0),
+            (Button::GoOn, 118.0),
+        ];
+        for shown in [&texts[..2], &texts[..]] {
+            let row: Vec<Rect> = places(shown).into_iter().map(|(_, at)| at).collect();
+            let right = |r: &Rect| r.origin.x + r.size.w;
+            assert!(row.len() == shown.len() && row[0].origin.x >= MARGIN);
+            assert!(row.windows(2).all(|two| right(&two[0]) < two[1].origin.x));
+            assert_eq!(right(row.last().unwrap()), PANEL_WIDTH - MARGIN);
+            assert!(
+                row.iter()
+                    .zip(shown)
+                    .all(|(at, (_, text))| at.size.w > *text)
+            );
+        }
     }
 
     #[test]
@@ -1084,6 +1666,8 @@ mod tests {
             clicks.answer(MOUSE_UP, up.0, up.1, may_allow)
         };
         let (allow, deny) = (Some(Button::Allow), Some(Button::Deny));
+        let go_on = Some(Button::GoOn);
+        assert_eq!(click((go_on, true), (go_on, true), true), go_on);
         assert_eq!(click((allow, true), (allow, true), true), allow);
         assert_eq!(click((deny, true), (deny, true), false), deny);
         for (down, up, may_allow) in [
@@ -1091,6 +1675,11 @@ mod tests {
             ((allow, false), (allow, true), true),
             ((allow, true), (allow, false), true),
             ((deny, true), (allow, true), true),
+            ((go_on, true), (go_on, true), false),
+            ((go_on, false), (go_on, true), true),
+            ((go_on, true), (go_on, false), true),
+            ((allow, true), (go_on, true), true),
+            ((go_on, true), (allow, true), true),
             ((None, true), (allow, true), true),
             ((allow, true), (None, true), true),
         ] {
@@ -1132,13 +1721,15 @@ mod tests {
     fn a_late_yes_does_not_allow_the_next_step() {
         let (tx, rx) = channel();
         assert_eq!(answer_to(1, &rx, soon(120), || false), Ok(Answer::Silent));
-        tx.send((1, true)).unwrap();
+        tx.send((1, Answer::Allowed)).unwrap();
         assert_eq!(answer_to(2, &rx, soon(250), || false), Ok(Answer::Silent));
-        tx.send((1, true)).unwrap();
-        tx.send((3, false)).unwrap();
+        tx.send((1, Answer::Allowed)).unwrap();
+        tx.send((3, Answer::Denied)).unwrap();
         assert_eq!(answer_to(3, &rx, soon(1000), || false), Ok(Answer::Denied));
-        tx.send((4, true)).unwrap();
+        tx.send((4, Answer::Allowed)).unwrap();
         assert_eq!(answer_to(4, &rx, soon(1000), || false), Ok(Answer::Allowed));
+        tx.send((5, Answer::GoOn)).unwrap();
+        assert_eq!(answer_to(5, &rx, soon(1000), || false), Ok(Answer::GoOn));
     }
 
     #[test]

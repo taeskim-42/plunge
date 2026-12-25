@@ -31,7 +31,7 @@ pub fn let_come_forward(app: i32) {
         apps.insert(app, Instant::now());
     }
     if let Some(note) = note_for_other_plunges() {
-        let _ = std::fs::write(note, app.to_string());
+        let _ = sys::write_note(&note, &app.to_string());
     }
 }
 
@@ -41,11 +41,8 @@ fn may_come_forward(app: i32, since: Instant) -> bool {
 }
 
 fn another_plunge_brought(app: i32, since: SystemTime) -> bool {
-    note_for_other_plunges().is_some_and(|note| {
-        let fresh = std::fs::metadata(&note).and_then(|m| m.modified());
-        let named = std::fs::read_to_string(&note);
-        fresh.is_ok_and(|at| at >= since) && named.is_ok_and(|n| n == app.to_string())
-    })
+    let note = note_for_other_plunges().and_then(|place| sys::read_note(&place));
+    note.is_some_and(|(written, named)| written >= since && named == app.to_string())
 }
 
 #[derive(Clone, Copy)]

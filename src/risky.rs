@@ -2,7 +2,7 @@ use crate::cf;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
-const FILES: [&str; 33] = [
+pub const FILES: &[&str] = &[
     include_str!("words/en.txt"),
     include_str!("words/ko.txt"),
     include_str!("words/ja.txt"),
@@ -198,7 +198,7 @@ fn read(files: &[&'static str]) -> Rules {
 fn rules() -> &'static Rules {
     static RULES: OnceLock<Rules> = OnceLock::new();
     RULES.get_or_init(|| {
-        let mut rules = read(&FILES);
+        let mut rules = read(FILES);
         rules.words.names = read(&[FIRST]).words.names;
         rules
     })
@@ -1065,7 +1065,7 @@ mod tests {
             .map(|f| f.word)
             .collect();
         assert!(lost.is_empty(), "no longer asked about: {lost:#?}");
-        let added = read(&FILES).words.names;
+        let added = read(FILES).words.names;
         assert!(added.is_empty(), "names belong to 0.1.1 only");
     }
 
@@ -1146,7 +1146,10 @@ mod tests {
                 labels
                     .split(';')
                     .filter(|label| text(label) == (what == "everyday"))
-                    .map(|label| format!("{language}, {what}: {label}"))
+                    .map(|label| {
+                        let word = found(label).map(|w| format!(" (caught by {w:?})"));
+                        format!("{language}, {what}: {label}{}", word.unwrap_or_default())
+                    })
                     .collect::<Vec<_>>()
             })
             .collect();

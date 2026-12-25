@@ -7,10 +7,11 @@ use crate::vision;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PLACES: [&str; 5] = [
     "/Applications",
@@ -369,14 +370,27 @@ fn given_up() -> Result<(), String> {
     }
 }
 
+fn in_its_list(app: &Path, key: &str) -> Option<String> {
+    let bytes = small_file(&app.join("Contents/Info.plist"))?;
+    let info = cf::property_list(&bytes)?;
+    cf::as_string(cf::dict_get(info.raw(), cf::string(key).raw()))
+}
+
+pub fn version_of(program: &str) -> Option<String> {
+    let app = sys::bundle_of(program);
+    in_its_list(Path::new(&app), "CFBundleShortVersionString")
+}
+
+pub fn was_replaced_since(program: &str, running_for: Duration) -> bool {
+    let list = Path::new(&sys::bundle_of(program)).join("Contents/Info.plist");
+    let changed = std::fs::metadata(list).ok().map(|m| m.ctime());
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok();
+    let since = now.zip(changed).map(|(n, c)| n.as_secs() as i64 - c);
+    since.is_none_or(|s| s < running_for.as_secs() as i64)
+}
+
 fn runs_a_script(app: &Path) -> bool {
-    let named = small_file(&app.join("Contents/Info.plist")).and_then(|bytes| {
-        let info = cf::property_list(&bytes)?;
-        cf::as_string(cf::dict_get(
-            info.raw(),
-            cf::string("CFBundleExecutable").raw(),
-        ))
-    });
+    let named = in_its_list(app, "CFBundleExecutable");
     let program = named.or_else(|| file_name(app));
     let starts_as_a_script = program.is_some_and(|name| {
         let mut first = [0u8; 2];
@@ -394,7 +408,7 @@ fn runs_a_script(app: &Path) -> bool {
 
 fn launch(app: &Path, until: Instant) -> Result<(), String> {
     if guard::terminal(&app.to_string_lossy()) {
-        return Err("that app is a terminal or code editor, which plunge does not open by itself; the person has to open it".into());
+        return Err("that app can run commands (a terminal, a code editor or the like), so plunge does not open it by itself; the person has to open it".into());
     }
     if runs_a_script(app) {
         return Err("that app is a script, which does its work as soon as it is opened; the person has to open it".into());

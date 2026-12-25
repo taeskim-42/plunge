@@ -4,7 +4,9 @@ mod apps;
 mod auth;
 mod ax;
 mod cf;
+mod clipboard;
 mod ffi;
+mod grant;
 mod guard;
 mod hud;
 mod human;
@@ -13,15 +15,22 @@ mod keeper;
 mod keychain;
 mod keys;
 mod layout;
+mod ledger;
 mod main_thread;
 mod mcp;
 mod model;
 mod plan;
 mod renew;
 mod risky;
+mod say;
 mod secret;
+mod sight;
+mod strip;
 mod sys;
+mod tab;
+mod turns;
 mod vision;
+mod visit;
 mod voice;
 
 use agent::{Confirm, Hidden, Mode, Options, Report};
@@ -30,7 +39,6 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -326,11 +334,11 @@ fn marks_path(pid: i32) -> Result<PathBuf, String> {
 fn save_marks(pid: i32, marks: &[u64]) -> Result<(), String> {
     sys::forget_ended();
     let text: String = marks.iter().map(|m| format!("{m:x}\n")).collect();
-    std::fs::write(marks_path(pid)?, text).map_err(|e| e.to_string())
+    sys::write_note(&marks_path(pid)?, &text).map_err(|e| e.to_string())
 }
 
 fn load_marks(pid: i32) -> Option<Vec<u64>> {
-    let text = std::fs::read_to_string(marks_path(pid).ok()?).ok()?;
+    let (_, text) = sys::read_note(&marks_path(pid).ok()?)?;
     text.lines()
         .map(|l| u64::from_str_radix(l, 16).ok())
         .collect()
@@ -641,7 +649,8 @@ impl Server {
                 format!("Task: {task}"),
             ];
             hud::begin();
-            if !secret::confirm("other-program", &lines, secret::CONFIRM_WAIT) {
+            let answer = secret::confirm("other-program", &lines, secret::CONFIRM_WAIT);
+            if answer != hud::Answer::Allowed {
                 self.denied.insert(who.path.clone(), Instant::now());
                 return fail("the user did not allow a task from another program");
             }
@@ -746,13 +755,7 @@ fn serve(mut args: Args) -> Result<(), String> {
     sys::stop_on_usr1();
     sys::end_cleanly_on_signals(None);
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(pid_file()?)
-        .and_then(|mut f| write!(f, "{}", std::process::id()))
+    sys::write_note(&pid_file()?, &std::process::id().to_string())
         .map_err(|e| format!("cannot write the pid file: {e}"))?;
     let model = Arc::new(model::Model::from_env()?);
     eprintln!(
@@ -833,8 +836,7 @@ fn serve(mut args: Args) -> Result<(), String> {
 }
 
 fn stop() -> Result<(), String> {
-    let text = std::fs::read_to_string(pid_file()?)
-        .map_err(|_| "no plunge serve is running".to_string())?;
+    let (_, text) = sys::read_note(&pid_file()?).ok_or("no plunge serve is running")?;
     let pid: i32 = text
         .trim()
         .parse()
@@ -1455,6 +1457,7 @@ fn main() {
 
 fn finish(result: Result<(), String>) -> ! {
     human::let_input_arrive();
+    sight::put_all_back();
     std::process::exit(match result {
         Ok(()) => 0,
         Err(e) => {

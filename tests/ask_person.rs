@@ -1,6 +1,8 @@
 mod common;
 
-use common::{Mcp, ScreenWatch, finder_in_front, front_pid, launch, launch_url, to_front};
+use common::{
+    Mcp, ScreenWatch, address_bar, finder_in_front, front_pid, launch, launch_url, to_front,
+};
 use serde_json::json;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -21,14 +23,6 @@ fn dialogs() -> usize {
     String::from_utf8_lossy(&out.stdout)
         .matches("AXDialog")
         .count()
-}
-
-fn address_bar(tree: &str) -> String {
-    tree.lines()
-        .find(|l| l.contains(" textfield "))
-        .and_then(|l| l.split_whitespace().next())
-        .unwrap_or_else(|| panic!("no address bar in:\n{tree}"))
-        .to_string()
 }
 
 #[test]

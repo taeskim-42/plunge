@@ -61,7 +61,7 @@ fn a_long_page_is_read_in_chrome_without_changing_the_screen() {
 fn a_long_page_is_read_in_safari_without_changing_the_screen() {
     let page = open_safari(ARTICLE);
     let front = send_to_back(page.pid);
-    let mut mcp = Mcp::start();
+    let mut mcp = page.mcp();
     let watch = ScreenWatch::on(page.pid);
     read_twenty_pages(&mut mcp, page.pid);
     assert_eq!(watch.changes(), Vec::<String>::new());
@@ -175,8 +175,11 @@ fn only_the_small_sign_shows_over_another_window_and_only_while_plunge_works() {
         "the cursor, the outline and the sign were not there"
     );
     assert!(wrong.is_empty(), "drawn over another window: {wrong:?}");
-    std::thread::sleep(Duration::from_secs(4));
-    let left = signs(&windows_front_to_back());
-    assert_eq!(left, 0, "the sign stayed after the work");
+    std::thread::sleep(Duration::from_secs(3));
+    let still = signs(&windows_front_to_back());
+    assert_eq!(still, 1, "the sign blinks between two calls");
+    std::thread::sleep(Duration::from_secs(25));
+    let left = drawn_by_plunge(&windows_front_to_back()).len();
+    assert_eq!(left, 0, "the sign or the frame stayed after the work");
     assert_eq!(front_pid(), cover.pid);
 }

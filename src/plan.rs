@@ -19,6 +19,8 @@ pub enum Cmd {
     Pause(u64),
     Front,
     Open,
+    Visit(String),
+    Close,
     Show(Sel),
 }
 
@@ -132,6 +134,8 @@ pub fn parse(line: &str) -> Option<Cmd> {
             .or_else(|| selector(rest).map(|(s, _)| Cmd::Wait(s))),
         "front" => Some(Cmd::Front),
         "open" if rest.is_empty() => Some(Cmd::Open),
+        "visit" => quoted(rest).map(|(url, _)| Cmd::Visit(url)),
+        "close" if rest.is_empty() => Some(Cmd::Close),
         "scroll" => selector(rest).map(|(s, _)| Cmd::Show(s)),
         "expect" => quoted(rest).map(|(t, _)| Cmd::Expect(cf::composed(t))),
         "look" => Some(Cmd::Look),
@@ -207,6 +211,13 @@ mod tests {
         assert_eq!(parse("front"), Some(Cmd::Front));
         assert_eq!(parse("open"), Some(Cmd::Open));
         assert_eq!(parse("open the second result"), None);
+        assert_eq!(
+            parse("visit \"https://example.com/a\""),
+            Some(Cmd::Visit("https://example.com/a".into()))
+        );
+        assert_eq!(parse("visit https://example.com"), None);
+        assert_eq!(parse("close"), Some(Cmd::Close));
+        assert_eq!(parse("close the window"), None);
         assert_eq!(
             parse("scroll \"발행\""),
             Some(Cmd::Show(Sel::Label("발행".into())))

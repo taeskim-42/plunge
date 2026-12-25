@@ -1,4 +1,5 @@
 use crate::ffi::*;
+use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
 
 const FORM_D: CFIndex = 0;
@@ -86,6 +87,20 @@ pub fn same(a: &Cf, b: &Cf) -> bool {
 
 pub fn hash(a: &Cf) -> usize {
     unsafe { CFHash(a.raw()) }
+}
+
+#[derive(Default)]
+pub struct Met(HashMap<usize, Vec<Cf>>);
+
+impl Met {
+    pub fn for_the_first_time(&mut self, el: &Cf) -> bool {
+        let alike = self.0.entry(hash(el)).or_default();
+        let new = !alike.iter().any(|known| same(known, el));
+        if new {
+            alike.push(el.clone());
+        }
+        new
+    }
 }
 
 pub fn is_element(raw: CFTypeRef) -> bool {

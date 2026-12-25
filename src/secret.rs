@@ -1,6 +1,8 @@
+use crate::agent;
 use crate::ax::display_name;
 use crate::guard;
 use crate::hud;
+use crate::say;
 use crate::sys;
 use serde_json::json;
 use std::io::{Read, Write};
@@ -158,6 +160,9 @@ fn collect(mut cmd: Command, stdin: Option<String>, limit: Duration) -> Result<V
         if sys::cancelled() {
             return give_up(&mut child, "stopped by the user".into());
         }
+        if hud::stopped() {
+            return give_up(&mut child, hud::who_stopped());
+        }
         if start.elapsed() > limit {
             let why = format!(
                 "no answer within {} s (a helper started by plunge cannot read the terminal; use a dialog or a GUI helper)",
@@ -272,9 +277,12 @@ fn mac_dialog(ask: &Ask, can_save: bool, limit: Duration) -> Result<(Secret, boo
     Ok((secret, save && can_save))
 }
 
-pub fn confirm(kind: &str, lines: &[String], left: Duration) -> bool {
+pub fn confirm(kind: &str, lines: &[String], left: Duration) -> hud::Answer {
     let limit = left.min(CONFIRM_WAIT);
-    let lines: Vec<String> = lines.iter().map(|l| guard::clean(l, 2_000)).collect();
+    let lines: Vec<String> = lines
+        .iter()
+        .map(|l| guard::clean(l, agent::LONGEST_LINE))
+        .collect();
     let question = lines.join("\n");
     match sys::dev_hook("PLUNGE_CONFIRM_CMD")
         .map(|c| c.trim().to_string())
@@ -284,14 +292,20 @@ pub fn confirm(kind: &str, lines: &[String], left: Duration) -> bool {
             let mut command = Command::new("/bin/sh");
             command.args(["-c", &cmd]);
             let request = json!({"kind": kind, "lines": lines, "question": question}).to_string();
-            collect(command, Some(request), limit).is_ok()
+            match collect(command, Some(request), limit) {
+                Ok(said) if said.trim_ascii() == b"go on" => hud::Answer::GoOn,
+                Ok(_) => hud::Answer::Allowed,
+                Err(_) => hud::Answer::Denied,
+            }
         }
         _ => {
             let title = match kind {
                 "other-program" => "Let another program use plunge?",
                 _ => "Allow this step?",
             };
-            hud::confirm(title, &question, Instant::now() + limit) == Ok(hud::Answer::Allowed)
+            let buttons = say::buttons(&say::Place::App(String::new()));
+            hud::confirm(title, &question, None, &buttons, Instant::now() + limit)
+                .unwrap_or(hud::Answer::Denied)
         }
     }
 }

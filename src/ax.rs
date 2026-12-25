@@ -3,7 +3,9 @@ use crate::ffi::*;
 use crate::guard;
 use crate::hud;
 use crate::risky::{APART, IDENTIFIER};
+use crate::sight::{self, View};
 use crate::sys;
+use crate::tab::Hold;
 use crate::vision;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
@@ -36,6 +38,7 @@ const CARD_NODES: usize = 300;
 const NEAR_NODES: usize = 40;
 pub const GONE: &str = "that element is gone (the window or page changed since you saw it), so nothing was done; observe again for current numbers";
 const WEB_WAKE: Duration = Duration::from_millis(1500);
+const NEWS_TAKE: Duration = Duration::from_millis(80);
 const HIT_ASKS: usize = 6;
 const FRONT_WAIT: Duration = Duration::from_millis(1500);
 const TAKES_PRESSES_AFTER: Duration = Duration::from_millis(500);
@@ -47,7 +50,9 @@ const FIRST_WINDOW: Duration = Duration::from_secs(2);
 const YOUNG: Duration = Duration::from_secs(10);
 const FRAME_NODES: usize = 200;
 const APPLES_CALCULATOR: &str = "Apple (com.apple.calculator)";
+const A_PAUSE: Duration = Duration::from_secs(3);
 const DIALOG_SUBROLES: [&str; 3] = ["AXDialog", "AXSystemDialog", "AXFloatingWindow"];
+const FILE_WINDOWS: [&str; 2] = ["open-panel", "save-panel"];
 
 #[derive(Clone)]
 pub struct Node {
@@ -194,7 +199,14 @@ pub struct App {
     offspace: RefCell<Vec<Cf>>,
     window: RefCell<Option<String>>,
     fronted: Cell<Option<Instant>>,
+    hold: RefCell<Option<Hold>>,
+    pub pressed_tab: RefCell<Option<Cf>>,
+    pub opened: RefCell<Vec<Hold>>,
+    pub known_values: RefCell<Vec<(Cf, u64)>>,
+    pub file_asked_by: RefCell<Option<String>>,
     signer: OnceCell<Option<String>>,
+    saves_drawing: OnceCell<bool>,
+    pub has_no_window_for_a_page: RefCell<Option<(Instant, Vec<u32>)>>,
     restore_manual: bool,
     restore_enhanced: bool,
 }
@@ -272,6 +284,216 @@ pub fn gone(el: &Cf) -> bool {
     let error = unsafe { AXUIElementCopyAttributeValue(el.raw(), key.raw(), &mut out) };
     drop(Cf::owned(out));
     has_ended(error, start.elapsed())
+}
+
+pub type Frame = (f64, f64, f64, f64);
+
+fn read(el: &Cf, name: &str) -> Option<Cf> {
+    let key = cf::string(name);
+    let mut out: CFTypeRef = std::ptr::null();
+    let err = unsafe { AXUIElementCopyAttributeValue(el.raw(), key.raw(), &mut out) };
+    (err == 0).then(|| Cf::owned(out)).flatten()
+}
+
+pub fn text(el: &Cf, name: &str) -> String {
+    let value = read(el, name).and_then(|v| cf::text(v.raw()));
+    value.unwrap_or_default()
+}
+
+pub fn url(el: &Cf) -> Option<String> {
+    read(el, "AXURL").and_then(|v| cf::url_string(v.raw()))
+}
+
+pub fn children(el: &Cf) -> Vec<Cf> {
+    let kids = read(el, "AXChildren").map(|c| App::elements(c.raw()));
+    kids.unwrap_or_default()
+}
+
+pub fn tab_around(button: &Cf) -> Option<Cf> {
+    let parent = read(button, "AXParent").filter(|p| cf::is_element(p.raw()))?;
+    let is_a_tab = text(&parent, "AXSubrole") == "AXTabButton";
+    is_a_tab.then_some(parent)
+}
+
+const TEXT_FIELDS: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
+
+pub struct FieldOfAPage {
+    pub page: String,
+    pub secret: bool,
+}
+
+pub fn field_with_the_keyboard(browser: i32) -> Option<FieldOfAPage> {
+    const PARENTS_AT_MOST: usize = 200;
+    let app = Cf::owned(unsafe { AXUIElementCreateApplication(browser) })?;
+    let element = |of: &Cf, what: &str| read(of, what).filter(|e| cf::is_element(e.raw()));
+    let field = element(&app, "AXFocusedUIElement")?;
+    if !TEXT_FIELDS.contains(&text(&field, "AXRole").as_str()) {
+        return None;
+    }
+    let secret = text(&field, "AXSubrole") == "AXSecureTextField";
+    let around = std::iter::successors(Some(field), |el| element(el, "AXParent"));
+    let pages = around.take(PARENTS_AT_MOST);
+    let top = pages
+        .filter(|el| text(el, "AXRole") == "AXWebArea")
+        .last()?;
+    let page = url(&top).unwrap_or_default();
+    Some(FieldOfAPage { page, secret })
+}
+
+pub fn window_around(el: &Cf) -> Option<Cf> {
+    let around = ["AXWindow", "AXTopLevelUIElement"].iter();
+    let mut windows = around.filter_map(|a| read(el, a));
+    windows.find(|w| cf::is_element(w.raw()))
+}
+
+pub fn words_in(window: &Cf) -> String {
+    const PARTS_AT_MOST: usize = 300;
+    let mut waiting = std::collections::VecDeque::from([window.clone()]);
+    let mut words: Vec<String> = Vec::new();
+    for _ in 0..PARTS_AT_MOST {
+        let Some(el) = waiting.pop_front() else {
+            break;
+        };
+        let says = match text(&el, "AXRole").as_str() {
+            "AXStaticText" => text(&el, "AXValue"),
+            "AXWebArea" => continue,
+            _ => ["AXTitle", "AXDescription"].map(|a| text(&el, a)).join(" "),
+        };
+        let says = says.trim().to_string();
+        if !says.is_empty() && !words.contains(&says) {
+            words.push(says);
+        }
+        waiting.extend(children(&el));
+    }
+    words.join(" / ")
+}
+
+pub fn press(el: &Cf) -> bool {
+    let name = cf::string("AXPress");
+    not_in_a_permission_window(el).is_ok()
+        && unsafe { AXUIElementPerformAction(el.raw(), name.raw()) } == 0
+}
+
+pub fn menu_bar(pid: i32) -> Option<Cf> {
+    let app = Cf::owned(unsafe { AXUIElementCreateApplication(pid) })?;
+    read(&app, "AXMenuBar").filter(|b| cf::is_element(b.raw()))
+}
+
+pub fn make_main(window: &Cf) {
+    let main = cf::string("AXMain");
+    unsafe { AXUIElementSetAttributeValue(window.raw(), main.raw(), kCFBooleanTrue) };
+}
+
+const A_POINT: u32 = 1;
+const A_SIZE: u32 = 2;
+
+fn set_pair(window: &Cf, name: &str, kind: u32, pair: (f64, f64)) {
+    let pair = [pair.0, pair.1];
+    let key = cf::string(name);
+    let value = Cf::owned(unsafe { AXValueCreate(kind, pair.as_ptr().cast()) });
+    if let Some(value) = value {
+        unsafe { AXUIElementSetAttributeValue(window.raw(), key.raw(), value.raw()) };
+    }
+}
+
+pub fn place(window: &Cf, frame: Frame) {
+    let now = frame_of(window);
+    if now.is_none_or(|n| (n.2, n.3) != (frame.2, frame.3)) {
+        set_pair(window, "AXSize", A_SIZE, (frame.2, frame.3));
+    }
+    set_pair(window, "AXPosition", A_POINT, (frame.0, frame.1));
+}
+
+pub fn is_a_plain_window(window: &Cf) -> bool {
+    text(window, "AXSubrole") == "AXStandardWindow"
+}
+
+pub fn uses_the_full_screen(pid: i32) -> bool {
+    let used = [window_in_use(pid), browser_window_in_use(pid)];
+    used.iter().flatten().any(is_full_screen)
+}
+
+pub fn is_full_screen(window: &Cf) -> bool {
+    read(window, "AXFullScreen")
+        .and_then(|v| cf::as_bool(v.raw()))
+        .unwrap_or(false)
+}
+
+pub fn frame_of(el: &Cf) -> Option<Frame> {
+    let at = read(el, "AXPosition").and_then(|v| cf::point(v.raw()))?;
+    let size = read(el, "AXSize").and_then(|v| cf::size(v.raw()))?;
+    Some((at.x, at.y, size.width, size.height))
+}
+
+pub fn holds((left, top, wide, high): Frame, (x, y): (f64, f64)) -> bool {
+    (left..left + wide).contains(&x) && (top..top + high).contains(&y)
+}
+
+pub fn is_meant_for_a_control(pid: i32, at: (f64, f64)) -> bool {
+    const ANSWERS_FOR_SURE_AFTER: Duration = Duration::from_millis(40);
+    const PARTS_AROUND: usize = 6;
+    let Some(app) = Cf::owned(unsafe { AXUIElementCreateApplication(pid) }) else {
+        return true;
+    };
+    let _ = element_under(&app, at);
+    std::thread::sleep(ANSWERS_FOR_SURE_AFTER);
+    let around = std::iter::successors(element_under(&app, at), |el| {
+        read(el, "AXParent").filter(|p| cf::is_element(p.raw()))
+    });
+    let roles: Vec<String> = around
+        .take(PARTS_AROUND)
+        .map(|el| short_role(&text(&el, "AXRole")))
+        .collect();
+    let takes_a_click = |r: &String| editable(r) || pressable(r) && !only_lists(r);
+    roles.is_empty() || roles.iter().any(takes_a_click)
+}
+
+pub fn is_on(el: &Cf) -> bool {
+    let value = read(el, "AXValue");
+    value
+        .is_some_and(|v| cf::number_f64(v.raw()) == Some(1.0) || cf::as_bool(v.raw()) == Some(true))
+}
+
+pub fn is_gone(el: &Cf) -> bool {
+    let key = cf::string("AXRole");
+    let mut out: CFTypeRef = std::ptr::null();
+    let err = unsafe { AXUIElementCopyAttributeValue(el.raw(), key.raw(), &mut out) };
+    drop(Cf::owned(out));
+    err == INVALID_ELEMENT
+}
+
+pub fn frames_around(el: &Cf) -> Vec<Frame> {
+    std::iter::successors(Some(el.clone()), |el| {
+        read(el, "AXParent").filter(|p| cf::is_element(p.raw()))
+    })
+    .take(MAX_DEPTH)
+    .filter_map(|el| frame_of(&el))
+    .filter(|f| f.2 > 0.0 && f.3 > 0.0)
+    .collect()
+}
+
+fn first_window_named(pid: i32, names: [&str; 2]) -> Option<Cf> {
+    let app = Cf::owned(unsafe { AXUIElementCreateApplication(pid) })?;
+    let is_a_window = |w: &Cf| cf::is_element(w.raw());
+    let mut windows = names.iter().filter_map(|a| read(&app, a));
+    windows.find(is_a_window)
+}
+
+pub fn window_in_use(pid: i32) -> Option<Cf> {
+    first_window_named(pid, ["AXFocusedWindow", "AXMainWindow"])
+}
+
+pub fn browser_window_in_use(pid: i32) -> Option<Cf> {
+    first_window_named(pid, ["AXMainWindow", "AXFocusedWindow"])
+}
+
+pub fn window_numbered(pid: i32, id: u32) -> Option<Cf> {
+    let app = Cf::owned(unsafe { AXUIElementCreateApplication(pid) })?;
+    let listed = read(&app, "AXWindows");
+    let listed = listed.map(|w| App::elements(w.raw())).unwrap_or_default();
+    let used = [window_in_use(pid), browser_window_in_use(pid)];
+    let mut all = listed.into_iter().chain(used.into_iter().flatten());
+    all.find(|w| window_id(w) == Some(id))
 }
 
 pub fn window_id(el: &Cf) -> Option<u32> {
@@ -353,19 +575,21 @@ fn owner_of(el: &Cf) -> Option<String> {
     pid_of(el).and_then(sys::app_path)
 }
 
-pub fn pid_at(app: Option<i32>, (x, y): (f64, f64)) -> Option<i32> {
+fn element_under(from: &Cf, (x, y): (f64, f64)) -> Option<Cf> {
+    let mut out: CFTypeRef = std::ptr::null();
+    let err = unsafe { AXUIElementCopyElementAtPosition(from.raw(), x as f32, y as f32, &mut out) };
+    let found = Cf::owned(out).filter(|_| err == 0);
+    found.filter(|e| cf::is_element(e.raw()))
+}
+
+pub fn pid_at(app: Option<i32>, at: (f64, f64)) -> Option<i32> {
     let from = Cf::owned(unsafe {
         match app {
             Some(pid) => AXUIElementCreateApplication(pid),
             None => AXUIElementCreateSystemWide(),
         }
     })?;
-    let mut out: CFTypeRef = std::ptr::null();
-    let err = unsafe { AXUIElementCopyElementAtPosition(from.raw(), x as f32, y as f32, &mut out) };
-    Cf::owned(out)
-        .filter(|_| err == 0)
-        .as_ref()
-        .and_then(pid_of)
+    element_under(&from, at).as_ref().and_then(pid_of)
 }
 
 fn refuse_permission_window(owner: Option<String>, what: &str) -> Result<(), String> {
@@ -564,6 +788,9 @@ impl App {
             return Err(format!("bad pid {pid}"));
         }
         let path = sys::app_path(pid).ok_or(format!("no running process with pid {pid}"))?;
+        if guard::is_plunge(&path) {
+            return Err(guard::PLUNGES_OWN.into());
+        }
         let el = Cf::owned(unsafe { AXUIElementCreateApplication(pid) })
             .ok_or("could not reach the app")?;
         unsafe { AXUIElementSetMessagingTimeout(el.raw(), 1.0) };
@@ -581,7 +808,14 @@ impl App {
             offspace: RefCell::default(),
             window: RefCell::default(),
             fronted: Cell::default(),
+            hold: RefCell::default(),
+            pressed_tab: RefCell::default(),
+            opened: RefCell::default(),
+            known_values: RefCell::default(),
+            file_asked_by: RefCell::default(),
             signer: OnceCell::new(),
+            saves_drawing: OnceCell::new(),
+            has_no_window_for_a_page: RefCell::default(),
             restore_manual: false,
             restore_enhanced: false,
         };
@@ -603,13 +837,22 @@ impl App {
         *self.window.borrow_mut() = Some(cf::composed(title.to_string()));
     }
 
-    fn chosen_window(&self) -> Option<Cf> {
+    fn held_window(&self) -> Option<Cf> {
+        let window = self.holds().map(|h| h.window().clone())?;
+        (self.role_of(&window).as_deref() == Some("AXWindow")).then_some(window)
+    }
+
+    pub fn named_window(&self) -> Option<Cf> {
         let title = self.window.borrow().clone()?;
-        self.attr(&self.el, "AXWindows")
-            .map(|w| Self::elements(w.raw()))
-            .unwrap_or_default()
-            .into_iter()
-            .find(|w| self.text_of(w, "AXTitle").starts_with(&title))
+        let mut listed = self.open_windows().into_iter();
+        listed.find(|w| self.text_of(w, "AXTitle").starts_with(&title))
+    }
+
+    fn chosen_window(&self) -> Option<Cf> {
+        match self.window.borrow().is_some() {
+            true => self.named_window(),
+            false => self.held_window(),
+        }
     }
 
     pub fn window_shown(&self) -> Option<hud::Spot> {
@@ -650,6 +893,11 @@ impl App {
             return Ok(());
         }
         let name = guard::clean(&display_name(&self.path), 60);
+        if self.frontmost() && self.holds().is_some() {
+            return Err(format!(
+                "plunge's page is not in the window of {name} that is in front, and this step works only in front, so nothing was done. {instead}"
+            ));
+        }
         let other = front_process()
             .filter(|(_, pid)| *pid != self.pid)
             .and_then(|(_, pid)| sys::app_path(pid))
@@ -674,7 +922,11 @@ impl App {
     }
 
     pub fn reconnect_web(&self, page_unseen: bool) {
-        if guard::browser(&self.path) && (page_unseen || !self.enhanced()) {
+        let may_be_drawn = || {
+            let window = browser_window_in_use(self.pid);
+            window.is_none_or(|w| sight::of(self, &w) == View::Seen)
+        };
+        if guard::browser(&self.path) && (page_unseen && may_be_drawn() || !self.enhanced()) {
             self.await_web(WEB_WAKE);
         }
     }
@@ -719,10 +971,44 @@ impl App {
     }
 
     fn attr(&self, el: &Cf, name: &str) -> Option<Cf> {
-        let key = cf::string(name);
-        let mut out: CFTypeRef = std::ptr::null();
-        let err = unsafe { AXUIElementCopyAttributeValue(el.raw(), key.raw(), &mut out) };
-        (err == 0).then(|| Cf::owned(out)).flatten()
+        read(el, name)
+    }
+
+    pub fn window_with(&self, id: u32) -> Option<Cf> {
+        let is_it = |w: &Cf| window_id(w) == Some(id);
+        let listed = self.open_windows().into_iter().find(is_it);
+        listed.or_else(|| self.windows_on_other_spaces().into_iter().find(is_it))
+    }
+
+    pub fn browser_windows(&self) -> Vec<Cf> {
+        let mut found = self.open_windows();
+        found.retain(|w| self.role_of(w).as_deref() == Some("AXWindow"));
+        if vision::windows_owned(self.pid).len() > found.len() {
+            let away = self.windows_on_other_spaces();
+            let new = |w: &Cf| !found.iter().any(|f| cf::same(f, w));
+            let away: Vec<Cf> = away.into_iter().filter(new).collect();
+            found.extend(away);
+        }
+        found
+    }
+
+    pub fn close_button(&self, window: &Cf) -> Option<Cf> {
+        let button = self.attr(window, "AXCloseButton");
+        button.filter(|b| cf::is_element(b.raw()))
+    }
+
+    pub fn open_windows(&self) -> Vec<Cf> {
+        self.attr(&self.el, "AXWindows")
+            .map(|w| Self::elements(w.raw()))
+            .unwrap_or_default()
+    }
+
+    pub fn holds(&self) -> Option<Hold> {
+        self.hold.borrow().clone()
+    }
+
+    pub fn hold(&self, tab: Option<Hold>) {
+        *self.hold.borrow_mut() = tab;
     }
 
     fn text_of(&self, el: &Cf, name: &str) -> String {
@@ -907,6 +1193,40 @@ impl App {
             })
     }
 
+    fn asks_for_a_choice(&self, w: &Cf) -> bool {
+        let has = |button: &str| {
+            self.attr(w, button)
+                .is_some_and(|b| cf::is_element(b.raw()))
+        };
+        self.text_of(w, "AXRole") == "AXSheet"
+            || DIALOG_SUBROLES.contains(&self.text_of(w, "AXSubrole").as_str())
+            || FILE_WINDOWS.contains(&self.text_of(w, "AXIdentifier").as_str())
+            || has("AXDefaultButton") && has("AXCancelButton")
+    }
+
+    pub fn in_a_file_window(&self, el: Option<&Cf>) -> bool {
+        let looks_like_one = |w: &Cf| {
+            FILE_WINDOWS.contains(&self.text_of(w, "AXIdentifier").as_str())
+                || self.asks_for_a_choice(w)
+                    && self.roles_below(w).iter().any(|r| r == "AXSplitGroup")
+        };
+        let its_window = el
+            .and_then(|e| self.attr(e, "AXTopLevelUIElement"))
+            .filter(|w| cf::is_element(w.raw()));
+        match its_window {
+            Some(w) => {
+                looks_like_one(&w)
+                    || self
+                        .parents(&w)
+                        .take(NEAR_DEPTH)
+                        .any(|p| looks_like_one(&p))
+            }
+            None => self
+                .attr(&self.el, "AXWindows")
+                .is_some_and(|w| Self::elements(w.raw()).iter().any(looks_like_one)),
+        }
+    }
+
     pub fn path_box_open(&self, panel: &Cf) -> bool {
         self.roles_below(panel).iter().any(|r| r == "AXSheet")
     }
@@ -939,9 +1259,7 @@ impl App {
         else {
             return false;
         };
-        let in_dialog = self.text_of(&top, "AXRole") == "AXSheet"
-            || DIALOG_SUBROLES.contains(&self.text_of(&top, "AXSubrole").as_str());
-        in_dialog
+        self.asks_for_a_choice(&top)
             && self
                 .attr(&top, "AXDefaultButton")
                 .is_some_and(|d| cf::same(&d, el))
@@ -958,6 +1276,11 @@ impl App {
             .attr(el, "AXWindow")
             .filter(|w| cf::is_element(w.raw()));
         around.as_ref().map_or_else(|| window_id(el), window_id)
+    }
+
+    pub fn all_selected(&self, el: &Cf) -> bool {
+        let value = self.value_text(el);
+        !value.is_empty() && self.text_of(el, "AXSelectedText") == value
     }
 
     pub fn shows_a_selection(&self, el: &Cf) -> bool {
@@ -977,8 +1300,7 @@ impl App {
             .into_iter()
             .find(|c| self.text_of(c, "AXRole") == "AXSheet");
         let holder = sheet.unwrap_or(window);
-        let in_dialog = self.text_of(&holder, "AXRole") == "AXSheet"
-            || DIALOG_SUBROLES.contains(&self.text_of(&holder, "AXSubrole").as_str());
+        let in_dialog = self.asks_for_a_choice(&holder);
         self.attr(&holder, "AXDefaultButton")
             .filter(|b| cf::is_element(b.raw()))
             .map(|b| (b, in_dialog))
@@ -1057,6 +1379,24 @@ impl App {
     pub fn focused_element(&self) -> Option<Cf> {
         self.attr(&self.el, "AXFocusedUIElement")
             .filter(|e| cf::is_element(e.raw()))
+    }
+
+    pub fn pages_around(&self, el: &Cf) -> Option<Vec<Option<String>>> {
+        const PARENTS_AT_MOST: usize = 400;
+        let mut pages = Vec::new();
+        let mut cur = el.clone();
+        for _ in 0..PARENTS_AT_MOST {
+            if self.text_of(&cur, "AXRole") == "AXWebArea" {
+                let url = self.attr(&cur, "AXURL");
+                pages.push(url.and_then(|u| cf::url_string(u.raw())));
+            }
+            let parent = self.attr(&cur, "AXParent");
+            match parent.filter(|p| cf::is_element(p.raw())) {
+                Some(parent) => cur = parent,
+                None => return Some(pages),
+            }
+        }
+        None
     }
 
     pub fn top_page_url(&self, el: &Cf) -> Option<String> {
@@ -1196,6 +1536,10 @@ impl App {
         unsafe { AXUIElementSetAttributeValue(el.raw(), key.raw(), kCFBooleanTrue) };
     }
 
+    pub fn is_on_this_desktop(&self, el: &Cf) -> bool {
+        window_id(el).is_some_and(|w| vision::layer_on_screen(w).is_some())
+    }
+
     pub fn just_fronted(&self) {
         self.fronted.set(Some(Instant::now()));
     }
@@ -1235,7 +1579,12 @@ impl App {
         if self.on_top() {
             return Ok(());
         }
-        crate::human::wait_quiet(crate::human::Input::Any, until)?;
+        let a_pause = until.min(Instant::now() + A_PAUSE);
+        let _ = crate::human::wait_quiet(crate::human::Input::Any, a_pause);
+        crate::human::wait_quiet(crate::human::Input::Keyboard, until)?;
+        if crate::hud::stopped() || sys::cancelled() {
+            return Err(crate::hud::who_stopped());
+        }
         let key = cf::string("AXFrontmost");
         unsafe { AXUIElementSetAttributeValue(self.el.raw(), key.raw(), kCFBooleanTrue) };
         if let Some(window) = self
@@ -1257,15 +1606,8 @@ impl App {
         Ok(())
     }
 
-    pub fn element_at(&self, (x, y): (f64, f64)) -> Option<Cf> {
-        let mut out: CFTypeRef = std::ptr::null();
-        let err = unsafe {
-            AXUIElementCopyElementAtPosition(self.el.raw(), x as f32, y as f32, &mut out)
-        };
-        if err != 0 {
-            return None;
-        }
-        Cf::owned(out).filter(|e| cf::is_element(e.raw()))
+    pub fn element_at(&self, at: (f64, f64)) -> Option<Cf> {
+        element_under(&self.el, at)
     }
 
     pub fn web_url(&self, el: &Cf) -> Option<Option<String>> {
@@ -1341,25 +1683,45 @@ impl App {
                 .filter(|w| self.text_of(w, "AXTitle").starts_with(title))
                 .collect();
         }
+        if self.holds().is_some_and(|h| gone(h.window())) {
+            return Vec::new();
+        }
+        let is_a_dialog = |w: &Cf| DIALOG_SUBROLES.contains(&self.text_of(w, "AXSubrole").as_str());
+        let is_listed = |h: &Cf| listed.iter().any(|w| cf::same(w, h));
+        let in_use = self.windows_in_use();
+        let main = self.held_window().or_else(|| in_use.first().cloned());
+        if let Some(away) = main.clone().filter(|w| !is_listed(w)) {
+            let others = in_use.into_iter().filter(|w| !cf::same(w, &away));
+            let dialogs: Vec<Cf> = others.filter(is_a_dialog).collect();
+            return std::iter::once(away).chain(dialogs).collect();
+        }
         if !listed.is_empty() {
-            let main = ["AXFocusedWindow", "AXMainWindow"]
-                .iter()
-                .find_map(|a| self.attr(&self.el, a).filter(|f| cf::is_element(f.raw())))
-                .or_else(|| listed.first().cloned());
-            let keep = |w: &Cf| {
-                main.as_ref().is_some_and(|f| cf::same(f, w))
-                    || DIALOG_SUBROLES.contains(&self.text_of(w, "AXSubrole").as_str())
-            };
-            return listed.into_iter().filter(keep).collect();
+            let main = main.or_else(|| listed.first().cloned());
+            let is_main = |w: &Cf| main.as_ref().is_some_and(|f| cf::same(f, w));
+            let mut shown = listed;
+            shown.retain(|w| is_main(w) || is_a_dialog(w));
+            return shown;
         }
         let cached = self.offspace.borrow().clone();
         if !cached.is_empty() && cached.iter().all(|w| self.attr(w, "AXRole").is_some()) {
             return cached;
         }
-        let _ =
-            ["AXChildren", "AXMainWindow", "AXFocusedWindow"].map(|name| self.attr(&self.el, name));
         let found = self.windows_on_other_spaces();
         *self.offspace.borrow_mut() = found.clone();
+        found
+    }
+
+    fn windows_in_use(&self) -> Vec<Cf> {
+        let mut found: Vec<Cf> = Vec::new();
+        for name in ["AXFocusedWindow", "AXMainWindow"] {
+            let window = self.attr(&self.el, name);
+            let window = window.filter(|w| cf::is_element(w.raw()));
+            let window = window.filter(|w| self.role_of(w).as_deref() == Some("AXWindow"));
+            let another = |w: &Cf| !found.iter().any(|f| cf::same(f, w));
+            if let Some(w) = window.filter(another) {
+                found.push(w);
+            }
+        }
         found
     }
 
@@ -1378,12 +1740,21 @@ impl App {
     }
 
     fn windows_on_other_spaces(&self) -> Vec<Cf> {
+        let mut found = self.windows_in_use();
+        if found.len() >= vision::windows_owned(self.pid).len() && !found.is_empty() {
+            return found;
+        }
         let start = Instant::now();
-        (0u64..2000)
+        let more = (0u64..2000)
             .take_while(|_| start.elapsed() < OFFSPACE_BUDGET && !sys::cancelled())
             .filter_map(|id| self.token_element(id))
-            .filter(|el| self.role_of(el).as_deref() == Some("AXWindow"))
-            .collect()
+            .filter(|el| self.role_of(el).as_deref() == Some("AXWindow"));
+        for window in more {
+            if !found.iter().any(|f| cf::same(f, &window)) {
+                found.push(window);
+            }
+        }
+        found
     }
 
     fn read(&self, el: &Cf, slow: &mut usize) -> Option<(Vec<CFTypeRef>, Vec<Cf>)> {
@@ -1406,7 +1777,7 @@ impl App {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        self.walk(self.roots())
+        self.read_with_news(self.roots())
     }
 
     pub fn first_look(&self) -> Snapshot {
@@ -1433,7 +1804,38 @@ impl App {
     }
 
     pub fn page_snapshot(&self, root: &Cf) -> Snapshot {
-        self.walk(vec![root.clone()])
+        self.read_with_news(vec![root.clone()])
+    }
+
+    pub fn draws_only_what_is_seen(&self) -> bool {
+        const DRAWS_ALWAYS: &str = "--disable-backgrounding-occluded-windows";
+        let decided = || {
+            let args = sys::process_args(self.pid).unwrap_or_default();
+            guard::chromium(&self.path) && !args.iter().any(|a| a == DRAWS_ALWAYS)
+        };
+        *self.saves_drawing.get_or_init(decided)
+    }
+
+    pub fn is_unseen(&self, part: &Cf) -> bool {
+        let is_hidden = |w| vision::the_screen_sleeps() || sight::of_window(w) != View::Seen;
+        let nobody_sees_it = || self.window_around(part).is_some_and(is_hidden);
+        self.draws_only_what_is_seen() && nobody_sees_it()
+    }
+
+    pub fn is_surely_unseen(&self, part: &Cf) -> bool {
+        let window = self.window_around(part);
+        self.is_unseen(part) && !window.is_some_and(sight::shows_only_a_corner)
+    }
+
+    fn read_with_news(&self, roots: Vec<Cf>) -> Snapshot {
+        let seen = self.walk(roots.clone());
+        let page = seen.page_node();
+        if !page.is_some_and(|page| self.is_unseen(&page.el)) {
+            return seen;
+        }
+        seen.parts_to_ask().iter().for_each(ask_for_news);
+        std::thread::sleep(NEWS_TAKE);
+        self.walk(roots)
     }
 
     fn walk(&self, roots: Vec<Cf>) -> Snapshot {
@@ -1449,7 +1851,11 @@ impl App {
             .map(|w| (w, 0, None, None, None))
             .collect();
         let mut later: Vec<Item> = Vec::new();
+        let mut met = cf::Met::default();
         while let Some((el, depth, view, page, parent)) = stack.pop().or_else(|| later.pop()) {
+            if !met.for_the_first_time(&el) {
+                continue;
+            }
             if nodes.len() >= MAX_NODES || start.elapsed() > limit || sys::cancelled() {
                 cut = true;
                 break;
@@ -1553,11 +1959,13 @@ impl App {
         }
     }
 
-    pub fn set_text(&self, el: &Cf, text: &str) -> Result<(), String> {
+    pub fn set_text(&self, el: &Cf, text: &str, focus: bool) -> Result<(), String> {
         not_in_a_permission_window(el)?;
         let value = cf::string("AXValue");
         let s = cf::string(text);
-        self.focus(el);
+        if focus {
+            self.focus(el);
+        }
         unsafe {
             match AXUIElementSetAttributeValue(el.raw(), value.raw(), s.raw()) {
                 0 => Ok(()),
@@ -1581,7 +1989,50 @@ impl Drop for App {
     }
 }
 
+pub fn ask_for_news(part: &Cf) {
+    let show = cf::string("AXScrollToVisible");
+    unsafe { AXUIElementPerformAction(part.raw(), show.raw()) };
+}
+
+fn view_around(page: &Cf) -> Option<Frame> {
+    let frames = frames_around(page).into_iter();
+    frames.reduce(|a, b| crate::tab::meet(a, b).unwrap_or(a))
+}
+
+fn lies_in(part: Frame, view: Frame) -> bool {
+    let within = |at: f64, long: f64, from: f64, all: f64| at >= from && at + long <= from + all;
+    within(part.0, part.2, view.0, view.2) && within(part.1, part.3, view.1, view.3)
+}
+
 impl Snapshot {
+    fn is_inside(&self, node: &Node, around: usize) -> bool {
+        let mut up = std::iter::successors(node.parent, |i| self.nodes[*i].parent);
+        up.any(|i| i == around)
+    }
+
+    fn parts_to_ask(&self) -> Vec<Cf> {
+        const PARTS_LOOKED_AT: usize = 12;
+        let pages: Vec<&Node> = self.nodes.iter().filter(|n| n.role == "webarea").collect();
+        let view_of_the_first = pages.first().and_then(|first| view_around(&first.el));
+        let shows = |el: &Cf, view: Option<Frame>| {
+            let both = frame_of(el).zip(view);
+            both.is_some_and(|(part, view)| lies_in(part, view))
+        };
+        let a_part_in_view = |page: &Node| {
+            let view = view_around(&page.el);
+            let inside = |n: &&Node| n.visible && self.is_inside(n, page.index);
+            let mut parts = self.nodes.iter().filter(inside).take(PARTS_LOOKED_AT);
+            parts.find(|n| shows(&n.el, view)).map(|n| n.el.clone())
+        };
+        let asked = pages.iter().filter_map(|page| {
+            match !page.in_web || shows(&page.el, view_of_the_first) {
+                true => Some(page.el.clone()),
+                false => a_part_in_view(page),
+            }
+        });
+        asked.collect()
+    }
+
     pub fn windows(&self) -> Vec<u32> {
         let roots = self.nodes.iter().filter(|n| n.role == "window");
         roots.filter_map(|n| window_id(&n.el)).collect()
@@ -1770,6 +2221,29 @@ mod tests {
 
     fn tree_marks(rows: &[(&'static str, usize, &'static str, &'static str)]) -> Vec<u64> {
         marks(rows.iter().copied())
+    }
+
+    #[test]
+    #[ignore = "reads, without changing anything, the browser window of a running program, also on another desktop: PLUNGE_PID=<its process number>"]
+    fn a_window_on_another_desktop_is_read() {
+        let pid = std::env::var("PLUNGE_PID").unwrap().parse().unwrap();
+        let app = App::new(pid).unwrap();
+        let listed = app.open_windows().len();
+        let start = Instant::now();
+        let snap = app.snapshot();
+        let read_in = start.elapsed();
+        let windows = app.browser_windows();
+        let found_in = start.elapsed() - read_in;
+        let tabs: Vec<usize> = windows
+            .iter()
+            .map(|w| crate::strip::look(w).tabs.len())
+            .collect();
+        println!(
+            "{listed} windows listed; {} parts read in {read_in:?}; {} windows found in {found_in:?} with {tabs:?} tabs",
+            snap.nodes.len(),
+            windows.len()
+        );
+        assert!(!snap.nodes.is_empty() && !windows.is_empty());
     }
 
     #[test]

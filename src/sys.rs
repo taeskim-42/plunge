@@ -16,6 +16,11 @@ const CS_OPS_CDHASH: u32 = 5;
 const CS_OPS_IDENTITY: u32 = 11;
 const WITHOUT_WAITING: i32 = 1;
 const LAST_WORDS: std::time::Duration = std::time::Duration::from_millis(500);
+const O_NONBLOCK: i32 = 0x0004;
+const O_NOFOLLOW: i32 = 0x0100;
+const LONGEST_NOTE: u64 = 1024 * 1024;
+const READABLE_BY_ALL: &str = "/";
+const FOR_ANY_PROGRAM: [&str; 6] = ["HOME", "LOGNAME", "PATH", "SHELL", "TMPDIR", "USER"];
 const SIGTERM: i32 = 15;
 const SIGPIPE: i32 = 13;
 const SIG_DFL: usize = 0;
@@ -36,6 +41,10 @@ unsafe extern "C" {
     fn posix_spawnattr_setflags(attr: *mut *mut c_void, flags: i16) -> i32;
     fn posix_spawn_file_actions_init(actions: *mut *mut c_void) -> i32;
     fn posix_spawn_file_actions_adddup2(actions: *mut *mut c_void, fd: i32, to: i32) -> i32;
+    fn posix_spawn_file_actions_addchdir_np(
+        actions: *mut *mut c_void,
+        folder: *const c_char,
+    ) -> i32;
     fn posix_spawn_file_actions_destroy(actions: *mut *mut c_void) -> i32;
     fn posix_spawn(
         pid: *mut i32,
@@ -118,7 +127,8 @@ pub fn own_app() -> bool {
 }
 
 fn same_program(pid: i32, other: i32) -> bool {
-    signing_name(pid).is_some_and(|name| signing_name(other) == Some(name))
+    let same_name = || signing_name(pid).is_some_and(|name| signing_name(other) == Some(name));
+    code_hash(pid).is_some_and(|hash| code_hash(other) == Some(hash)) || same_name()
 }
 
 fn signing_name(pid: i32) -> Option<Vec<u8>> {
@@ -128,6 +138,36 @@ fn signing_name(pid: i32) -> Option<Vec<u8>> {
     let got = unsafe { ask(pid, CS_OPS_IDENTITY, said.as_mut_ptr().cast(), said.len()) };
     let name = said[BEFORE_THE_NAME..].split(|b| *b == 0).next()?;
     (got == 0 && !name.is_empty()).then(|| name.to_vec())
+}
+
+fn is_a_copy_of_plunge(pid: i32, me: i32) -> bool {
+    const OWN_TEAM: &str = "KC564L7GQ8";
+    let same_file = code_hash(pid).is_some_and(|hash| code_hash(me) == Some(hash));
+    same_file || same_program(pid, me) && from_team(pid, OWN_TEAM)
+}
+
+fn started_by() -> Option<i32> {
+    const COPIES_OF_PLUNGE_AT_MOST: usize = 3;
+    let me = std::process::id() as i32;
+    std::iter::successors(parent_of(me), |pid| parent_of(*pid))
+        .take(COPIES_OF_PLUNGE_AT_MOST)
+        .find(|pid| !is_a_copy_of_plunge(*pid, me))
+        .filter(|pid| *pid > 1)
+}
+
+fn parent_of(pid: i32) -> Option<i32> {
+    const PARENT: usize = 16;
+    let info = basic_info(pid)?;
+    let parent = i32::from_ne_bytes(info[PARENT..PARENT + 4].try_into().ok()?);
+    (parent > 0).then_some(parent)
+}
+
+fn basic_info(pid: i32) -> Option<[u8; 136]> {
+    const BASIC_INFO: i32 = 3;
+    let mut info = [0u8; 136];
+    let size = info.len() as i32;
+    let got = unsafe { proc_pidinfo(pid, BASIC_INFO, 0, info.as_mut_ptr() as *mut c_void, size) };
+    (got == size).then_some(info)
 }
 
 pub fn holder_unknown() -> bool {
@@ -201,6 +241,7 @@ struct Start<'a> {
     args: &'a [&'a str],
     env: Vec<CString>,
     fds: &'a [(i32, i32)],
+    folder: Option<&'a str>,
     with_its_own_permissions: bool,
     held: bool,
     away_from_the_terminal: bool,
@@ -210,6 +251,7 @@ impl Start<'_> {
     fn go(self) -> Result<i32, String> {
         let text = |s: &str| CString::new(s).map_err(|e| e.to_string());
         let program = text(self.program)?;
+        let folder = self.folder.map(text).transpose()?;
         let args = std::iter::once(Ok(program.clone()))
             .chain(self.args.iter().map(|a| text(a)))
             .collect::<Result<Vec<CString>, String>>()?;
@@ -231,6 +273,9 @@ impl Start<'_> {
             ready |= posix_spawn_file_actions_init(&mut actions);
             for (fd, to) in self.fds {
                 ready |= posix_spawn_file_actions_adddup2(&mut actions, *fd, *to);
+            }
+            if let Some(folder) = &folder {
+                ready |= posix_spawn_file_actions_addchdir_np(&mut actions, folder.as_ptr());
             }
             let flags = [
                 (self.held, START_SUSPENDED),
@@ -264,8 +309,12 @@ impl Start<'_> {
 }
 
 fn environment_without(names: &[&str]) -> Vec<CString> {
+    environment(|name| !names.iter().any(|n| name == n))
+}
+
+fn environment(keeps: impl Fn(&std::ffi::OsString) -> bool) -> Vec<CString> {
     std::env::vars_os()
-        .filter(|(k, _)| !names.iter().any(|n| k == n))
+        .filter(|(name, _)| keeps(name))
         .filter_map(|(k, v)| {
             let mut pair = k.into_encoded_bytes();
             pair.push(b'=');
@@ -286,6 +335,7 @@ pub fn spawn_as_app(args: &[String], stdout: Option<i32>) -> Result<i32, String>
         args: &rest,
         env,
         fds: &fds,
+        folder: None,
         with_its_own_permissions: true,
         held: false,
         away_from_the_terminal: false,
@@ -312,6 +362,7 @@ pub fn start_own_copy(args: &[&str], input: i32, output: i32) -> Result<i32, Str
         args,
         env: environment_without(&["PLUNGE_API_KEY"]),
         fds: &[(input, 0), (output, 1), (nothing.as_raw_fd(), 2)],
+        folder: None,
         with_its_own_permissions: false,
         held: true,
         away_from_the_terminal: false,
@@ -330,6 +381,54 @@ pub fn end_child(pid: i32) {
         unsafe { kill(pid, SIGKILL) };
         wait_child(pid);
     }
+}
+
+pub struct StartedAlone(i32);
+
+impl StartedAlone {
+    pub fn has_ended(&mut self) -> bool {
+        let mut status = 0;
+        if self.0 > 0 && unsafe { waitpid(self.0, &mut status, WITHOUT_WAITING) } != 0 {
+            self.0 = 0;
+        }
+        self.0 == 0
+    }
+}
+
+impl Drop for StartedAlone {
+    fn drop(&mut self) {
+        end_child(self.0);
+    }
+}
+
+pub fn start_with_its_own_permissions(
+    program: &str,
+    args: &[&str],
+    is_the_right_one: impl Fn(i32) -> bool,
+) -> Result<StartedAlone, String> {
+    let nothing = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/null")
+        .map_err(|e| e.to_string())?;
+    let nowhere = nothing.as_raw_fd();
+    let child = Start {
+        program,
+        args,
+        env: environment(|name| FOR_ANY_PROGRAM.iter().any(|n| name == n)),
+        fds: &[(nowhere, 0), (nowhere, 1), (nowhere, 2)],
+        folder: Some(READABLE_BY_ALL),
+        with_its_own_permissions: true,
+        held: true,
+        away_from_the_terminal: true,
+    }
+    .go()
+    .map(StartedAlone)?;
+    if !is_the_right_one(child.0) {
+        return Err("its program file is not the one that runs".into());
+    }
+    unsafe { kill(child.0, SIGCONT) };
+    Ok(child)
 }
 
 pub fn run_with_its_own_permissions(
@@ -352,6 +451,7 @@ pub fn run_with_its_own_permissions(
             (to.as_raw_fd(), 1),
             (nothing.as_raw_fd(), 2),
         ],
+        folder: None,
         with_its_own_permissions: true,
         held: false,
         away_from_the_terminal: true,
@@ -442,17 +542,56 @@ fn chrome_home(now: &str, started: impl FnOnce() -> Option<String>) -> Option<St
         .filter(|s| s == CHROME_PROGRAM)
 }
 
+type Home = (i32, String, String);
+
+fn or_as_seen_before(
+    seen: &mut Vec<Home>,
+    (pid, copy): (i32, &str),
+    home: Option<String>,
+) -> Option<String> {
+    let is_it = |(p, c, _): &Home| *p == pid && c == copy;
+    if let Some(home) = home {
+        seen.retain(|(p, ..)| *p != pid);
+        seen.push((pid, copy.to_string(), home));
+    }
+    seen.iter()
+        .find(|h| is_it(h))
+        .map(|(.., home)| home.clone())
+}
+
+fn home_of_a_copy(pid: i32, now: &str) -> Option<String> {
+    static SEEN: std::sync::Mutex<Vec<Home>> = std::sync::Mutex::new(Vec::new());
+    let home = chrome_home(now, || started_from(pid));
+    match SEEN.lock() {
+        Ok(mut seen) => or_as_seen_before(&mut seen, (pid, now), home),
+        Err(_) => home,
+    }
+}
+
 pub fn app_path(pid: i32) -> Option<String> {
     let now = exe_path(pid)?;
-    chrome_home(&now, || started_from(pid))
+    home_of_a_copy(pid, &now)
         .filter(|_| verified_browser(pid) == Some("Google Chrome"))
         .or(Some(now))
 }
 
 pub fn still_at(pid: i32, path: &str) -> bool {
-    exe_path(pid).is_some_and(|now| {
-        now == path || chrome_home(&now, || started_from(pid)).as_deref() == Some(path)
-    })
+    exe_path(pid)
+        .is_some_and(|now| now == path || home_of_a_copy(pid, &now).as_deref() == Some(path))
+}
+
+fn version_in(helper: &str) -> Option<&str> {
+    let (_, after) = helper.split_once(".framework/Versions/")?;
+    after.split_once("/Helpers/").map(|(version, _)| version)
+}
+
+pub fn version_its_helpers_run(browser: i32) -> Option<String> {
+    let is_a_helper = |p: &i32| parent_of(*p) == Some(browser);
+    let mut helpers = own_pids()
+        .into_iter()
+        .filter(is_a_helper)
+        .filter_map(exe_path);
+    helpers.find_map(|path| version_in(&path).map(String::from))
 }
 
 pub fn own_pids() -> Vec<i32> {
@@ -468,16 +607,13 @@ pub fn own_pids() -> Vec<i32> {
 }
 
 pub fn age(pid: i32) -> Option<std::time::Duration> {
-    const BASIC_INFO: i32 = 3;
     const STARTED_AT: usize = 120;
-    let mut info = [0u8; 136];
-    let size = info.len() as i32;
-    let got = unsafe { proc_pidinfo(pid, BASIC_INFO, 0, info.as_mut_ptr() as *mut c_void, size) };
+    let info = basic_info(pid)?;
     let started = u64::from_ne_bytes(info[STARTED_AT..STARTED_AT + 8].try_into().ok()?);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?;
-    (got == size).then(|| now.saturating_sub(std::time::Duration::from_secs(started)))
+    Some(now.saturating_sub(std::time::Duration::from_secs(started)))
 }
 
 pub fn preferred_languages() -> Vec<String> {
@@ -670,10 +806,54 @@ pub fn verified_browser(pid: i32) -> Option<&'static str> {
         .map(|(name, _)| *name)
 }
 
+const CHROME_OF_GOOGLE: &str = "(identifier \"com.google.Chrome\" or identifier \"com.google.Chrome.beta\" or identifier \"com.google.Chrome.dev\" or identifier \"com.google.Chrome.canary\") and anchor apple generic and certificate leaf[subject.OU] = \"EQHXZ8M8AV\"";
+
+pub fn is_a_chrome_of_google(pid: i32) -> bool {
+    guest_code(pid).is_some_and(|code| meets(&code, CHROME_OF_GOOGLE))
+}
+
 const DEVELOPER_ID: &str =
     "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13]";
 const MAC_APP_STORE: &str =
     "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.9]";
+
+struct Starter {
+    known: bool,
+    shown: Option<String>,
+}
+
+fn first_starter() -> &'static Starter {
+    const ANTHROPIC_AND_OPENAI: [&str; 2] = ["Q6L2SF6YDW", "2DC432GLL2"];
+    static STARTER: std::sync::OnceLock<Starter> = std::sync::OnceLock::new();
+    STARTER.get_or_init(|| {
+        let pid = started_by();
+        let program = pid.and_then(app_path);
+        Starter {
+            known: pid.is_some_and(|p| ANTHROPIC_AND_OPENAI.iter().any(|t| from_team(p, t))),
+            shown: program.map(|path| {
+                let signer = pid.and_then(verified_signer);
+                format!("{path:?}, {}", crate::say::signed(signer.as_deref()))
+            }),
+        }
+    })
+}
+
+pub fn remember_who_started_plunge() {
+    first_starter();
+}
+
+pub fn started_by_a_known_agent() -> bool {
+    first_starter().known
+}
+
+pub fn starter() -> Option<String> {
+    first_starter().shown.clone()
+}
+
+fn from_team(pid: i32, team: &str) -> bool {
+    let rule = format!("{DEVELOPER_ID} and certificate leaf[subject.OU] = \"{team}\"");
+    guest_code(pid).is_some_and(|code| meets(&code, &rule))
+}
 
 pub fn verified_signer(pid: i32) -> Option<String> {
     signer_of(&guest_code(pid)?)
@@ -815,7 +995,45 @@ pub fn private_dir() -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
-const LEFT_BY: [(&str, &str); 3] = [("tree-", ".marks"), ("look-", ".jpg"), ("voice-", ".wav")];
+pub fn own_file(place: &std::path::Path, how: &mut std::fs::OpenOptions) -> Option<std::fs::File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = how.custom_flags(O_NOFOLLOW | O_NONBLOCK).open(place).ok()?;
+    let is_plain = file.metadata().is_ok_and(|m| m.is_file() && m.nlink() == 1);
+    is_plain.then_some(file)
+}
+
+pub fn read_note(place: &std::path::Path) -> Option<(std::time::SystemTime, String)> {
+    use std::io::Read;
+    let file = own_file(place, std::fs::File::options().read(true))?;
+    let about = file.metadata().ok().filter(|m| m.len() <= LONGEST_NOTE)?;
+    let mut text = String::new();
+    file.take(LONGEST_NOTE).read_to_string(&mut text).ok()?;
+    Some((about.modified().ok()?, text))
+}
+
+pub fn write_note(place: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let name = place.file_name().unwrap_or_default().to_string_lossy();
+    let new = place.with_file_name(format!("new-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_file(&new);
+    std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&new)?
+        .write_all(text.as_bytes())?;
+    std::fs::rename(&new, place)
+}
+
+const LEFT_BY: [(&str, &str); 6] = [
+    ("new-", ""),
+    ("tree-", ".marks"),
+    ("look-", ".jpg"),
+    ("voice-", ".wav"),
+    ("browser-", ".now"),
+    ("browser-", ".next"),
+];
 
 fn left_by(file: &str) -> Option<i32> {
     LEFT_BY.iter().find_map(|(start, end)| {
@@ -1115,6 +1333,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_version_that_runs_stands_in_the_path_of_a_helper() {
+        let inside = "/Applications/Google Chrome.app/Contents";
+        let helper = "Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.113/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper";
+        assert_eq!(
+            version_in(&format!("{inside}/{helper}")),
+            Some("159.0.8154.113")
+        );
+        assert_eq!(version_in(&format!("{inside}/MacOS/Google Chrome")), None);
+    }
+
+    #[test]
     fn a_program_that_is_only_looked_at_does_not_reach_the_terminal() {
         let look = |args: &[&str]| {
             let limit = std::time::Duration::from_secs(5);
@@ -1128,6 +1357,42 @@ mod tests {
         assert!(!said.contains("reached"), "{said}");
         let ids: Vec<&str> = said.split_whitespace().collect();
         assert_eq!(ids[0], ids[1], "it leads a session of its own");
+    }
+
+    #[test]
+    fn the_program_that_started_plunge_is_found_above_its_own_copies() {
+        let me = std::process::id() as i32;
+        let above = parent_of(me).unwrap();
+        assert_eq!(started_by(), Some(above));
+        assert!(born_as(above) < born_as(me));
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        assert_eq!(parent_of(child.id() as i32), Some(me));
+        assert!(!from_team(child.id() as i32, "Q6L2SF6YDW"));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(parent_of(1_000_000), None);
+    }
+
+    #[test]
+    fn the_arguments_of_a_program_are_read_without_its_environment() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("7")
+            .env("PLUNGE_TEST", "--profile=no")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let start = std::time::Instant::now();
+        let shown = || process_args(pid).filter(|a| a.len() == 2);
+        while shown().is_none() && start.elapsed().as_secs() < 5 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let args = shown().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(args[1], "7");
     }
 
     fn this_build_is_signed() -> bool {
@@ -1227,10 +1492,98 @@ mod tests {
     }
 
     #[test]
+    fn a_browser_is_started_with_none_of_our_permissions_and_little_of_our_environment() {
+        let file = std::env::temp_dir().join(format!("plunge-lent-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let at = file.display();
+        let script = format!(
+            "{{ echo $$; pwd -P; env | cut -d= -f1; }} > '{at}.new'; mv '{at}.new' '{at}'; sleep 20"
+        );
+        let is_of_apple = |pid| guest_code(pid).is_some_and(|c| meets(&c, "anchor apple"));
+        let start_sh = |args: &[&str]| start_with_its_own_permissions("/bin/sh", args, is_of_apple);
+        let mut child = start_sh(&["-c", &script]).unwrap();
+        let start = std::time::Instant::now();
+        let said = loop {
+            match std::fs::read_to_string(&file) {
+                Ok(text) => break text,
+                Err(e) => assert!(start.elapsed().as_secs() < 20, "{e}"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let _ = std::fs::remove_file(&file);
+        let mut lines = said.lines();
+        let pid: i32 = lines.next().unwrap().parse().unwrap();
+        assert_eq!(responsible_pid(pid), Some(pid), "it answers for itself");
+        let folder = lines.next().unwrap();
+        assert_eq!(
+            folder, "/",
+            "it may have no right to read the folder of plunge"
+        );
+        let of_the_shell = ["OLDPWD", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"];
+        let is_expected =
+            |name: &&str| FOR_ANY_PROGRAM.contains(name) || of_the_shell.contains(name);
+        let more: Vec<&str> = lines.filter(|name| !is_expected(name)).collect();
+        assert!(more.is_empty(), "it was given {more:?}");
+        assert!(!child.has_ended());
+        drop(child);
+        assert_eq!(exe_path(pid), None, "it stays behind");
+        let mut quick = start_sh(&["-c", "true"]).unwrap();
+        while !quick.has_ended() {
+            assert!(start.elapsed().as_secs() < 40);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(quick.has_ended());
+    }
+
+    #[test]
+    fn a_program_that_is_not_the_right_one_never_runs() {
+        let file = std::env::temp_dir().join(format!("plunge-ran-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let script = format!("echo ran > '{}'", file.display());
+        let seen = std::cell::Cell::new(0);
+        let is_chrome = |pid| {
+            seen.set(pid);
+            is_a_chrome_of_google(pid)
+        };
+        let started = start_with_its_own_permissions("/bin/sh", &["-c", &script], is_chrome);
+        assert!(started.is_err());
+        assert!(seen.get() > 0 && exe_path(seen.get()).is_none(), "it stays");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!file.exists(), "it ran before it was checked");
+    }
+
+    #[test]
+    fn a_planted_link_or_pipe_is_neither_followed_nor_waited_for() {
+        let dir = std::env::temp_dir().join(format!("plunge-notes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |name: &str| dir.join(name);
+        std::fs::write(at("of-the-person"), "a letter").unwrap();
+        std::os::unix::fs::symlink(at("of-the-person"), at("link")).unwrap();
+        std::fs::hard_link(at("of-the-person"), at("second-name")).unwrap();
+        run_quiet(
+            "/usr/bin/mkfifo",
+            &[&at("pipe").display().to_string()],
+            LAST_WORDS * 20,
+        );
+        for name in ["link", "second-name", "pipe"] {
+            let mut to_add = std::fs::File::options();
+            assert!(own_file(&at(name), to_add.append(true)).is_none(), "{name}");
+            assert!(read_note(&at(name)).is_none(), "{name}");
+            write_note(&at(name), "a note").unwrap();
+            assert_eq!(read_note(&at(name)).unwrap().1, "a note", "{name}");
+        }
+        let letter = std::fs::read_to_string(at("of-the-person")).unwrap();
+        let left = std::fs::read_dir(&dir).unwrap().count();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((letter.as_str(), left), ("a letter", 4));
+    }
+
+    #[test]
     fn files_that_only_pass_through_are_known_by_the_program_that_made_them() {
         assert_eq!(left_by("tree-42.marks"), Some(42));
         assert_eq!(left_by("look-42-00ff.jpg"), Some(42));
         assert_eq!(left_by("voice-42-00ff.wav"), Some(42));
+        assert_eq!(left_by("new-42-moved-42"), Some(42));
         for other in [
             "api_key",
             "tree-x.marks",
@@ -1343,14 +1696,39 @@ mod tests {
     }
 
     #[test]
+    fn the_home_of_a_copy_is_remembered_when_a_busy_mac_does_not_say_it() {
+        let mut seen = Vec::new();
+        let home = Some(CHROME_PROGRAM.to_string());
+        assert_eq!(or_as_seen_before(&mut seen, (7, CHROME_COPY), None), None);
+        assert_eq!(
+            or_as_seen_before(&mut seen, (7, CHROME_COPY), home.clone()),
+            home
+        );
+        assert_eq!(or_as_seen_before(&mut seen, (7, CHROME_COPY), None), home);
+        for other in [
+            (8, CHROME_COPY),
+            (7, "/Applications/Other.app/Contents/MacOS/x"),
+        ] {
+            assert_eq!(or_as_seen_before(&mut seen, other, None), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "only sleeps: the next test starts a copy of this program with it, because macOS ends copies of its own programs"]
+    fn sleeps() {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+    }
+
+    #[test]
     fn where_a_program_was_started_from_outlives_a_rename() {
         let dir = std::env::temp_dir().join(format!("plunge-home-{}", std::process::id()));
         let (first, copy) = (dir.join("first"), dir.join("copy"));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::copy("/bin/sleep", &first).unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), &first).unwrap();
         std::fs::hard_link(&first, &copy).unwrap();
         let mut child = std::process::Command::new(&first)
-            .arg("20")
+            .args(["--ignored", "--exact", "sys::tests::sleeps"])
+            .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap();
         let pid = child.id() as i32;
@@ -1358,13 +1736,19 @@ mod tests {
         while started_from(pid).is_none() && start.elapsed().as_secs() < 10 {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+        let before = started_from(pid);
         std::fs::remove_file(&first).unwrap();
         let (now, started) = (exe_path(pid), started_from(pid));
+        let error = std::io::Error::last_os_error();
+        let ended = child.try_wait();
         let _ = child.kill();
         let _ = child.wait();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(now.is_none_or(|p| !p.ends_with("/first")));
-        assert_eq!(started, first.to_str().map(str::to_string));
+        let expected = first.to_str().map(str::to_string);
+        let took = start.elapsed();
+        assert_eq!(before, expected, "{ended:?} {error} after {took:?}");
+        assert_eq!(started, expected, "{ended:?} {error} after {took:?}");
     }
 
     #[test]
@@ -1397,6 +1781,7 @@ mod tests {
                 app_path(pid)
             );
             assert_eq!(verified_browser(pid), Some("Google Chrome"));
+            assert!(is_a_chrome_of_google(pid));
             assert_eq!(app_path(pid).as_deref(), Some(CHROME_PROGRAM));
             assert!(!risk.is_some_and(|r| r.contains("standard place")));
         }
@@ -1406,6 +1791,8 @@ mod tests {
     fn browsers_are_checked_by_signature() {
         assert_eq!(verified_browser(std::process::id() as i32), None);
         assert_eq!(verified_browser(1), None);
+        assert!(!is_a_chrome_of_google(std::process::id() as i32));
+        assert!(!is_a_chrome_of_google(1));
     }
 
     #[test]

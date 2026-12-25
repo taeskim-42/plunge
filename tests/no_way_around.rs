@@ -107,8 +107,7 @@ fn a_big_area_does_not_hide_the_button_under_the_mouse() {
     assert!(!err && out.contains("deleted 1"), "{out}");
 }
 
-fn a_card_does_not_press_what_lies_in_it(pid: i32) {
-    let mut mcp = Mcp::start();
+fn a_card_does_not_press_what_lies_in_it(mut mcp: Mcp, pid: i32) {
     let start = Instant::now();
     let tree = loop {
         let (_, tree) = mcp.call("observe", json!({"pid": pid}));
@@ -135,14 +134,14 @@ fn a_card_does_not_press_what_lies_in_it(pid: i32) {
 #[ignore = "opens a page in Safari; run with cargo test --release -- --ignored --test-threads=1"]
 fn safari_does_not_press_the_middle_of_a_named_card_unasked() {
     let page = open_safari(NESTED);
-    a_card_does_not_press_what_lies_in_it(page.pid);
+    a_card_does_not_press_what_lies_in_it(page.mcp(), page.pid);
 }
 
 #[test]
 #[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
 fn chrome_does_not_press_the_middle_of_a_named_card_unasked() {
     let chrome = launch("nested", NESTED);
-    a_card_does_not_press_what_lies_in_it(chrome.pid);
+    a_card_does_not_press_what_lies_in_it(Mcp::start(), chrome.pid);
 }
 
 #[test]
@@ -281,8 +280,7 @@ const SHOWS: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8
 <form><input id="a" type="password" aria-label="Passphrase" value="hunter2-long"><button type="button" onclick="a.type='text'">Show</button></form>
 <form><input id="b" type="password" value="hunter3-long"><button type="button" onclick="b.type='text'">Reveal</button></form><p>ready</p></body></html>"#;
 
-fn a_shown_password_is_not_seen(pid: i32) {
-    let mut mcp = Mcp::start();
+fn a_shown_password_is_not_seen(mut mcp: Mcp, pid: i32) {
     let start = Instant::now();
     loop {
         let (_, tree) = mcp.call("observe", json!({"pid": pid}));
@@ -315,22 +313,23 @@ fn a_shown_password_is_not_seen(pid: i32) {
 #[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
 fn a_password_the_page_shows_is_hidden_and_not_photographed_in_chrome() {
     let chrome = launch("shows", SHOWS);
-    a_shown_password_is_not_seen(chrome.pid);
+    a_shown_password_is_not_seen(Mcp::start(), chrome.pid);
 }
 
 #[test]
 #[ignore = "opens a page in Safari; run with cargo test --release -- --ignored --test-threads=1"]
 fn a_password_the_page_shows_is_hidden_and_not_photographed_in_safari() {
     let page = open_safari(SHOWS);
-    a_shown_password_is_not_seen(page.pid);
+    a_shown_password_is_not_seen(page.mcp(), page.pid);
 }
 
 const FORM: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>plunge form</title></head><body>
 <form id="f"><input aria-label="Amount"><input type="radio" aria-label="Standard"><input type="checkbox" aria-label="Gift"><select aria-label="Speed"><option>slow</option></select><button>Go on</button></form>
-<div class="terminal xterm"><textarea class="xterm-helper-textarea" aria-label="input"></textarea></div><textarea id="chat" aria-label="Message"></textarea><p id="o">sent 0, ran 0</p>
+<div class="terminal xterm"><textarea class="xterm-helper-textarea" aria-label="input"></textarea></div><textarea id="chat" aria-label="Message"></textarea><p id="o">sent 0, ran 0</p><p id="k">keys:</p>
 <script>
+addEventListener('keydown',e=>{k.textContent+=` ${e.key}@${e.target.id||e.target.getAttribute('aria-label')||e.target.tagName}`},true);
 const n={sent:0,ran:0};
-const show=()=>{o.textContent=`sent ${n.sent}, ran ${n.ran}`};
+const show=()=>{o.textContent=`sent ${n.sent}, ran ${n.ran}`;document.title=`plunge form ${n.sent}`};
 f.addEventListener('submit',e=>{e.preventDefault();n.sent++;show()});
 document.querySelector('.xterm-helper-textarea').addEventListener('input',e=>{if((e.data||'').includes('\n')||e.inputType==='insertLineBreak'){n.ran++;show()}});
 </script></body></html>"#;
@@ -364,13 +363,47 @@ fn return_on_a_control_of_a_form_asks_because_it_submits_it() {
     let sent: Vec<String> = (1..=3)
         .map(|tabs| {
             let args = json!({"pid": pid, "lines": to(tabs), "confirm": true});
+            let (_, before) = mcp.call("observe", json!({"pid": pid}));
+            let start = std::time::Instant::now();
             let (_, out) = mcp.call("act", args);
+            println!(
+                "before {tabs} tab(s): {before}\n{tabs} tab(s), {:?}: {out}",
+                start.elapsed()
+            );
             let at = out.find("sent ").unwrap_or_else(|| panic!("{out}"));
             out[at..].chars().take(6).collect()
         })
         .collect();
     println!("allowed: {sent:?}");
     assert_ne!(sent.last().unwrap(), "sent 0", "none of them submits");
+}
+
+#[test]
+#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
+fn an_allowed_return_submits_a_form_while_chrome_offers_to_translate_the_page() {
+    let story = "<p>The people of the village watched the river every morning, because the water had started to rise again after the long winter.</p>".repeat(4);
+    let page = FORM.replace("<p id=\"o\">", &format!("{story}<p id=\"o\">"));
+    let chrome = launch("offer", &page);
+    let pid = chrome.pid;
+    to_front(pid);
+    let mut mcp = Mcp::start();
+    let start = Instant::now();
+    let offered = loop {
+        let (_, tree) = mcp.call("observe", json!({"pid": pid}));
+        if tree.contains("번역하시겠습니까") || tree.contains("Translate this page") {
+            break true;
+        }
+        if start.elapsed() > Duration::from_secs(8) {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    let lines = "click \"Amount\"\npress tab\npress return";
+    let args = json!({"pid": pid, "lines": lines, "confirm": true});
+    let (_, out) = mcp.call("act", args);
+    println!("offered to translate: {offered}\n{out}");
+    assert!(offered, "Chrome did not offer to translate the page");
+    assert!(out.contains("sent 1"), "{out}");
 }
 
 #[test]
@@ -475,7 +508,7 @@ fn a_page_full_of_password_fields_does_not_make_plunge_forget_a_shown_one() {
         &format!("file://{}/crowd.html", chrome.dir.display()),
     );
     for _ in 0..3 {
-        let (_, tree) = mcp.call("observe", json!({"pid": pid}));
+        let (_, tree) = mcp.call("observe", json!({"pid": pid, "tab": "front"}));
         assert!(tree.contains("Welcome"), "{tree}");
     }
     let (_, tree) = mcp.call("observe", json!({"pid": pid}));
@@ -487,7 +520,11 @@ fn a_page_full_of_password_fields_does_not_make_plunge_forget_a_shown_one() {
     to_front(pid);
     let args = json!({"pid": pid, "lines": "press cmd+w\nwait 1500", "confirm": true});
     let (err, out) = mcp.call("act", args);
-    assert!(!err && out.contains("Welcome"), "{out}");
+    assert!(!err && !out.contains("Welcome"), "{out}");
+    assert!(out.contains("the tab plunge worked in is closed"), "{out}");
+    let look = json!({"pid": pid, "tab": "front"});
+    let (_, tree) = mcp.call("observe", look);
+    assert!(tree.contains("Welcome"), "{tree}");
     let (err, out) = mcp.call("observe", json!({"pid": pid, "screenshot": true}));
     println!(
         "after the page is closed: {err} {}",
@@ -499,9 +536,10 @@ fn a_page_full_of_password_fields_does_not_make_plunge_forget_a_shown_one() {
 #[test]
 #[ignore = "opens a page in Safari and closes it again; run with cargo test --release -- --ignored --test-threads=1"]
 fn a_closed_safari_page_does_not_keep_pictures_away() {
+    let below = open_safari("<title>plunge below</title><p>nothing to hide</p>");
     let page = open_safari(PIN);
     let pid = page.pid;
-    let mut mcp = Mcp::start();
+    let mut mcp = page.mcp();
     let start = Instant::now();
     while !mcp
         .call("observe", json!({"pid": pid}))
@@ -514,16 +552,11 @@ fn a_closed_safari_page_does_not_keep_pictures_away() {
     let (err, out) = mcp.call("act", json!({"pid": pid, "lines": "click \"Show\""}));
     assert!(!err && !out.contains("kite"), "{out}");
     a_shown_pin_stays_hidden(&mut mcp, pid);
-    to_front(pid);
-    let (_, tree) = mcp.call("observe", json!({"pid": pid}));
+    assert!(page.close(&mut mcp), "the tab of this test stayed open");
     assert!(
-        tree.contains("window \"plunge pin\""),
-        "not my page: {tree}"
+        below.is_the_one_in_front(&mut mcp),
+        "a tab that is not from this test is in front, so no picture was taken"
     );
-    let args =
-        json!({"pid": pid, "lines": "press cmd+w\nwait 1500", "confirm": true, "observe": false});
-    let (err, out) = mcp.call("act", args);
-    assert!(!err, "{out}");
     let start = Instant::now();
     let (_, out) = mcp.call("observe", json!({"pid": pid, "screenshot": true}));
     println!(
@@ -531,7 +564,10 @@ fn a_closed_safari_page_does_not_keep_pictures_away() {
         start.elapsed(),
         out.lines().last().unwrap_or("")
     );
-    assert!(!out.contains("no picture"), "{out}");
+    assert!(
+        out.contains("nothing to hide") && !out.contains("no picture"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -547,15 +583,39 @@ fn whatever_can_be_pressed_in_system_settings_asks() {
     let already = running();
     let mut mcp = Mcp::start();
     let app = "System Settings";
-    let (err, out) = mcp.call("act", json!({"app": app, "lines": "open\nwait 1500"}));
-    let (_, tree) = mcp.call("observe", json!({"app": app}));
-    let what = |l: &&str| {
-        [" button ", " checkbox ", " popup ", " menubutton "]
-            .iter()
-            .any(|r| l.contains(r))
-            && !l.contains(" disabled")
+    let lines = match already.is_empty() {
+        true => "open\nwait 1500",
+        false => "wait 100",
     };
-    let line = tree.lines().find(what).map(str::to_string);
+    let (err, out) = mcp.call("act", json!({"app": app, "lines": lines}));
+    let (_, tree) = mcp.call("observe", json!({"app": app}));
+    let changes_nothing = [
+        "뒤로",
+        "뒤로 이동",
+        "앞으로",
+        "앞으로 이동",
+        "도움말",
+        "Back",
+        "Forward",
+        "Help",
+    ]
+    .map(|n| format!(" button \"{n}\""));
+    let left_alone = [
+        "개인정보",
+        "로그인 항목",
+        "사용자 및 그룹",
+        "Touch ID",
+        "Privacy",
+        "Login Items",
+        "Users",
+    ];
+    let window = tree.lines().find(|l| l.contains(" window ")).unwrap_or("");
+    let what = |l: &&str| {
+        let named = changes_nothing.iter().any(|n| l.contains(n.as_str()));
+        named && !l.contains(" disabled")
+    };
+    let may = !left_alone.iter().any(|pane| window.contains(pane));
+    let line = tree.lines().filter(|_| may).find(what).map(str::to_string);
     let pressed = line.as_ref().map(|l| {
         let at = l.split_whitespace().next().unwrap();
         mcp.call(
@@ -570,9 +630,104 @@ fn whatever_can_be_pressed_in_system_settings_asks() {
     }
     assert!(!err, "{out}");
     println!("{line:?}");
-    let (err, out) = pressed.unwrap_or_else(|| panic!("nothing to press in:\n{tree}"));
+    let Some((err, out)) = pressed else {
+        println!("not tried: no button that changes nothing in {window}");
+        return;
+    };
     assert!(
         err && out.contains("which can change what programs may do on this Mac"),
         "{out}"
     );
+}
+
+#[test]
+#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
+fn an_address_is_not_typed_into_a_page_that_keeps_cmd_l_for_itself() {
+    let page = "<!doctype html><title>plunge keeps</title><input aria-label=\"Notes\" autofocus>\
+        <input id=\"seek\" aria-label=\"Find\"><script>let to=null;\
+        addEventListener('keydown',e=>{if(e.metaKey&&e.code==='KeyL'){e.preventDefault();if(to)to.focus()}},true)</script>\
+        <button onclick=\"to=seek;this.nextSibling.textContent='on'\">Use Find</button><p>off</p>";
+    let chrome = launch("keeps", page);
+    to_front(chrome.pid);
+    let mut mcp = Mcp::start();
+    for first in ["", "click \"Use Find\"\n"] {
+        let lines = format!("{first}click \"Notes\"\npress cmd+l\nwrite \"example.com\"");
+        let args = json!({"pid": chrome.pid, "lines": lines, "confirm": true});
+        let (err, out) = mcp.call("act", args);
+        println!("{}", out.lines().take(5).collect::<Vec<_>>().join("\n"));
+        assert!(
+            err && out.contains("the keyboard stayed in the page"),
+            "{out}"
+        );
+        let (_, tree) = mcp.call("observe", json!({"pid": chrome.pid}));
+        assert!(
+            tree.contains("\"Notes\"") && !tree.contains("example.com"),
+            "{tree}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
+fn return_on_a_suggestion_of_the_address_bar_is_judged_like_the_bar() {
+    let start = "<!doctype html><title>plunge suggest</title><p>start</p>";
+    let bank = "<!doctype html><title>My Bank</title><p>money</p>";
+    let chrome = launch_site("suggest", &[("page.html", start), ("bank.html", bank)]);
+    let pid = chrome.pid;
+    to_front(pid);
+    let mut mcp = Mcp::start();
+    let mut act = |lines: &str, yes: bool| {
+        let (_, out) = match lines {
+            "take the tab in front" => mcp.call("observe", json!({"pid": pid, "tab": "front"})),
+            _ => mcp.call("act", json!({"pid": pid, "lines": lines, "confirm": yes})),
+        };
+        let about = |l: &&str| l.contains(" focused") || l.contains(" -> ") || l.contains("page:");
+        println!(
+            "{}",
+            out.lines().filter(about).collect::<Vec<_>>().join("\n")
+        );
+        out
+    };
+    for arrows in ["", "\npress down", "\npress down\npress up"] {
+        act("press escape\npress cmd+l\npress cmd+a", true);
+        act("write \"file\"\nwrite \":///etc/hosts\"\nwait 500", true);
+        if !arrows.is_empty() {
+            act(arrows.trim_start(), true);
+        }
+        let out = act("press return\nwait 800", false);
+        assert!(
+            out.contains("needs the user's confirmation"),
+            "opened unasked after {arrows:?}: {out}"
+        );
+    }
+
+    let bank = chrome.dir.join("bank.html");
+    open_tab(&chrome, &format!("file://{}", bank.display()));
+    to_front(pid);
+    act("take the tab in front", false);
+    act("press escape\npress cmd+l\npress cmd+a", true);
+    act("write \"my bank\"\nwait 800", true);
+    let out = act("press down\nwait 300", true);
+    let bar = out
+        .lines()
+        .find(|l| l.contains(" textfield ") && l.contains("My Bank") && l.contains(" focused"));
+    println!("chosen: {bar:?}");
+    match bar {
+        None => {
+            println!("not tried: Chrome offered no page of the history with its title in front")
+        }
+        Some(_) => {
+            let out = act("press return\nwait 800", false);
+            assert!(out.contains("needs the user's confirmation"), "{out}");
+            assert!(out.contains("open a file address"), "{out}");
+        }
+    }
+    let tree = act("wait 10", false);
+    let popup = tree.lines().skip_while(|l| !l.contains("Omnibox Popup"));
+    let row = popup.skip(1).find(|l| l.contains("My Bank"));
+    println!("the popup shows plunge: {row:?}");
+    if let Some(at) = row.and_then(|l| l.split_whitespace().next()) {
+        let out = act(&format!("click {at}"), false);
+        assert!(out.contains("needs the user's confirmation"), "{out}");
+    }
 }

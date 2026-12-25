@@ -2,6 +2,7 @@ use crate::address;
 use crate::apps;
 use crate::ax::{self, App, Node, Sel, Snapshot, Want};
 use crate::cf::{self, Cf};
+use crate::grant;
 use crate::guard;
 use crate::hud::{self, Answer};
 use crate::human;
@@ -10,13 +11,20 @@ use crate::keys;
 use crate::model::{Model, Reply};
 use crate::plan::{self, Cmd};
 use crate::risky::{APART, IDENTIFIER};
+use crate::say;
 use crate::secret;
+use crate::sight;
+use crate::strip;
 use crate::sys;
+use crate::tab::{self, Hold, Own, Turn};
+use crate::turns;
 use crate::vision::{self, Shot};
+use crate::visit;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{IsTerminal, Write};
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
@@ -51,6 +59,8 @@ const MAX_SECRETS: usize = 3;
 const PRESS_WAKE: Duration = Duration::from_secs(3);
 const ENABLE_GRACE: Duration = Duration::from_millis(500);
 const PRESS_SETTLE: Duration = Duration::from_millis(1200);
+const THEY_USE_THE_SMALL_WINDOW: &str = "the person is using the small window that plunge's page opened, such as a login, so nothing was opened; send visit again when they are done";
+const THEY_TYPE_THERE: &str = "the person is typing in plunge's page themselves, such as a login, so it was not left; send visit again when they are done";
 const PAGE_OPENS: Duration = Duration::from_secs(10);
 const LOOKS_FOR_A_PAGE: Duration = Duration::from_millis(300);
 const PAGE_APPEARS: Duration = Duration::from_millis(1500);
@@ -65,12 +75,17 @@ const QUIET: Duration = Duration::from_millis(250);
 const QUIET_MAX: Duration = Duration::from_millis(1500);
 const TEXT_POLL: Duration = Duration::from_millis(25);
 const TEXT_WAIT: usize = 6;
+const STAYS_ALLOWED: Duration = Duration::from_secs(120);
+const UNKNOWN_SITE: &str = "unknown (";
+const TOO_DEEP: &str = "unknown (too deep inside the page)";
+const SLOWEST_PAGE: Duration = Duration::from_millis(2500);
 const TEXT_HOLD: usize = 8;
 const WRITE_WAIT: usize = 60;
 const WRITE_HOLD: usize = 4;
 const UNREADABLE_LENGTH: usize = cf::MAX_CHARS as usize - 10;
 const REFOCUS: Duration = Duration::from_millis(500);
 const FOCUS_MOVES: Duration = Duration::from_millis(600);
+const NO_FILE: [&str; 3] = ["CancelButton", "NewDocumentButton", "OptionsButton"];
 
 pub struct Options {
     pub mode: Mode,
@@ -85,8 +100,10 @@ pub struct Options {
     pub model_host: String,
     pub never: Vec<String>,
     pub asker: String,
+    pub may_go_on: bool,
     pub listening: bool,
     pub only_a_person: fn() -> bool,
+    pub known_agent: fn() -> bool,
 }
 
 impl Options {
@@ -95,6 +112,11 @@ impl Options {
             true => Confirm::Person,
             false => self.confirm,
         }
+    }
+
+    fn offers_to_go_on(&self) -> bool {
+        let trusted = || !(self.only_a_person)() || (self.known_agent)();
+        self.may_go_on && self.confirm() == Confirm::Person && trusted()
     }
 
     fn approved_before(&self) -> bool {
@@ -117,8 +139,10 @@ impl Default for Options {
             model_host: String::new(),
             never: never_words(std::env::var("PLUNGE_NEVER").unwrap_or_default().as_str()),
             asker: "plunge".into(),
+            may_go_on: false,
             listening: false,
             only_a_person: sys::only_a_person_counts,
+            known_agent: sys::started_by_a_known_agent,
         }
     }
 }
@@ -148,6 +172,7 @@ pub struct Report {
     pub exec_ms: f64,
     pub observe_ms: f64,
     pub events: Vec<(f64, String)>,
+    pub moved: bool,
 }
 
 enum Step {
@@ -236,25 +261,31 @@ fn took(entered: &str, got: &str, secure: bool) -> bool {
     }
 }
 
+fn tries(may_come_late: bool, start: Instant) -> usize {
+    match may_come_late && start.elapsed() < SLOWEST_PAGE {
+        true => usize::MAX,
+        false => TEXT_WAIT,
+    }
+}
+
 fn settle_text(
     mut read: impl FnMut() -> String,
     fits: impl Fn(&str) -> bool,
-    mut pause: impl FnMut(),
-    wait: usize,
+    mut goes_on: impl FnMut() -> bool,
+    waits: impl Fn(&str) -> usize,
     hold: usize,
 ) -> Result<(), String> {
     let mut last = read();
     let mut tries = 0;
     while !fits(&last) {
-        if tries >= wait {
+        if tries >= waits(&last) || !goes_on() {
             return Err(last);
         }
         tries += 1;
-        pause();
         last = read();
     }
     (0..hold).try_for_each(|_| {
-        pause();
+        goes_on();
         let now = read();
         fits(&now).then_some(()).ok_or(now)
     })
@@ -332,7 +363,7 @@ const FIND: u16 = 3;
 const SHOWN_PART: usize = 900;
 const AT_FIRST_SIGHT: usize = 300;
 const NOT_SEEN_BEFORE: &str = "plunge cannot see what was typed there before.";
-const LONGEST_LINE: usize = 8_000;
+pub const LONGEST_LINE: usize = 8_000;
 
 fn looks_like_account(label: &str, purpose: &str) -> bool {
     let text = format!("{label} {purpose}").to_lowercase();
@@ -422,6 +453,43 @@ pub struct Vault {
     raws: Vec<Zeroizing<String>>,
     shorts: Vec<Zeroizing<String>>,
     pending: Vec<Pending>,
+    not_used: Vec<Kept>,
+}
+
+struct Kept {
+    pid: i32,
+    about: Option<Cf>,
+    exactly: String,
+    answer: Answer,
+    stops: u64,
+    at: Instant,
+    is_a_visit: bool,
+    opens_a_window: bool,
+}
+
+impl Kept {
+    fn still_counts(&self) -> bool {
+        let stays = match self.is_a_visit {
+            true => grant::UNUSED_AT_MOST,
+            false => STAYS_ALLOWED,
+        };
+        self.stops == Kept::stops_for(self.is_a_visit) && self.at.elapsed() < stays
+    }
+
+    fn stops_for(a_visit: bool) -> u64 {
+        match a_visit {
+            true => grant::times_ended(),
+            false => hud::stops(),
+        }
+    }
+
+    fn is_about(&self, el: Option<&Cf>) -> bool {
+        match (&self.about, el) {
+            (Some(a), Some(b)) => cf::same(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
 }
 
 pub type Hidden = Rc<RefCell<Vault>>;
@@ -811,6 +879,17 @@ struct TaskState {
     unlocked: Vec<(String, String, Retained<AnyObject>)>,
     secret_filled: bool,
     asked: Duration,
+    not_asked: bool,
+    answered: Option<Kept>,
+    acted: bool,
+    given_there: Option<Vec<String>>,
+    has_moved: bool,
+    focus_unseen: bool,
+    sent: Option<Sent>,
+}
+
+struct Sent {
+    page: Option<Cf>,
 }
 
 #[derive(Default)]
@@ -857,6 +936,13 @@ struct Question {
     why: Vec<String>,
     for_person: Vec<String>,
     sends: bool,
+    always_asks: bool,
+    goes_to: Vec<String>,
+    is_a_visit: bool,
+    opens_a_window: bool,
+    pastes: Option<isize>,
+    may_be_kept: bool,
+    file: Option<String>,
     calm: bool,
     faces: Vec<Face>,
 }
@@ -869,6 +955,13 @@ impl Question {
             why: Vec::new(),
             for_person: Vec::new(),
             sends: false,
+            always_asks: false,
+            goes_to: Vec::new(),
+            is_a_visit: false,
+            opens_a_window: false,
+            pastes: None,
+            may_be_kept: true,
+            file: None,
             calm: false,
             faces: Vec::new(),
         }
@@ -880,6 +973,11 @@ impl Question {
                 self.why.push(w);
             }
         });
+    }
+
+    fn insists(&mut self, why: Option<String>) {
+        self.always_asks |= why.is_some();
+        self.because(why);
     }
 
     fn sending(&mut self, place: Option<String>) {
@@ -902,13 +1000,15 @@ const MORE_THAN_READ: &str = " [the field holds more than plunge can read; look 
 const JUST_FILLED: &str = "no picture while a password or code that was just filled in is on screen; observe without screenshot";
 const IN_PLAIN_TEXT: &str = "no picture while a password is on screen in plain text; observe without screenshot, or let the page hide it first";
 const NOT_ANSWERING: &str = "no picture: the app does not answer right now, so plunge cannot see whether a password is on screen; observe again";
-const TERMINAL: &str = "a terminal or code editor";
+const TERMINAL: &str = "an app that can run commands";
 const WEB_TERMINAL: &str = "a terminal inside a web page";
 const HOLDS_A_SECRET: &str = "a step on something whose name holds a value the person entered";
 const CHANGES_A_SECRET: &str = "change a field that holds a value the person entered, which can give it away where the page repeats it";
 const HOLDS_THE_PERMISSION: &str = " (here plunge holds the Accessibility permission itself, so any program on this Mac could start it; that is why only a click of the person counts, not --yes or PLUNGE_CONFIRM=caller. For work without a person, start plunge with --here from a program that has the permission)";
 const WHOLE: [&str; 5] = ["window", "webarea", "scroll", "application", "splitgroup"];
 const NOT_ONE_THING: &str = "that is a whole window, page or area, not one thing to press; click the element you mean, or use tap X Y on a screenshot";
+const ANOTHER_TAB: &str =
+    "another tab came to the front meanwhile, so nothing was done there; send this line again";
 const COVERED: &str = "something else covers that element on screen, so nothing was clicked";
 const IT_WENT_BACK: &str = "It went to the back while plunge waited; observe and try again.";
 const ONLY_THE_MOUSE: &str = "Nothing there can be pressed by name, and plunge does not take the mouse from the person; look for a button, link or menu item that does the same.";
@@ -947,7 +1047,7 @@ impl Exec<'_> {
             return Err("stopped by the user".into());
         }
         if hud::stopped() {
-            return Err("stopped: the person pressed Escape twice".into());
+            return Err(hud::who_stopped());
         }
         Ok(())
     }
@@ -971,20 +1071,27 @@ impl Exec<'_> {
         self.vault.borrow().scrub(&self.app.snapshot())
     }
 
-    fn site(&self) -> Option<String> {
-        let page = self.seen.page_node()?;
-        self.app
-            .page_url(&page.el)
-            .and_then(|u| guard::url_site(&u))
+    fn address_shown(&self) -> Option<String> {
+        let shown = |h: Hold| match tab::is_still_there(self.app) {
+            true => strip::look(h.window()).page.unwrap_or(h.page().clone()),
+            false => h.page().clone(),
+        };
+        let held = self.app.holds().map(shown);
+        let page = held.or_else(|| self.seen.page_node().map(|p| p.el.clone()))?;
+        self.app.page_url(&page)
     }
 
     fn resolve(&self, sel: &Sel, want: Want) -> Result<Node, String> {
         if let Sel::Index(_) = sel {
-            return self
-                .seen
-                .find(sel, want)
-                .cloned()
-                .ok_or(format!("no element {sel} in the tree you saw"));
+            if self.state.borrow().has_moved {
+                return Err("that #N points into the page before visit or close; name the element by its label, or observe".into());
+            }
+            let node = self.seen.find(sel, want).cloned();
+            let node = node.ok_or(format!("no element {sel} in the tree you saw"))?;
+            return match self.is_in_another_window(&node) {
+                false => Ok(node),
+                true => Err("that #N is not in the page plunge holds, so nothing was done; observe and use its new number".into()),
+            };
         }
         let start = Instant::now();
         let mut previous: Option<(String, String)> = None;
@@ -1007,13 +1114,19 @@ impl Exec<'_> {
             if let Some(node) = hit {
                 let key = (node.role.clone(), node.label.clone());
                 if !matches!(sel, Sel::New(_)) || previous.as_ref() == Some(&key) {
-                    return Ok(node.clone());
+                    return match tab::is_still_there(self.app) {
+                        true => Ok(node.clone()),
+                        false => Err(ANOTHER_TAB.into()),
+                    };
                 }
                 previous = Some(key);
             }
             if start.elapsed() > self.opts.target_timeout {
                 if ax::screen_locked() {
                     return Err(ax::LOCKED.into());
+                }
+                if !tab::is_still_there(self.app) {
+                    return Err(ANOTHER_TAB.into());
                 }
                 return Err(format!(
                     "no {sel} on screen within {} ms; observe again and use its #N",
@@ -1025,24 +1138,22 @@ impl Exec<'_> {
     }
 
     fn site_at(&self, at: &Cf) -> Option<String> {
-        let url = self.app.web_url(at)?;
-        let site = |u: Option<&str>| u.and_then(guard::url_site).map(|h| guard::show_host(&h));
-        let own = site(url.as_deref()).unwrap_or_else(|| {
-            let shown = url.as_deref().unwrap_or("no address");
-            format!("unknown ({})", guard::clean(shown, 40))
-        });
-        let top = site(self.app.top_page_url(at).as_deref()).filter(|t| *t != own);
-        Some(match top {
-            Some(top) => format!("{own}, inside a frame on {top}"),
-            None => own,
-        })
+        match self.app.pages_around(at) {
+            Some(pages) => site_of(&pages),
+            None => Some(TOO_DEEP.into()),
+        }
+    }
+
+    fn site_near(&self, el: Option<&Cf>) -> Option<String> {
+        let held = || self.app.holds().and_then(|h| self.site_at(h.page()));
+        let focused = || self.app.focused_element().and_then(|f| self.site_at(&f));
+        el.and_then(|e| self.site_at(e))
+            .or_else(held)
+            .or_else(focused)
     }
 
     fn where_is(&self, el: Option<&Cf>) -> Option<String> {
-        if let Some(site) = el.and_then(|e| self.site_at(e)) {
-            return Some(site);
-        }
-        if let Some(site) = self.app.focused_element().and_then(|f| self.site_at(&f)) {
+        if let Some(site) = self.site_near(el) {
             return Some(site);
         }
         let mut open: Vec<String> = Vec::new();
@@ -1064,21 +1175,24 @@ impl Exec<'_> {
             return Ok(());
         }
         self.approve(q)?;
-        if self.opts.confirm() != Confirm::Caller {
+        if self.opts.confirm() != Confirm::Caller && !self.state.borrow().not_asked {
             self.app.just_fronted();
         }
         if q.sends {
             let page = q.about.as_ref().and_then(|e| self.app.page_root(e));
-            let mut vault = self.vault.borrow_mut();
-            vault.pending.retain(|p| {
-                p.pid != self.app.pid
-                    || match (&p.page, &page) {
-                        (Some(a), Some(b)) => !cf::same(a, b),
-                        _ => false,
-                    }
-            });
+            self.state.borrow_mut().sent = Some(Sent { page });
         }
         self.still(q)
+    }
+
+    fn nothing_pending(&self, page: Option<&Cf>) {
+        self.vault.borrow_mut().pending.retain(|p| {
+            p.pid != self.app.pid
+                || match (&p.page, page) {
+                    (Some(a), Some(b)) => !cf::same(a, b),
+                    _ => false,
+                }
+        });
     }
 
     fn approve(&self, q: &Question) -> Result<(), String> {
@@ -1086,48 +1200,69 @@ impl Exec<'_> {
             return Ok(());
         }
         let why = q.why.join(" and ");
-        let signed = self
-            .app
-            .signer()
-            .map_or("signature not verified".to_string(), |s| {
-                format!("signed by {s}")
-            });
-        let asker = guard::clean(&self.opts.asker, 40);
+        let places = self.places(q);
+        let goes_on = self.place_to_go_on(q, &places);
+        let known_as = match q.is_a_visit {
+            true => format!("open {}", places.join(", ")),
+            false => why.clone(),
+        };
+        let refused = || refusals().is_some_and(|r| refused_just_now(&r, self.app.pid, &known_as));
+        let shows_it = || hud::is_there(self.until);
+        let covered =
+            || !denied_before(self.app.pid, &known_as) && grant::covers(self.app, &places);
+        if goes_on.is_some() && !refused() && covered() && shows_it() {
+            self.state.borrow_mut().not_asked = true;
+            return self.check_time();
+        }
+        let exactly = self.exactly(q, &why, &places);
+        if let Some(kept) = self.was_answered_but_not_done(q, &exactly) {
+            if kept.answer == Answer::GoOn && goes_on.is_some() {
+                self.let_it_go_on(q, places);
+            }
+            self.state.borrow_mut().answered = Some(kept);
+            return self.check_time();
+        }
+        self.forget_older_answers(&exactly);
+        let signed = say::signed(self.app.signer().as_deref());
+        let asker = self.asker();
         let name = guard::clean(&ax::display_name(&self.app.path), 60);
-        let title = format!("Allow this in {name}?");
-        let mut lines = vec![match asker == "plunge" {
-            true => format!("plunge wants to {why}."),
-            false => format!("{asker} wants plunge to {why}."),
-        }];
-        if let Some(site) = self.where_is(q.about.as_ref()) {
-            lines.push(format!("Site: {site}"));
-        }
+        let title = say::title(&name);
+        let mut lines = vec![say::wants(&asker, &q.why)];
+        let site = match places.is_empty() {
+            true => self.where_is(q.about.as_ref()),
+            false => Some(places.join(", ")),
+        };
+        lines.push(match self.dialog_around(q) {
+            Some(words) => say::line("Window", &words),
+            None => site.map_or(String::new(), |s| say::line("Site", &s)),
+        });
+        lines.retain(|l| !l.is_empty());
         if !self.task.trim().is_empty() {
-            lines.push(format!("Task: {}", guard::clean(self.task, 200)));
+            lines.push(say::line("Task", &guard::clean(self.task, 200)));
         }
-        lines.extend(q.for_person.iter().cloned());
-        lines.push(format!(
-            "App: {} ({signed})",
-            sys::bundle_of(&self.app.path)
-        ));
+        lines.extend(q.for_person.iter().map(|l| say::beside_the_question(l)));
+        let bundle = sys::bundle_of(&self.app.path);
+        lines.push(say::line("App", &format!("{bundle} ({signed})")));
         let lines: Vec<String> = lines
             .iter()
             .map(|l| guard::clean(l, LONGEST_LINE))
             .collect();
-        let dialog = || match secret::confirm("risky-step", &lines, self.left()) {
-            true => Answer::Allowed,
-            false => Answer::Denied,
-        };
+        let dialog = || secret::confirm("risky-step", &lines, self.left());
+        let go_on = goes_on
+            .as_ref()
+            .map(|place| say::going_on(place, &asker, &name));
         let shown_on_screen = self.opts.confirm() == Confirm::Person;
         if let Some(rest) = refusals()
             .filter(|_| shown_on_screen)
-            .and_then(|past| rest_after_refusal(&past, self.app.pid, &why))
+            .and_then(|past| rest_after_refusal(&past, self.app.pid, &known_as))
         {
             return Err(format!(
                 "not asked: the person at this Mac said no a moment ago; talk to them first, and send this again after {} s only if they want it",
                 rest.as_secs() + 1
             ));
         }
+        let comes_back_by_itself = self.app.holds().is_some_and(|h| h.own().is_some());
+        let turn = comes_back_by_itself.then(turns::set_aside).flatten();
         let start = Instant::now();
         let answer = match self.opts.confirm() {
             Confirm::Tty => {
@@ -1144,20 +1279,45 @@ impl Exec<'_> {
             }
             Confirm::Caller => Answer::Denied,
             Confirm::Person if sys::dev_hook("PLUNGE_CONFIRM_CMD").is_some() => dialog(),
-            Confirm::Person => hud::confirm(&title, &lines.join("\n"), self.until)?,
+            Confirm::Person => {
+                let buttons =
+                    say::buttons(goes_on.as_ref().unwrap_or(&say::Place::App(String::new())));
+                let words = lines.join("\n");
+                let answer = hud::confirm(&title, &words, go_on.as_deref(), &buttons, self.until)?;
+                hud::sign_again();
+                answer
+            }
         };
         self.state.borrow_mut().asked += start.elapsed();
         self.check_stop()?;
         if let Some(mut past) = refusals().filter(|_| shown_on_screen && answer == Answer::Denied) {
-            past.push((self.app.pid, why.clone(), Instant::now()));
+            past.push((self.app.pid, known_as.clone(), Instant::now()));
         }
-        let vault = self.vault.borrow();
-        let why = match q.faces.iter().any(|f| vault.gives_away(&f.names)) {
-            true => HOLDS_A_SECRET.to_string(),
-            false => guard::clean(&vault.scrub_text(&why), 160),
-        };
+        if shown_on_screen {
+            note_whether_denied(self.app.pid, &known_as, answer);
+        }
+        let why = self.said_openly(q, &why);
         match answer {
-            Answer::Allowed => self.check_time(),
+            Answer::Allowed | Answer::GoOn => {
+                tab::they_use_this_page(self.app);
+                if answer == Answer::GoOn && goes_on.is_some() {
+                    self.let_it_go_on(q, places);
+                }
+                if q.may_be_kept {
+                    self.state.borrow_mut().answered = Some(Kept {
+                        pid: self.app.pid,
+                        about: q.about.clone(),
+                        exactly,
+                        answer,
+                        stops: Kept::stops_for(q.is_a_visit),
+                        at: Instant::now(),
+                        is_a_visit: q.is_a_visit,
+                        opens_a_window: q.opens_a_window,
+                    });
+                }
+                self.takes_its_turn_again(turn, q)?;
+                self.check_time()
+            }
             Answer::Silent => Err(format!(
                 "not done: plunge asked the person at this Mac to allow this step ({why}), and nobody answered within {} s{}{}",
                 start.elapsed().as_secs(),
@@ -1181,6 +1341,239 @@ impl Exec<'_> {
         }
     }
 
+    fn takes_its_turn_again(&self, browser: Option<i32>, q: &Question) -> Result<(), String> {
+        let Some(browser) = browser else {
+            return Ok(());
+        };
+        let place = self.app.holds().filter(|_| q.about.is_none());
+        let until = self.until.min(Instant::now() + tab::WAITS_FOR_THE_PERSON);
+        turns::hold(browser, until)?;
+        tab::is_sure_in_this_turn(self.app)?;
+        let is_the_place = |was: Hold| self.app.holds().is_some_and(|now| was.is_the_tab_of(&now));
+        match place.is_none_or(is_the_place) {
+            true => Ok(()),
+            false => Err(ANOTHER_TAB.into()),
+        }
+    }
+
+    fn dialog_around(&self, q: &Question) -> Option<String> {
+        const WORDS_AT_MOST: usize = 300;
+        let el = q.about.as_ref().filter(|_| q.goes_to.is_empty())?;
+        let window = ax::window_around(el).filter(|_| self.is_a_control_of_the_browser(el))?;
+        let held = self.app.holds()?;
+        let words = || guard::on_one_line(&ax::words_in(&window), WORDS_AT_MOST);
+        (!cf::same(&window, held.window())).then(words)
+    }
+
+    fn still_asks(&self, q: &Question) -> bool {
+        q.always_asks
+            || self.protector().is_some()
+            || self.runs_commands(q.about.as_ref()).is_some()
+            || q.file.is_none() && self.picks_a_file_by_hand(q.about.as_ref())
+    }
+
+    fn places(&self, q: &Question) -> Vec<String> {
+        let is_a_browser = guard::browser(&self.app.path);
+        let is_a_suggestion = |el: &Cf| {
+            let page = self.app.page_url(el).filter(|_| !q.goes_to.is_empty());
+            page.is_some_and(|url| guard::list_under_the_address_bar(&url))
+        };
+        let touched = q.about.iter().chain(q.faces.iter().map(|f| &f.el));
+        let touched: Vec<&Cf> = touched.filter(|el| !is_a_suggestion(el)).collect();
+        let mut all = q.goes_to.clone();
+        for site in touched.iter().filter_map(|el| self.site_at(el)) {
+            if !all.contains(&site) {
+                all.push(site);
+            }
+        }
+        if all.is_empty() && (is_a_browser || touched.is_empty()) {
+            all.extend(self.site_near(None));
+        }
+        if !is_a_browser {
+            all.retain(|site| !is_the_app_itself(site));
+        }
+        all
+    }
+
+    fn is_in_another_window(&self, node: &Node) -> bool {
+        let held = self.app.holds().and_then(|h| ax::window_id(h.window()));
+        let own = ax::window_id(&node.el);
+        let in_a_tab = || {
+            let page = self.app.top_page_url(&node.el);
+            page.is_some_and(|url| guard::page_in_a_tab(&url))
+        };
+        node.in_web && held.is_some() && own.is_some() && held != own && in_a_tab()
+    }
+
+    fn is_in_the_held_page(&self, el: &Cf) -> bool {
+        let same_window = self.app.holds().is_some_and(|h| {
+            let window = ax::window_id(h.window());
+            window.is_some() && ax::window_id(el) == window
+        });
+        let page = self.app.top_page_url(el);
+        let in_a_tab = page.is_some_and(|url| guard::page_in_a_tab(&url));
+        let the_page = |h: Hold| {
+            let alone = !strip::look(h.window()).shows_more_than_one_page();
+            alone
+                || self
+                    .app
+                    .page_root(el)
+                    .is_some_and(|p| cf::same(&p, h.page()))
+        };
+        same_window && in_a_tab && self.app.holds().is_some_and(the_page)
+    }
+
+    fn place_to_go_on(&self, q: &Question, places: &[String]) -> Option<say::Place> {
+        if !self.opts.offers_to_go_on() || self.still_asks(q) {
+            return None;
+        }
+        let in_the_page = || {
+            q.about
+                .as_ref()
+                .is_some_and(|el| self.is_in_the_held_page(el))
+        };
+        if !places.iter().all(|p| can_carry_a_permission(p)) {
+            return None;
+        }
+        let sites = places.join(", ");
+        let named = || match q.is_a_visit {
+            _ if places.is_empty() => None,
+            true => Some(say::Place::NewTab(sites.clone())),
+            false => Some(say::Place::Tab(sites.clone())),
+        };
+        match guard::browser(&self.app.path) {
+            false => Some(say::Place::App(sites.clone())),
+            true if !q.is_a_visit && self.app.holds().is_none() => None,
+            true if !q.goes_to.is_empty() || q.file.is_some() || in_the_page() => named(),
+            true => None,
+        }
+    }
+
+    fn exactly(&self, q: &Question, why: &str, places: &[String]) -> String {
+        if q.is_a_visit {
+            return q.for_person.join("\n");
+        }
+        let faces = q.faces.iter().map(|f| format!("{} {}", f.role, f.names));
+        let held = self.app.holds();
+        let tab = held.as_ref().and_then(|h| h.tab().map(cf::hash));
+        let page = held.as_ref().and_then(|h| self.app.page_url(h.page()));
+        let window = held.map(|h| h.window().clone());
+        let window = window.or_else(|| ax::window_in_use(self.app.pid));
+        let window = window.and_then(|w| ax::window_id(&w));
+        let around = format!("{window:?} {tab:?} {page:?} {:?}", q.pastes);
+        [why.to_string(), around]
+            .into_iter()
+            .chain(places.iter().cloned())
+            .chain(q.for_person.iter().cloned())
+            .chain(faces)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn was_answered_but_not_done(&self, q: &Question, exactly: &str) -> Option<Kept> {
+        let kept = &mut self.vault.borrow_mut().not_used;
+        kept.retain(Kept::still_counts);
+        let was_told = |k: &Kept| k.opens_a_window || !q.opens_a_window;
+        let same_step =
+            |k: &Kept| k.exactly == exactly && was_told(k) && k.is_about(q.about.as_ref());
+        let is_it = |k: &Kept| k.pid == self.app.pid && same_step(k);
+        kept.iter().position(is_it).map(|at| kept.remove(at))
+    }
+
+    fn forget_older_answers(&self, exactly: &str) {
+        let kept = &mut self.vault.borrow_mut().not_used;
+        kept.retain(|k| k.pid != self.app.pid || k.exactly != exactly);
+    }
+
+    fn keep_what_was_answered(&self, failed: bool, acted: bool) {
+        let answered = self.state.borrow_mut().answered.take();
+        let kept = &mut self.vault.borrow_mut().not_used;
+        kept.retain(|k| k.is_a_visit || !acted || k.pid != self.app.pid);
+        kept.extend(answered.filter(|_| failed && !acted));
+    }
+
+    fn leaves_the_page(&self) {
+        let kept = &mut self.vault.borrow_mut().not_used;
+        kept.retain(|k| k.is_a_visit || k.pid != self.app.pid);
+    }
+
+    fn let_it_go_on(&self, q: &Question, places: Vec<String>) {
+        match q.is_a_visit {
+            true => self.state.borrow_mut().given_there = Some(places),
+            false => grant::give(self.app, places),
+        }
+    }
+
+    fn asker(&self) -> String {
+        let named = guard::clean(&self.opts.asker, 40);
+        match (self.opts.only_a_person)() && !(self.opts.known_agent)() {
+            true => say::calls_itself(&named, sys::starter().as_deref()),
+            false => named,
+        }
+    }
+
+    fn touches(&self) {
+        self.state.borrow_mut().acted = true;
+    }
+
+    fn presses(&self) {
+        self.touches();
+        tab::presses_now(self.app.pid);
+    }
+
+    fn presses_if(&self, all_is_as_before: bool) -> bool {
+        if all_is_as_before {
+            self.presses();
+        }
+        all_is_as_before
+    }
+
+    fn note_who_may_ask_for_a_file(&self, el: Option<&Cf>) {
+        if guard::browser(&self.app.path) && self.app.file_panel().is_none() {
+            *self.app.file_asked_by.borrow_mut() = el.and_then(|e| self.site_at(e));
+        }
+    }
+
+    fn who_asked_for_a_file(&self) -> Option<String> {
+        let noted = self.app.file_asked_by.borrow().clone();
+        let page = self.app.holds().and_then(|h| self.site_at(h.page()));
+        noted.filter(|site| page.is_some_and(|page| is_on_the_page(site, &page)))
+    }
+
+    fn closes_a_tab_of_theirs(&self, el: &Cf, role: &str) -> Option<String> {
+        if role != "button" || !guard::browser(&self.app.path) {
+            return None;
+        }
+        let tab = ax::tab_around(el).filter(|_| self.app.web_url(el).is_none())?;
+        let closes = strip::close_button(&tab).is_some_and(|b| cf::same(&b, el));
+        let visited = self
+            .app
+            .opened
+            .borrow()
+            .iter()
+            .any(|o| o.is_on_the_tab(&tab));
+        let held = self.app.holds().filter(|h| h.is_on_the_tab(&tab));
+        let own = visited || held.is_some_and(|h| h.came_from_a_press_of_plunge());
+        (closes && !own).then(|| guard::clean(&self.app.name_of(&tab), 60))
+    }
+
+    fn chooses_no_file(&self, el: &Cf) -> bool {
+        NO_FILE.contains(&self.app.texts(el)[2].as_str())
+    }
+
+    fn picks_a_file_by_hand(&self, el: Option<&Cf>) -> bool {
+        el.is_none_or(|e| self.app.web_url(e).is_none())
+            && (self.app.file_panel().is_some() || self.app.in_a_file_window(el))
+    }
+
+    fn said_openly(&self, q: &Question, why: &str) -> String {
+        let vault = self.vault.borrow();
+        match q.faces.iter().any(|f| vault.gives_away(&f.names)) {
+            true => HOLDS_A_SECRET.to_string(),
+            false => guard::clean(&vault.scrub_text(why), 160),
+        }
+    }
+
     fn face(&self, el: &Cf) -> Face {
         let role = self.app.fresh_role(el);
         let editable = ax::editable(&role);
@@ -1200,6 +1593,16 @@ impl Exec<'_> {
     }
 
     fn still(&self, q: &Question) -> Result<(), String> {
+        self.check_stop()?;
+        if self.state.borrow().not_asked && !grant::covers(self.app, &self.places(q)) {
+            return Err("the person no longer lets plunge go on here without asking, so nothing was done; observe, and send this line again only if it is still needed (plunge then asks them)".into());
+        }
+        if q.pastes.is_some_and(|at| at != crate::clipboard::changes()) {
+            return Err("the clipboard changed while plunge waited, so nothing was pasted; send this line again".into());
+        }
+        if !q.is_a_visit && !tab::is_still_there(self.app) {
+            return Err(ANOTHER_TAB.into());
+        }
         if q.calm && !self.nothing_can_go_wrong() {
             return Err("a dialog or menu opened while plunge waited, so nothing was done; observe and try again".into());
         }
@@ -1222,6 +1625,9 @@ impl Exec<'_> {
 
     fn press_reason(&self, el: &Cf, role: &str, known: &str) -> Option<String> {
         let calm = || ax::pressable(role) && self.app.can_press(el) && self.nothing_can_go_wrong();
+        if let Some(title) = self.closes_a_tab_of_theirs(el, role) {
+            return Some(format!("close the tab {title:?}"));
+        }
         if ax::editable(role) || matches!(role, "webarea" | "window") || calm() {
             return None;
         }
@@ -1262,6 +1668,11 @@ impl Exec<'_> {
             why.push(format!(
                 "press {shown:?} in the dialog where a page asks for a file"
             ));
+        } else if role == "button"
+            && self.app.in_a_file_window(Some(el))
+            && !self.chooses_no_file(el)
+        {
+            why.push(format!("press {shown:?} in a file dialog"));
         }
         (!why.is_empty()).then(|| why.join(" and "))
     }
@@ -1333,7 +1744,14 @@ impl Exec<'_> {
 
     fn outcome(&self, result: &Result<Step, String>) -> String {
         let asked = std::mem::take(&mut self.state.borrow_mut().asked);
+        let not_asked = std::mem::take(&mut self.state.borrow_mut().not_asked);
+        let unseen = std::mem::take(&mut self.state.borrow_mut().focus_unseen);
         match result {
+            Ok(_) if not_asked => "ok (not asked: the person lets you go on here)".into(),
+            Ok(_) if unseen => {
+                "ok (in the back, so the field may not have the keyboard; look before you go on)"
+                    .into()
+            }
             Ok(_) if asked > Duration::from_millis(100) => format!(
                 "ok (the person allowed it after {:.1} s)",
                 asked.as_secs_f64()
@@ -1365,7 +1783,7 @@ impl Exec<'_> {
 
     fn destination(&self, text: &str) -> Option<String> {
         let target = guard::url_target(text)?;
-        if !matches!(target.scheme.as_str(), "" | "http" | "https") {
+        if !target.on_the_web() {
             let scheme = guard::clean(&target.scheme, 20);
             return Some(format!("open a {scheme} address"));
         }
@@ -1374,13 +1792,38 @@ impl Exec<'_> {
         }
         let host = target.host.clone()?;
         let site = target.site().unwrap_or_else(|| host.clone());
-        let known = guard::host_allowed(&site, self.task, self.site().as_deref())
-            || guard::host_allowed(&host, self.task, None);
-        let shown = guard::show_host(&site);
+        let here = self.address_shown();
+        let on_screen = here.as_deref().and_then(guard::url_site);
+        let shown = guard::named_site(text).unwrap_or_else(|| guard::show_host(&site));
+        let was_protected = here.is_some_and(|u| u.starts_with("https:"));
+        let known = !(was_protected && shown.starts_with("http://"))
+            && (guard::host_allowed(&site, self.task, on_screen.as_deref())
+                || guard::host_allowed(&host, self.task, None));
         (!known).then(|| match self.task.trim().is_empty() {
             true => format!("open {shown}, another site than the one on screen"),
             false => format!("open {shown}, a site the task did not name"),
         })
+    }
+
+    fn goes_to(&self, q: &mut Question, text: &str) {
+        q.always_asks |= guard::leaves_the_web(text);
+        let why = self.destination(text);
+        if why.is_some() {
+            let hidden = guard::url_target(text).is_none_or(|t| t.userinfo);
+            let site = guard::named_site(text).filter(|_| !hidden);
+            q.always_asks |= site.is_none();
+            q.goes_to.extend(site);
+        }
+        q.because(why);
+    }
+
+    fn goes_to_what_the_bar_shows(&self, q: &mut Question, value: &str) {
+        for address in guard::addresses_in_a_suggestion(value) {
+            self.goes_to(q, address);
+        }
+        if !guard::is_named_as_a_search(value) {
+            self.goes_to(q, value);
+        }
     }
 
     fn click(&self, sel: &Sel) -> Result<Step, String> {
@@ -1418,36 +1861,104 @@ impl Exec<'_> {
         if could_send(&node.role) {
             q.sending(self.pending_for(Some(&node.el)));
         }
-        let could_be_suggestion = guard::browser(&self.app.path)
-            && !node.in_web
-            && !matches!(node.role.as_str(), "button" | "radio")
-            && !self.in_file_dialog(Some(&node.el));
-        let address_bar = self
-            .app
-            .focused_element()
-            .filter(|_| could_be_suggestion)
-            .filter(|f| ax::editable(&self.app.fresh_role(f)) && self.app.web_url(f).is_none());
-        if let Some(bar) = address_bar {
-            q.because(
-                self.destination(&self.app.name_of(&node.el))
-                    .or_else(|| self.destination(&node.label)),
-            );
-            q.because(self.destination(&self.app.value_text(&bar)));
-        }
+        self.judge_a_suggestion(&mut q, &node.el, &node.role, node.in_web, &node.label);
         let known = format!("{}{APART}{IDENTIFIER}{}", node.label, node.ident);
         if guard::terminal(&self.app.path) && !ax::editable(&node.role) {
             q.because([format!(
-                "press {:?} in a terminal or code editor",
+                "press {:?} in {TERMINAL}",
                 guard::dialog_label(&known, "")
             )]);
         }
-        q.because(self.press_reason(&node.el, &node.role, known.trim()));
+        let reason = self.press_reason(&node.el, &node.role, known.trim());
+        q.always_asks |= reason.is_some() && self.is_a_control_of_the_browser(&node.el);
+        q.because(reason);
+        let picks_a_tab = self.picks_a_tab(&node.role, node.in_web);
+        q.insists(
+            picks_a_tab
+                .then(|| self.leaves_their_tab(&node.label))
+                .flatten(),
+        );
+        let switches = self.switches_the_desktop(&node.el, node.in_web);
+        q.insists(switches.clone());
         let how = match self.takes_a_press(&node)? {
             true => How::ByName(self.judge_the_middle(&node, &mut q)?),
             false => How::ByMouse(self.judge_the_mouse(&node, &mut q)?),
         };
         self.ask(&q)?;
-        self.press_node(&node, &q, &how)
+        self.note_who_may_ask_for_a_file(Some(&node.el));
+        if switches.is_some() {
+            keeper::let_come_forward(self.app.pid);
+        }
+        let done = match self.press_node(&node, &q, &how) {
+            Err(e) if e.starts_with("pressed ") && tab::opened_a_popup(self.app) => Step::Continue,
+            pressed => pressed?,
+        };
+        self.note_the_pressed_tab(picks_a_tab.then_some(&node.el));
+        Ok(done)
+    }
+
+    fn picks_a_tab(&self, role: &str, in_web: bool) -> bool {
+        role == "radio" && !in_web && guard::browser(&self.app.path)
+    }
+
+    fn leaves_their_tab(&self, label: &str) -> Option<String> {
+        let is_used = |h: Hold| {
+            let there = tab::the_person_is_in(self.app.pid, Some(h.window()));
+            there || tab::they_fetch_something_for(&h)
+        };
+        let title = guard::clean(label, 60);
+        let leaves = self.app.holds().is_some_and(is_used);
+        leaves.then(|| format!("go to the tab {title:?} in the window you are using"))
+    }
+
+    fn note_the_pressed_tab(&self, tab: Option<&Cf>) {
+        let another = tab.filter(|_| !tab::is_still_there(self.app));
+        *self.app.pressed_tab.borrow_mut() = another.cloned();
+    }
+
+    fn is_a_control_of_the_browser(&self, el: &Cf) -> bool {
+        guard::browser(&self.app.path) && self.app.web_url(el).is_none()
+    }
+
+    fn comes_forward_by_itself(&self, in_web: bool) -> bool {
+        !in_web && guard::browser(&self.app.path) && !self.app.frontmost()
+    }
+
+    fn may_give_it_the_focus(&self, in_web: bool) -> bool {
+        let over_their_window = self.app.frontmost() && !tab::is_in_front(self.app);
+        !over_their_window && !self.comes_forward_by_itself(in_web)
+    }
+
+    fn switches_the_desktop(&self, el: &Cf, in_web: bool) -> Option<String> {
+        let name = guard::clean(&ax::display_name(&self.app.path), 60);
+        (self.comes_forward_by_itself(in_web) && !self.app.is_on_this_desktop(el)).then(|| {
+            format!("switch your screen to the desktop where {name} is, because {name} comes forward by itself when this is pressed")
+        })
+    }
+
+    fn judge_a_suggestion(&self, q: &mut Question, el: &Cf, role: &str, in_web: bool, label: &str) {
+        let own_page = || {
+            let page = self.app.page_url(el);
+            page.is_some_and(|url| guard::list_under_the_address_bar(&url))
+        };
+        let could_be_one = guard::browser(&self.app.path)
+            && !matches!(role, "button" | "radio")
+            && (!in_web || own_page())
+            && !self.in_file_dialog(Some(el));
+        let address_bar = self
+            .app
+            .focused_element()
+            .filter(|_| could_be_one)
+            .filter(|f| ax::editable(&self.app.fresh_role(f)) && self.app.web_url(f).is_none());
+        if let Some(bar) = address_bar {
+            let name = self.app.name_of(el);
+            let suggested = match self.destination(&name) {
+                Some(_) => &name,
+                None => label,
+            };
+            self.goes_to_what_the_bar_shows(q, suggested);
+            self.goes_to_what_the_bar_shows(q, &self.app.value_text(&bar));
+        }
     }
 
     fn takes_a_press(&self, node: &Node) -> Result<bool, String> {
@@ -1582,7 +2093,7 @@ impl Exec<'_> {
             format!("press {shown:?}, {what}; another line says {w:?} and plunge can only guess where each line is")
         }));
         if guard::terminal(&self.app.path) {
-            q.because([format!("press {shown:?} in a terminal or code editor")]);
+            q.because([format!("press {shown:?} in {TERMINAL}")]);
         }
         if q.why.is_empty() {
             q.because(self.press_reason(&node.el, &node.role, ""));
@@ -1609,8 +2120,10 @@ impl Exec<'_> {
         if !self.app.hits(point, &node.el) {
             return Err(COVERED.into());
         }
+        self.note_who_may_ask_for_a_file(Some(&node.el));
         vision::click_in(self.app.pid, point, self.until, || {
-            self.still_inside(&node.el, point, &inside) && self.still(&q).is_ok()
+            let same = self.still_inside(&node.el, point, &inside) && self.still(&q).is_ok();
+            self.presses_if(same)
         })?;
         match before {
             Some((base, ticking)) => self.page_changed(
@@ -1730,6 +2243,7 @@ impl Exec<'_> {
                 if !middle.as_ref().is_none_or(same) {
                     return Err("what lies in the middle of that changed while plunge waited, so nothing was done; observe and try again".into());
                 }
+                self.presses();
                 self.app.perform(&node.el, "AXPress")?;
             }
             How::ByMouse(inside) => {
@@ -1744,7 +2258,8 @@ impl Exec<'_> {
                     );
                 }
                 vision::click_in(self.app.pid, point, self.until, || {
-                    self.still_inside(&node.el, point, inside) && self.still(q).is_ok()
+                    let same = self.still_inside(&node.el, point, inside) && self.still(q).is_ok();
+                    self.presses_if(same)
                 })?;
             }
         }
@@ -1759,7 +2274,14 @@ impl Exec<'_> {
                     marks: &marks,
                 },
             ) {
-                Err(_) if with_focus && self.app.has_focus(&node.el) => Ok(Step::Continue),
+                Err(e) if with_focus && !final_error(&e) => {
+                    let seen = self.app.has_focus(&node.el);
+                    if !seen && tab::is_in_front(self.app) {
+                        return Err(e);
+                    }
+                    self.state.borrow_mut().focus_unseen = !seen;
+                    Ok(Step::Continue)
+                }
                 other => other,
             },
             None => Ok(Step::Continue),
@@ -1852,37 +2374,52 @@ impl Exec<'_> {
                 "that field is secret: use secret SEL \"what it is\" instead of type".into(),
             );
         }
+        let in_the_bar = self.address_like(&node.role, node.in_web);
+        let stays = guard::stays_when_its_address_is_filled_in(&self.app.path);
+        if in_the_bar && stays && text.contains(['\n', '\r']) {
+            return Err("this browser does not go to an address that is filled in with a line break; use visit, or press return while the browser is in front".into());
+        }
         let mut q = Question::about(Some(&node.el));
         if let Some(kind) = self.runs_commands(Some(&node.el)) {
-            q.because([format!("type into {kind}")]);
+            q.insists(Some(format!("type into {kind}")));
             q.for_person.push(format!("Text: “{}”", self.whole(text)?));
         }
         let settings = self.protector().filter(|_| node.role != "searchfield");
         q.because(settings.map(|name| format!("type into {name}")));
-        if self.address_like(&node.role, node.in_web) {
-            q.because(self.destination(text));
+        if in_the_bar {
+            self.goes_to(&mut q, text);
+            q.for_person.push(address_line(text));
         }
-        q.because(self.could_guess(node.in_web));
-        q.because(self.changes_a_secret(Some(&node.el)));
+        q.insists(self.could_guess(node.in_web));
+        q.insists(self.changes_a_secret(Some(&node.el)));
         self.ask(&q)?;
         hud::point(
             self.app.spot(&node.el),
             None,
             &format!("type {}", node.label),
         );
-        self.app.set_text(&node.el, text)?;
+        let before = self.app.value_text(&node.el);
+        let focus = self.may_give_it_the_focus(node.in_web);
+        self.state.borrow_mut().focus_unseen |= !focus;
+        self.touches();
+        self.app.set_text(&node.el, text, focus)?;
+        let start = Instant::now();
+        let waits = |got: &str| tries(node.in_web && got == before, start);
         let hold = match node.in_web {
             true => TEXT_HOLD,
             false => 0,
         };
-        self.settle_field(&node.el, |got| same_text(text, got), TEXT_WAIT, hold)
-            .map_err(|got| {
-                format!(
+        let settled = self.settle_field(&node.el, |got| same_text(text, got), waits, hold);
+        self.note_what_it_holds(Some(&node.el));
+        settled
+            .or_else(|got| {
+                self.check_time()?;
+                Err(format!(
                     "typed {:?} into {:?}, but the field shows {:?}; the page may have reset it. Click the field and use write instead, then check the value",
                     guard::clean(text, 80),
                     guard::clean(&node.label, 60),
                     got
-                )
+                ))
             })
             .map(|_| Step::Continue)
     }
@@ -1893,6 +2430,13 @@ impl Exec<'_> {
             .map(|_| CHANGES_A_SECRET.to_string())
     }
 
+    fn lands_unseen(&self, focus: Option<&Cf>, role: Option<&str>, in_web: bool) -> bool {
+        let in_a_field = role.is_some_and(ax::editable);
+        focus.is_none()
+            || role == Some("window")
+            || guard::browser(&self.app.path) && !in_web && !in_a_field
+    }
+
     fn could_guess(&self, in_web: bool) -> Option<String> {
         let own_field = !in_web && guard::browser(&self.app.path);
         (own_field && self.vault.borrow().on_screen(self.app)).then(|| {
@@ -1900,18 +2444,28 @@ impl Exec<'_> {
         })
     }
 
+    fn may_look_again(&self) -> bool {
+        std::thread::sleep(TEXT_POLL);
+        self.check_time().is_ok()
+    }
+
     fn settle_field(
         &self,
         field: &Cf,
         fits: impl Fn(&str) -> bool,
-        wait: usize,
+        waits: impl Fn(&str) -> usize,
         hold: usize,
     ) -> Result<(), String> {
+        let unseen = self.app.is_unseen(field);
         settle_text(
-            || self.app.value_text(field),
+            || {
+                let news = unseen.then_some(field);
+                news.into_iter().for_each(ax::ask_for_news);
+                self.app.value_text(field)
+            },
             |got| got.chars().count() >= UNREADABLE_LENGTH || fits(got),
-            || std::thread::sleep(TEXT_POLL),
-            wait,
+            || self.may_look_again(),
+            waits,
             hold,
         )
         .map_err(|got| {
@@ -1946,11 +2500,15 @@ impl Exec<'_> {
         let presses = code == keys::RETURN || code == keys::SPACE;
         let role = info.map(|(role, ..)| role.as_str());
         let editable = role.is_some_and(ax::editable);
-        let filled = self.state.borrow().secret_filled || !self.vault.borrow().fields.is_empty();
-        if flags & keys::CMD != 0 && filled {
-            q.because(match code {
-                COPY => Some("copy to the clipboard after a secret was filled in".to_string()),
-                FIND => Some(
+        let just_filled = self.state.borrow().secret_filled;
+        let filled = just_filled || !self.vault.borrow().fields.is_empty();
+        let shown = just_filled || self.vault.borrow().on_screen(self.app);
+        if flags & keys::CMD != 0 {
+            q.insists(match code {
+                COPY if filled => {
+                    Some("copy to the clipboard after a secret was filled in".to_string())
+                }
+                FIND if shown => Some(
                     "search the page after a secret was filled in, which can be used to guess it"
                         .to_string(),
                 ),
@@ -1964,12 +2522,25 @@ impl Exec<'_> {
         }
         let commands = self.runs_commands(focus);
         if let Some(kind) = commands {
-            q.because([format!("press {chord} in {kind}")]);
+            q.insists(Some(format!("press {chord} in {kind}")));
             if kind == WEB_TERMINAL {
                 q.for_person.push(NOT_SEEN_BEFORE.into());
             }
         } else if guard::chord_needs_ok(code, flags, guard::browser(&self.app.path)) {
             q.because([format!("press {chord}")]);
+            let in_web = info.is_some_and(|(.., in_web)| *in_web);
+            let edits = editable && in_web && guard::chromium(&self.app.path);
+            let reaches_past = guard::may_reach_past_the_tab(code, flags)
+                && !(edits && guard::edits_text(code, flags));
+            q.always_asks |= shown || reaches_past && guard::browser(&self.app.path);
+            if guard::pastes(code, flags) {
+                q.insists(self.changes_a_secret(focus));
+                q.insists(self.could_guess(in_web));
+            }
+            let pastes = code == keys::V && flags & keys::CMD != 0;
+            q.pastes = pastes.then(crate::clipboard::changes);
+            let what = pastes.then(crate::clipboard::needs_a_question);
+            q.insists(what.flatten().map(String::from));
         }
         let types = editable
             && role != Some("searchfield")
@@ -2036,8 +2607,16 @@ impl Exec<'_> {
         }
         if let (Some(f), Some((role, text, in_web))) = (focus, info) {
             let address_like = self.address_like(role, *in_web);
+            q.always_asks |= address_like && !guard::known_in_an_address_bar(code, flags);
             if code == keys::RETURN && address_like {
-                q.because(self.destination(&self.app.value_text(f)));
+                self.goes_to_what_the_bar_shows(&mut q, &self.app.value_text(f));
+            }
+            let suggests = matches!(role.as_str(), "row" | "cell" | "menuitem");
+            let of_the_browser = guard::browser(&self.app.path) && !*in_web;
+            if code == keys::RETURN && suggests && of_the_browser && !self.in_file_dialog(focus) {
+                q.because([format!(
+                    "press {chord} on a {role} of the browser itself, which can open an address"
+                )]);
             }
             if presses && !editable {
                 q.because(self.press_reason(f, role, &format!("{IDENTIFIER}{text}")));
@@ -2062,17 +2641,25 @@ impl Exec<'_> {
             }
         }
         let deletes = code == keys::DELETE || code == keys::FORWARD_DELETE;
-        if editable && (deletes || code == keys::SPACE || guard::printable(code, flags)) {
-            q.because(self.changes_a_secret(focus));
+        let writes = code == keys::SPACE || guard::printable(code, flags);
+        if editable && (deletes || writes) {
+            q.insists(self.changes_a_secret(focus));
+        }
+        if editable && writes {
+            q.insists(self.could_guess(info.is_some_and(|(.., in_web)| *in_web)));
         }
         if !editable && deletes {
             q.because([format!("press {chord}, which may delete the selected item")]);
+            q.may_be_kept = false;
         }
         if !editable && guard::printable(code, flags) {
             q.because([format!(
                 "press {chord} outside a text field, where a single key can act as a shortcut"
             )]);
+            q.may_be_kept = false;
         }
+        let in_web = info.is_some_and(|(.., in_web)| *in_web);
+        q.always_asks |= !self.opts.never.is_empty() || self.lands_unseen(focus, role, in_web);
         Ok(q)
     }
 
@@ -2112,8 +2699,16 @@ impl Exec<'_> {
             true => Some(self.quiet_page(root.as_ref(), false)?),
             false => None,
         };
+        self.note_who_may_ask_for_a_file(focus.as_ref());
         self.ready(focus.as_ref(), &q)?;
+        self.presses();
         keys::post(self.app.pid, stroke)?;
+        if guard::moves_the_focus(code, flags) {
+            self.let_the_focus_follow(focus.as_ref())?;
+        }
+        if guard::goes_to_the_address_bar(code, flags) && guard::browser(&self.app.path) {
+            self.leave_the_page(focus.as_ref())?;
+        }
         if code == keys::TAB {
             self.wait_for_the_focus_to_move(focus.as_ref())?;
         }
@@ -2364,7 +2959,11 @@ impl Exec<'_> {
             );
         }
         let text = value.text()?;
-        let typed = self.app.set_text(&node.el, text);
+        let before = self.app.value_text(&node.el);
+        self.touches();
+        let focus = self.may_give_it_the_focus(node.in_web);
+        self.state.borrow_mut().focus_unseen |= !focus;
+        let typed = self.app.set_text(&node.el, text, focus);
         self.vault
             .borrow_mut()
             .remember(self.app.pid, &node.el, &value);
@@ -2410,21 +3009,35 @@ impl Exec<'_> {
             }
         }
         typed?;
-        self.kept(&node, text, secure)
+        let kept = self.kept(&node, &before, text, secure);
+        self.note_what_it_holds(Some(&node.el));
+        tab::they_use_this_page(self.app);
+        kept
     }
 
-    fn kept(&self, node: &Node, entered: &str, secure: bool) -> Result<Step, String> {
+    fn kept(&self, node: &Node, before: &str, entered: &str, secure: bool) -> Result<Step, String> {
         let fits = |got: &str| ax::gone(&node.el) || took(entered, got, secure);
         let hold = match node.in_web {
             true => TEXT_HOLD,
             false => 0,
         };
-        let look = || self.app.value_text(&node.el);
-        settle_text(look, fits, || std::thread::sleep(TEXT_POLL), TEXT_WAIT, hold)
+        let unseen = self.app.is_unseen(&node.el);
+        let look = || {
+            let news = unseen.then_some(&node.el);
+            news.into_iter().for_each(ax::ask_for_news);
+            self.app.value_text(&node.el)
+        };
+        let start = Instant::now();
+        let late = |got: &str| node.in_web && (got.is_empty() || got == before);
+        let waits = |got: &str| tries(late(got), start);
+        settle_text(look, fits, || self.may_look_again(), waits, hold)
             .map(|_| Step::Continue)
-            .map_err(|got| match got.is_empty() {
-                true => "the field is empty now: the page took what the person entered and moved on, or it dropped it. Look at the page before going on".into(),
-                false => "the field did not keep all of what the person entered; the page may have cut it short or changed it. Look at the page before asking them again".into(),
+            .or_else(|got| {
+                self.check_time()?;
+                Err(match got.is_empty() {
+                    true => "the field is empty now: the page took what the person entered and moved on, or it dropped it. Look at the page before going on".into(),
+                    false => "the field did not keep all of what the person entered; the page may have cut it short or changed it. Look at the page before asking them again".into(),
+                })
             })
     }
 
@@ -2443,10 +3056,13 @@ impl Exec<'_> {
     }
 
     fn tap(&self, x: i64, y: i64) -> Result<Step, String> {
+        if self.state.borrow().has_moved {
+            return Err("the screenshot shows the page before visit or close; observe with screenshot: true first".into());
+        }
         let shot = self
             .shot
             .ok_or("tap needs a screenshot, and none was attached this turn")?;
-        let point = shot.point(x, y)?;
+        let point = shot.point_now(x, y)?;
         let hit = self.hit(point);
         hit.as_ref()
             .map_or(Ok(()), ax::not_in_a_permission_window)?;
@@ -2470,21 +3086,36 @@ impl Exec<'_> {
             q.sending(self.pending_for(hit.as_ref()));
         }
         if guard::terminal(&self.app.path) {
-            q.because([format!("tap at {x},{y} in a terminal or code editor")]);
+            q.because([format!("tap at {x},{y} in {TERMINAL}")]);
         }
+        let mut to_a_tab = None;
         if let (Some(el), Some(role)) = (&hit, &role) {
-            q.because(self.press_reason(el, role, ""));
+            let in_web = self.app.web_url(el).is_some();
+            if !ax::editable(role) {
+                self.judge_a_suggestion(&mut q, el, role, in_web, "");
+            }
+            if self.picks_a_tab(role, in_web) {
+                q.insists(self.leaves_their_tab(&self.app.name_of(el)));
+                to_a_tab = Some(el);
+            }
+            let reason = self.press_reason(el, role, "");
+            q.always_asks |= reason.is_some() && self.is_a_control_of_the_browser(el);
+            q.because(reason);
         }
+        q.always_asks |= hit.is_none();
         let unknown = match (&hit, &role) {
             (Some(_), Some(role)) => {
                 !pressable && !ax::editable(role) && !self.nothing_can_go_wrong()
             }
             _ => true,
         };
-        if q.why.is_empty() && unknown {
+        let only_sends = q.why.len() == usize::from(q.sends);
+        if unknown && only_sends {
             q.because([format!("click at {x},{y} without knowing what is there")]);
+            q.may_be_kept = false;
         }
         self.ask(&q)?;
+        self.note_who_may_ask_for_a_file(hit.as_ref());
         let in_a_page = |el: &Cf| self.app.web_url(el).is_some();
         let holds_others = |el: &Cf| match role.as_deref() {
             Some("row" | "cell") => true,
@@ -2501,13 +3132,19 @@ impl Exec<'_> {
         if let Some(el) = pressed_by_name {
             self.app.ready_to_press(el);
             self.still(&q)?;
+            self.presses();
         }
         if let Some(el) = pressed_by_name
             && self.app.press(el)?
         {
+            self.note_the_pressed_tab(to_a_tab);
             return Ok(Step::Continue);
         }
         self.app.needs_the_front(ONLY_THE_MOUSE)?;
+        let same_place = || shot.point_now(x, y).is_ok_and(|now| now == point);
+        if !same_place() {
+            return Err("the window moved while plunge waited, so nothing was clicked; send this line again".into());
+        }
         let same_hit = || match (&hit, self.app.element_at(point)) {
             (Some(a), Some(b)) => cf::same(a, &b),
             (None, None) => true,
@@ -2515,9 +3152,10 @@ impl Exec<'_> {
         };
         let window = hit.as_ref().and_then(ax::window_id).unwrap_or(shot.window);
         vision::click((self.app.pid, window), point, self.until, || {
-            same_hit() && self.still(&q).is_ok()
-        })
-        .map(|_| Step::Continue)
+            self.presses_if(same_place() && same_hit() && self.still(&q).is_ok())
+        })?;
+        self.note_the_pressed_tab(to_a_tab);
+        Ok(Step::Continue)
     }
 
     fn write(&self, text: &str) -> Result<Step, String> {
@@ -2538,7 +3176,7 @@ impl Exec<'_> {
         }
         let mut q = Question::about(focus.as_ref());
         q.faces.extend(focus.as_ref().map(|f| self.face(f)));
-        q.because(commands.map(|kind| format!("type into {kind}")));
+        q.insists(commands.map(|kind| format!("type into {kind}")));
         let settings = self
             .protector()
             .filter(|_| role.as_deref() != Some("searchfield"));
@@ -2546,7 +3184,16 @@ impl Exec<'_> {
         if let (Some(f), Some(role)) = (&focus, &role)
             && self.address_like(role, self.app.web_url(f).is_some())
         {
-            q.because(self.destination(text));
+            self.goes_to(&mut q, text);
+            let stays = match self.app.all_selected(f) {
+                true => String::new(),
+                false => self.app.value_text(f),
+            };
+            let whole = stays + text;
+            if guard::leaves_the_web(&whole) {
+                self.goes_to(&mut q, &whole);
+            }
+            q.always_asks |= text.contains(guard::is_a_key);
         }
         let in_web = focus
             .as_ref()
@@ -2561,11 +3208,13 @@ impl Exec<'_> {
         if text.contains(' ') {
             self.never_keys(keys::SPACE, focus.as_ref(), info.as_ref())?;
         }
-        if !self.opts.never.is_empty() && guard::may_press_unseen(text) {
+        if !self.opts.never.is_empty() && guard::may_press_unseen(text, breaks) {
             return Err("PLUNGE_NEVER is set, so write takes no control keys, and no tab with a space, a line break or another tab after it: they could move to a button and press it; nothing was written".into());
         }
-        q.because(self.could_guess(in_web));
-        q.because(self.changes_a_secret(focus.as_ref()));
+        q.insists(self.could_guess(in_web));
+        q.insists(self.changes_a_secret(focus.as_ref()));
+        let unseen = self.lands_unseen(focus.as_ref(), role.as_deref(), in_web);
+        q.always_asks |= !self.opts.never.is_empty() || unseen;
         q.calm = risk.is_some() && self.nothing_can_go_wrong();
         let risk = risk.filter(|_| !q.calm);
         q.because(risk.map(|r| format!("type {r}")));
@@ -2579,6 +3228,7 @@ impl Exec<'_> {
             q.for_person.push(NOT_SEEN_BEFORE.into());
         }
         self.ask(&q)?;
+        self.note_who_may_ask_for_a_file(focus.as_ref());
         self.ready(focus.as_ref(), &q)?;
         let was = focus.clone();
         let field = focus.filter(|f| {
@@ -2589,6 +3239,7 @@ impl Exec<'_> {
         let front = self.app.frontmost();
         let start = Instant::now();
         let watch = human::Watch::keys();
+        self.presses();
         let typed = keys::write(self.app.pid, text);
         let strays = watch.map(human::Watch::stop).unwrap_or(0);
         typed?;
@@ -2608,19 +3259,50 @@ impl Exec<'_> {
                         let got = plain(got);
                         got.contains(&want) && got != before
                     },
-                    WRITE_WAIT,
+                    |_| WRITE_WAIT,
                     WRITE_HOLD,
                 )
-                .map_err(|got| {
-                    format!(
+                .or_else(|got| {
+                    self.check_time()?;
+                    Err(format!(
                         "wrote {:?}, but the field shows {:?}; observe before writing again (writing twice doubles it)",
                         guard::clean(text, 80),
                         got
-                    )
+                    ))
                 })
                 .map(|_| Step::Continue),
             _ => Ok(Step::Continue),
         }
+    }
+
+    fn leave_the_page(&self, was: Option<&Cf>) -> Result<(), String> {
+        let in_a_tab = || {
+            let page = self
+                .app
+                .focused_element()
+                .map(|f| self.app.top_page_url(&f));
+            page.flatten().is_some_and(|url| guard::page_in_a_tab(&url))
+        };
+        match self.wait_until(|| !in_a_tab(), SLOWEST_PAGE)? {
+            true => self.let_the_focus_follow(was),
+            false => Err("pressed cmd+l, but the keyboard stayed in the page (the page may use this shortcut itself), so nothing more was typed; observe and look where the keyboard is".into()),
+        }
+    }
+
+    fn let_the_focus_follow(&self, was: Option<&Cf>) -> Result<(), String> {
+        let last: RefCell<Option<Cf>> = RefCell::new(None);
+        let same = |a: Option<&Cf>, b: Option<&Cf>| match (a, b) {
+            (Some(a), Some(b)) => cf::same(a, b),
+            _ => false,
+        };
+        let settled = || {
+            let now = self.app.focused_element();
+            let moved = now.is_some() && !same(was, now.as_ref());
+            let steady = same(last.borrow().as_ref(), now.as_ref());
+            *last.borrow_mut() = now;
+            moved && steady
+        };
+        self.wait_until(settled, FOCUS_MOVES).map(|_| ())
     }
 
     fn wait_for_the_focus_to_move(&self, was: Option<&Cf>) -> Result<(), String> {
@@ -2643,12 +3325,12 @@ impl Exec<'_> {
         Ok(what())
     }
 
-    fn still_in_front(&self) -> Result<(), String> {
+    fn still_in_front(&self, q: &Question) -> Result<(), String> {
         human::wait_quiet(human::Input::Keyboard, self.until)?;
         ax::keys_reach_no_permission_window()?;
         self.focus_asks_for_no_permission()?;
         match self.app.frontmost() {
-            true => Ok(()),
+            true => self.still(q),
             false => Err("another app came to the front while plunge was choosing the file, so it stopped before typing there; observe and try again".into()),
         }
     }
@@ -2675,6 +3357,9 @@ impl Exec<'_> {
             return Err("no file dialog is open; press the page's upload or attach button first, then use file".into());
         };
         self.app.needs_the_front(FILES_NEED_KEYS)?;
+        if self.app.path_box_open(&panel) {
+            return Err("the path box of the file dialog is still open; press escape, look, and send this line again".into());
+        }
         let file = std::path::Path::new(path);
         if !file.is_absolute() || !file.is_file() {
             return Err(format!(
@@ -2693,16 +3378,27 @@ impl Exec<'_> {
             return Err("that path holds a line break or another control character, which would act as a key; rename the file or folder first".into());
         }
         let mut q = Question::about(None);
-        q.because(["hand over a file (a web page can upload it)".to_string()]);
+        let keys = guard::may_hold_keys(file) || guard::may_hold_keys(&real);
+        q.because([match keys {
+            true => "hand over a file that may hold keys or passwords (a web page can upload it)",
+            false => "hand over a file (a web page can upload it)",
+        }
+        .to_string()]);
+        let asked_by = self.who_asked_for_a_file();
+        q.always_asks = keys || asked_by.is_none();
+        q.always_asks |= !self.opts.never.is_empty();
+        q.goes_to.extend(asked_by);
         q.for_person.push(format!("File: {shown}"));
+        q.file = Some(shown);
         q.for_person
             .push("The page above asked for it, or a frame inside that page.".into());
         self.ask(&q)?;
         let (slash, enter) = (keys::stroke("/")?, keys::stroke("return")?);
         let mut opened = false;
         for _ in 0..3 {
-            self.still_in_front()?;
+            self.still_in_front(&q)?;
             self.dialog_is_there(&panel)?;
+            self.touches();
             keys::post_to(keys::To::Front, slash)?;
             opened = self.wait_until(|| self.app.path_box_open(&panel), FILE_KEY_WAIT)?;
             if opened {
@@ -2712,11 +3408,11 @@ impl Exec<'_> {
         if !opened {
             return Err("the file dialog did not open its path box; nothing was chosen".into());
         }
-        self.still_in_front()?;
+        self.still_in_front(&q)?;
         self.path_box_is_there(&panel)?;
         keys::write_to(keys::To::Front, &path[1..])?;
         std::thread::sleep(FILE_TYPED);
-        self.still_in_front()?;
+        self.still_in_front(&q)?;
         self.path_box_is_there(&panel)?;
         keys::post_to(keys::To::Front, enter)?;
         if !self.wait_until(|| !self.app.path_box_open(&panel), FILE_WAIT)? {
@@ -2727,7 +3423,7 @@ impl Exec<'_> {
         }
         let mut closed = false;
         for _ in 0..OPEN_TRIES {
-            self.still_in_front()?;
+            self.still_in_front(&q)?;
             if !self.app.alive(&panel) {
                 closed = true;
                 break;
@@ -2753,18 +3449,288 @@ impl Exec<'_> {
         let name = guard::clean(&ax::display_name(&self.app.path), 60);
         let mut q = Question::about(None);
         q.because([format!("bring {name} to the front, over what you see now")]);
+        q.always_asks = true;
         self.ask(&q)?;
         keeper::let_come_forward(self.app.pid);
+        tab::brought_by_plunge(self.app.pid);
         self.app.bring_to_front(self.until)?;
+        sight::put_back_when_they_come_or(false);
+        tab::they_use_this_page(self.app);
         Ok(Step::Continue)
     }
 
     fn run(&self, cmd: &Cmd) -> Result<Step, String> {
+        let result = self.get_ready(cmd).and_then(|turn| {
+            let done = self.step(cmd);
+            drop(turn);
+            done
+        });
+        let acted = std::mem::take(&mut self.state.borrow_mut().acted);
+        if acted && guard::browser(&self.app.path) {
+            self.note_what_it_holds(self.app.focused_element().as_ref());
+        }
+        self.keep_what_was_answered(result.is_err(), acted);
+        let sent = self.state.borrow_mut().sent.take();
+        if let Some(sent) = sent.filter(|_| acted || result.is_ok()) {
+            self.nothing_pending(sent.page.as_ref());
+        }
+        match hud::stopped() {
+            true => grant::end_all(),
+            false if acted => grant::is_used(self.app),
+            false => {}
+        }
+        result
+    }
+
+    fn get_ready(&self, cmd: &Cmd) -> Result<Option<Turn>, String> {
         self.check_time()?;
         off_limits(&self.app.path, cmd)?;
-        if cmd.acts() {
-            hud::wait_for_person(|| self.app.frontmost(), self.until)?;
+        let beside_the_page = matches!(
+            cmd,
+            Cmd::Look | Cmd::Say(_) | Cmd::Done(_) | Cmd::Pause(_) | Cmd::Open
+        );
+        if beside_the_page {
+            return Ok(None);
         }
+        if matches!(cmd, Cmd::Visit(_) | Cmd::Close) {
+            return Ok(Some(tab::a_turn_without_a_look()));
+        }
+        let left_its_page = self.state.borrow().has_moved && self.app.holds().is_none();
+        if left_its_page && guard::browser(&self.app.path) {
+            return Err("plunge holds no page in this browser now; visit opens one, and observe takes the tab in front".into());
+        }
+        if cmd.acts() {
+            hud::wait_for_person(|| tab::may_be_in_their_hands(self.app), self.until)?;
+        }
+        let turn = tab::my_turn(self.app, self.until)?;
+        Ok(Some(match cmd.only_looks() {
+            true => turn.only_to_look(),
+            false => turn,
+        }))
+    }
+
+    fn own_pages(&self) -> Vec<Hold> {
+        let mut opened = self.app.opened.borrow_mut();
+        opened.retain(|h| !h.is_closed());
+        let pages = opened.iter().rev();
+        pages
+            .filter(|h| h.own() != Some(Own::Popup))
+            .cloned()
+            .collect()
+    }
+
+    fn leaves(&self, page: &Hold, or_else: &str) -> Result<(), String> {
+        self.leaves_the_page();
+        self.state.borrow_mut().has_moved = true;
+        let closed = visit::close(self.app, page);
+        let shows_a_question = || page.tab().is_none_or(ax::is_on) && visit::can_be_closed(page);
+        match !closed && shows_a_question() {
+            false => Ok(()),
+            true => {
+                tab::hold_again(self.app, page);
+                Err(or_else.into())
+            }
+        }
+    }
+
+    fn goes_to_a_new_page(
+        &self,
+        url: &str,
+        (before, popups): (&[Hold], &[Hold]),
+        told: bool,
+    ) -> Result<(), String> {
+        let they_are_there = tab::the_person_is_in(self.app.pid, None);
+        let needs_a_window = visit::needs_a_window(self.app)?.is_some();
+        let stays_for_now = |h: &&Hold| {
+            they_are_there || needs_a_window || visit::is_all_there_is_in_its_window(self.app, h)
+        };
+        let (after, first): (Vec<&Hold>, Vec<&Hold>) = before.iter().partition(stays_for_now);
+        let held = self.app.holds();
+        let is_held = |page: &Hold| held.as_ref().is_some_and(|h| page.is_the_tab_of(h));
+        let plunge_closes_it = first.iter().any(|p| is_held(p)) || popups.iter().any(is_held);
+        let mut closes = first.iter().filter(|h| visit::can_be_closed(h));
+        closes.try_for_each(|page| self.leaves(page, visit::ASKS_TO_STAY))?;
+        let opened = visit::open(self.app, url, self.until, told);
+        let is_lost = held.filter(|h| h.is_closed());
+        let ended_by_them = is_lost.iter().filter(|_| !plunge_closes_it);
+        ended_by_them.for_each(grant::ends_with);
+        if opened.is_err() && is_lost.is_some() {
+            tab::let_go(self.app);
+        }
+        let opened = opened?;
+        self.leaves_the_page();
+        let window = opened.window().clone();
+        tab::hold_own(self.app, opened);
+        let is_out_of_use = |h: &Hold| {
+            !they_are_there || h.tab().is_some_and(ax::is_on) || cf::same(h.window(), &window)
+        };
+        after
+            .into_iter()
+            .filter(|h| is_out_of_use(h))
+            .try_for_each(|page| self.leaves(page, visit::ASKS_TO_STAY_BEHIND))
+    }
+
+    fn close_own_popups(&self) -> Vec<Hold> {
+        let mut popups = self.app.opened.borrow().clone();
+        popups.retain(|h| h.own() == Some(Own::Popup) && !h.is_closed());
+        popups.iter().for_each(|p| {
+            visit::close(self.app, p);
+        });
+        popups
+    }
+
+    fn a_popup_is_in_their_hands(&self) -> bool {
+        let in_use = |h: &Hold| {
+            let there = || tab::the_person_is_in(self.app.pid, Some(h.window()));
+            h.own() == Some(Own::Popup) && (there() || tab::they_fetch_something_for(h))
+        };
+        self.app.opened.borrow().iter().any(in_use)
+    }
+
+    fn note_what_it_holds(&self, field: Option<&Cf>) {
+        const NOTED_AT_MOST: usize = 30;
+        let Some(field) = field.filter(|_| guard::browser(&self.app.path)) else {
+            return;
+        };
+        let now = (field.clone(), mark_of(&self.app.value_text(field)));
+        let known = &mut self.app.known_values.borrow_mut();
+        known.retain(|(el, _)| !cf::same(el, field));
+        known.push(now);
+        let more = known.len().saturating_sub(NOTED_AT_MOST);
+        known.drain(..more);
+    }
+
+    fn they_fill_it_in(&self, own: &Hold) -> bool {
+        if tab::they_fetch_something_for(own) {
+            return true;
+        }
+        let before_them = tab::the_person_is_in(self.app.pid, Some(own.window()))
+            && own.tab().is_none_or(ax::is_on);
+        let field = self.app.focused_element().filter(|_| before_them);
+        let Some(field) = field.filter(|f| self.app.web_url(f).is_some()) else {
+            return false;
+        };
+        let value = self.app.value_text(&field);
+        let could_be_lost = match self.app.fresh_role(&field).as_str() {
+            "securefield" => true,
+            role => ax::editable(role) && !value.trim().is_empty(),
+        };
+        let mark = mark_of(&value);
+        let known = self.app.known_values.borrow();
+        let as_plunge_left_it = |(el, m): &(Cf, u64)| *m == mark && cf::same(el, &field);
+        could_be_lost && !known.iter().any(as_plunge_left_it)
+    }
+
+    fn give_what_was_allowed(&self) {
+        let places = self.state.borrow_mut().given_there.take();
+        if let Some(places) = places {
+            grant::give(self.app, places);
+            if let Some(kept) = self.state.borrow_mut().answered.as_mut() {
+                kept.answer = Answer::Allowed;
+            }
+        }
+    }
+
+    fn visit(&self, text: &str) -> Result<Step, String> {
+        if !guard::browser(&self.app.path) {
+            return Err("visit opens a web page, so name a browser in app".into());
+        }
+        let url = visit::address(text)?;
+        visit::may_open_in(self.app)?;
+        let closed = self.app.holds().filter(|h| h.is_closed());
+        closed.iter().for_each(grant::ends_with);
+        if self.a_popup_is_in_their_hands() {
+            return Err(THEY_USE_THE_SMALL_WINDOW.into());
+        }
+        let before = self.own_pages();
+        let they_type_there = || before.iter().any(|own| self.they_fill_it_in(own));
+        if they_type_there() {
+            return Err(THEY_TYPE_THERE.into());
+        }
+        let need = visit::needs_a_window(self.app)?;
+        need.iter().try_for_each(visit::may_show_a_window)?;
+        let mut q = Question::about(None);
+        q.is_a_visit = true;
+        self.goes_to(&mut q, &url);
+        let opens_one = need.and_then(|n| n.reason());
+        q.opens_a_window = opens_one.is_some();
+        if q.opens_a_window && q.goes_to.is_empty() {
+            q.goes_to.extend(guard::named_site(&url));
+        }
+        q.because(opens_one);
+        q.for_person.push(address_line(&url));
+        q.may_be_kept = guard::dialog_text(&url, SHOWN_WHOLE).is_some();
+        self.ask(&q)?;
+        let goes_on = self.opts.approved_before() || self.state.borrow().not_asked;
+        let in_their_hands = || {
+            tab::the_person_is_in(self.app.pid, None)
+                && visit::they_look_at_a_page_of_plunge(self.app)
+        };
+        hud::wait_for_person(in_their_hands, self.until)?;
+        let _alone = tab::alone_in(self.app, self.until)?;
+        let _opening = tab::opens_a_page();
+        if they_type_there() {
+            return Err(THEY_TYPE_THERE.into());
+        }
+        let closed = self.app.holds().filter(|h| h.is_closed());
+        closed.iter().for_each(grant::ends_with);
+        if self.a_popup_is_in_their_hands() {
+            return Err(THEY_USE_THE_SMALL_WINDOW.into());
+        }
+        let popups = self.close_own_popups();
+        self.goes_to_a_new_page(&url, (&before, &popups), q.opens_a_window || goes_on)?;
+        self.check_stop()?;
+        self.give_what_was_allowed();
+        self.state.borrow_mut().has_moved = true;
+        hud::working_in(&ax::display_name(&self.app.path));
+        if let Some(held) = self.app.holds() {
+            let shown = visit::wait_for_the_page(self.app, &held, self.until);
+            if shown.is_err() && held.is_closed() {
+                tab::let_go(self.app);
+            }
+            shown?;
+        }
+        match tab::is_sure_in_this_turn(self.app) {
+            Ok(()) => {
+                let snap = self.app.snapshot();
+                self.vault.borrow_mut().notice(self.app.pid, &snap);
+                self.note_what_it_holds(self.app.focused_element().as_ref());
+            }
+            Err(why) if why == tab::THEY_ARE_THERE => {}
+            Err(why) => return Err(why),
+        }
+        Ok(Step::Continue)
+    }
+
+    fn close_own(&self) -> Result<Step, String> {
+        let mut all = self.app.opened.borrow().clone();
+        all.retain(|h| !h.is_closed());
+        if all.is_empty() {
+            return Err(
+                "close closes only what visit opened in this session, and nothing of that is open"
+                    .into(),
+            );
+        }
+        if all.iter().any(|own| self.they_fill_it_in(own)) {
+            return Err("the person is typing in plunge's page themselves, such as a login, so it was not closed; send close again when they are done".into());
+        }
+        hud::wait_for_person(|| tab::may_be_in_their_hands(self.app), self.until)?;
+        let _alone = tab::alone_in(self.app, self.until)?;
+        self.leaves_the_page();
+        all.reverse();
+        all.retain(|own| !visit::close(self.app, own));
+        self.state.borrow_mut().has_moved = true;
+        *self.app.opened.borrow_mut() = all.clone();
+        if let Some(one) = all.first() {
+            tab::hold_again(self.app, one);
+            return Err("a page that visit opened is still open. It may be asking whether to leave it: observe, answer that, then send close again. Or it is behind the person's tab while they use the browser: send close again later. A tab that the person pinned has no close button".into());
+        }
+        tab::let_go(self.app);
+        tab::settle_in_this_turn();
+        Ok(Step::Continue)
+    }
+
+    fn step(&self, cmd: &Cmd) -> Result<Step, String> {
         match cmd {
             Cmd::Click(sel) => self.click(sel),
             Cmd::Type(sel, text) => self.type_text(sel, text),
@@ -2788,13 +3754,17 @@ impl Exec<'_> {
             Cmd::Wait(sel) => self.resolve(sel, Want::Any).map(|_| Step::Continue),
             Cmd::Expect(text) => {
                 let start = Instant::now();
-                while !self.live().contains_text(text) {
+                let shows_it = || self.live().contains_text(text);
+                while !(shows_it() && tab::is_still_there(self.app)) {
                     self.check_time()?;
                     if start.elapsed() > self.opts.target_timeout {
-                        return Err(format!(
-                            "expected {:?} but it is not on screen",
-                            guard::clean(text, 80)
-                        ));
+                        return Err(match tab::is_still_there(self.app) {
+                            true => format!(
+                                "expected {:?} but it is not on screen",
+                                guard::clean(text, 80)
+                            ),
+                            false => ANOTHER_TAB.into(),
+                        });
                     }
                     std::thread::sleep(Duration::from_millis(15));
                 }
@@ -2810,6 +3780,8 @@ impl Exec<'_> {
                 Ok(Step::Continue)
             }
             Cmd::Front => self.bring_forward(),
+            Cmd::Visit(url) => self.visit(url),
+            Cmd::Close => self.close_own(),
             Cmd::Open => match self.app.has_open_window() {
                 true => Ok(Step::Continue),
                 false => {
@@ -2836,6 +3808,80 @@ impl Exec<'_> {
     }
 }
 
+fn is_in_a_frame(site: &str) -> bool {
+    site.contains(grant::IN_A_FRAME)
+}
+
+fn site_of(pages: &[Option<String>]) -> Option<String> {
+    const NAMES_AT_MOST: usize = 5;
+    let name = |url: &Option<String>| {
+        let unknown = || {
+            let shown = url.as_deref().unwrap_or("no address");
+            format!("{UNKNOWN_SITE}{})", guard::clean(shown, 40))
+        };
+        let site = url.as_deref().and_then(guard::named_site);
+        site.unwrap_or_else(unknown)
+    };
+    let mut names: Vec<String> = pages.iter().map(name).collect();
+    names.dedup_by(|a, b| a == b && !a.starts_with(UNKNOWN_SITE));
+    if names.len() > NAMES_AT_MOST {
+        names.drain(..=names.len() - NAMES_AT_MOST);
+        names.insert(0, TOO_DEEP.into());
+    }
+    (!names.is_empty()).then(|| names.join(grant::IN_A_FRAME))
+}
+
+fn is_on_the_page(site: &str, page: &str) -> bool {
+    let top = site
+        .rsplit_once(grant::IN_A_FRAME)
+        .map_or(site, |(_, top)| top);
+    top == page
+}
+
+fn address_without_a_site(site: &str) -> Option<&str> {
+    site.strip_prefix(UNKNOWN_SITE)
+        .filter(|_| !is_in_a_frame(site) && site != TOO_DEEP)
+}
+
+fn is_the_app_itself(site: &str) -> bool {
+    const ANYBODY_CAN_FILL: [&str; 4] = ["no address", "about:", "data:", "blob:"];
+    address_without_a_site(site).is_some_and(|address| {
+        !ANYBODY_CAN_FILL
+            .iter()
+            .any(|start| address.starts_with(start))
+    })
+}
+
+fn can_carry_a_permission(site: &str) -> bool {
+    let is_known = |name: &str| !name.starts_with(UNKNOWN_SITE);
+    let is_shown_whole = |name: &str| !name.trim_start_matches("http://").starts_with('…');
+    let is_a_file = address_without_a_site(site).is_some_and(|a| a.starts_with("file:"));
+    is_a_file
+        || site
+            .split(grant::IN_A_FRAME)
+            .all(|name| is_known(name) && is_shown_whole(name))
+}
+
+fn denied() -> Option<MutexGuard<'static, Vec<(i32, String)>>> {
+    static DENIED: Mutex<Vec<(i32, String)>> = Mutex::new(Vec::new());
+    DENIED.lock().ok()
+}
+
+fn denied_before(pid: i32, why: &str) -> bool {
+    denied().is_none_or(|all| all.iter().any(|(p, w)| *p == pid && w == why))
+}
+
+fn note_whether_denied(pid: i32, why: &str, answer: Answer) {
+    let Some(mut all) = denied() else {
+        return;
+    };
+    match answer {
+        Answer::Silent => {}
+        Answer::Allowed | Answer::GoOn => all.retain(|(p, w)| (*p, w.as_str()) != (pid, why)),
+        Answer::Denied => all.push((pid, why.to_string())),
+    }
+}
+
 type Refusal = (i32, String, Instant);
 
 fn refusals() -> Option<MutexGuard<'static, Vec<Refusal>>> {
@@ -2843,6 +3889,11 @@ fn refusals() -> Option<MutexGuard<'static, Vec<Refusal>>> {
     let mut past = REFUSED.lock().ok()?;
     past.retain(|(_, _, at)| at.elapsed() < REST_AFTER_MANY);
     Some(past)
+}
+
+fn refused_just_now(past: &[Refusal], pid: i32, why: &str) -> bool {
+    past.iter()
+        .any(|(p, w, at)| *p == pid && w == why && at.elapsed() < REST_AFTER_ONE)
 }
 
 fn rest_after_refusal(past: &[Refusal], pid: i32, why: &str) -> Option<Duration> {
@@ -2867,6 +3918,16 @@ fn part(text: &str, whole: usize) -> String {
     }
 }
 
+fn mark_of(text: &str) -> u64 {
+    let mut mark = DefaultHasher::new();
+    text.hash(&mut mark);
+    mark.finish()
+}
+
+fn address_line(url: &str) -> String {
+    format!("Address: “{}”", part(url.trim(), SHOWN_WHOLE))
+}
+
 fn typed_line(shown: &str) -> String {
     format!("Text: “{shown}”")
 }
@@ -2888,6 +3949,9 @@ fn what_goes_out(shown: &str, there: &str) -> Vec<String> {
 }
 
 fn off_limits(app_path: &str, cmd: &Cmd) -> Result<(), String> {
+    if guard::is_plunge(app_path) {
+        return Err(guard::PLUNGES_OWN.into());
+    }
     if guard::asks_the_person(app_path) && !cmd.only_looks() {
         return Err("that program shows questions meant for the person, so plunge does not act in it; the person has to answer".into());
     }
@@ -2989,13 +4053,14 @@ impl<'a> Run<'a> {
     fn finish(mut self, outcome: Result<Option<String>, String>) -> Report {
         hud::hide();
         self.report.done_ms = ms(self.t0.elapsed());
+        self.report.moved = self.state.borrow().has_moved;
         match outcome {
             Ok(answer) => {
                 let said = self.state.borrow().said.join("\n");
                 self.report.ok = true;
                 self.report.answer = answer.or((!said.is_empty()).then_some(said));
             }
-            Err(e) => self.report.error = Some(guard::clean(&e, 400)),
+            Err(e) => self.report.error = Some(guard::clean(&e, 800)),
         }
         self.report
     }
@@ -3025,7 +4090,7 @@ pub fn run(
     if ax::screen_locked() {
         return r.finish(Err(ax::LOCKED.into()));
     }
-    let _keeper = at_work_in(app);
+    let _keeper = at_work_in(app, false);
     if let (Mode::Fast, Some(cmds)) = (opts.mode, crate::instant::plan(task)) {
         r.event(format!("instant command for {task:?}, no model call"));
         let cmds = cmds.into_iter().map(|c| (format!("{c:?}"), c)).collect();
@@ -3039,9 +4104,14 @@ pub fn run(
     r.finish(outcome)
 }
 
-fn at_work_in(app: &App) -> Keeper {
-    hud::frame(app.window_shown());
+fn at_work_in(app: &App, opens_its_own: bool) -> Keeper {
+    tab::begin(app, opens_its_own);
+    hud::frame(match tab::is_shown() || opens_its_own {
+        true => None,
+        false => app.window_shown(),
+    });
     hud::working_in(&ax::display_name(&app.path));
+    tab::draw_again();
     Keeper::of(app.pid)
 }
 
@@ -3055,11 +4125,11 @@ pub fn run_script(
     vault: Hidden,
 ) -> Report {
     let mut r = Run::new(Instant::now(), opts, vault);
-    let keeper = at_work_in(app);
-    let cmds = lines
+    let cmds: Vec<(String, Cmd)> = lines
         .lines()
         .filter_map(|l| plan::parse(l).map(|c| (l.trim().to_string(), c)))
         .collect();
+    let keeper = at_work_in(app, matches!(cmds.first(), Some((_, Cmd::Visit(_)))));
     let outcome = execute_all(app, cmds, seen, shot, task, &mut r);
     drop(keeper);
     r.finish(outcome)
@@ -3080,6 +4150,7 @@ fn execute_all(
         let start = Instant::now();
         let result = exec.run(&cmd);
         r.acted(&cmd, start.elapsed());
+        let line = guard::clean(&line, 200);
         r.event(format!("{line} -> {}", exec.outcome(&result)));
         match result {
             Ok(Step::Continue) => {}
@@ -3091,10 +4162,10 @@ fn execute_all(
     Ok(None)
 }
 
-fn observe(app: &App, run: &mut Run) -> Snapshot {
-    let snap = app.snapshot();
+fn observe(app: &App, run: &mut Run) -> Result<Snapshot, String> {
+    let snap = tab::look_again(app, run.until).map_err(|e| format!("stopped: {e}"))?;
     run.report.observe_ms += ms(snap.took);
-    snap
+    Ok(snap)
 }
 
 fn fast(
@@ -3187,7 +4258,7 @@ fn fast(
             history +=
                 &format!("The last command failed: {e}. Plan again from the screen below.\n");
         }
-        seen = observe(app, r);
+        seen = observe(app, r)?;
     }
     Err(format!("not done after {} model calls", r.opts.max_turns))
 }
@@ -3239,7 +4310,7 @@ fn classic(
             Err(e) => history.push(format!("{}  -> failed: {e}", guard::clean(&line, 300))),
         }
         std::thread::sleep(r.opts.classic_settle);
-        seen = observe(app, r);
+        seen = observe(app, r)?;
     }
     Err("too many steps".into())
 }
@@ -3296,7 +4367,7 @@ mod tests {
     fn a_value_that_arrives_and_stays_is_accepted() {
         let (read, _) = reads(&["", "abc", "abc", "abc"]);
         assert_eq!(
-            settle_text(read, |v| same_text("abc", v), || {}, 5, 2),
+            settle_text(read, |v| same_text("abc", v), || true, |_| 5, 2),
             Ok(())
         );
     }
@@ -3305,7 +4376,7 @@ mod tests {
     fn a_value_the_page_takes_back_is_caught() {
         let (read, _) = reads(&["abc", "ab"]);
         assert_eq!(
-            settle_text(read, |v| same_text("abc", v), || {}, 5, 2),
+            settle_text(read, |v| same_text("abc", v), || true, |_| 5, 2),
             Err("ab".into())
         );
     }
@@ -3314,10 +4385,49 @@ mod tests {
     fn a_value_that_never_arrives_is_reported_after_the_wait() {
         let (read, count) = reads(&[""]);
         assert_eq!(
-            settle_text(read, |v| same_text("abc", v), || {}, 3, 2),
+            settle_text(read, |v| same_text("abc", v), || true, |_| 3, 2),
             Err(String::new())
         );
         assert_eq!(count.get(), 4);
+    }
+
+    #[test]
+    fn an_old_value_gets_more_time_than_a_wrong_one() {
+        let waits = |got: &str| if got == "old" { 9 } else { 2 };
+        let fits = |v: &str| v == "new";
+        let late: Vec<&str> = [["old"; 7].as_slice(), &["new"; 4]].concat();
+        let (read, _) = reads(&late);
+        assert_eq!(settle_text(read, fits, || true, waits, 2), Ok(()));
+        let (read, count) = reads(&["old", "other"]);
+        assert_eq!(
+            settle_text(read, fits, || true, waits, 2),
+            Err("other".into())
+        );
+        assert_eq!(count.get(), 3);
+    }
+
+    #[test]
+    fn only_text_that_may_come_late_gets_more_tries() {
+        let long_ago = Instant::now() - SLOWEST_PAGE;
+        assert_eq!(tries(true, Instant::now()), usize::MAX);
+        assert_eq!(tries(true, long_ago), TEXT_WAIT);
+        assert_eq!(tries(false, Instant::now()), TEXT_WAIT);
+    }
+
+    #[test]
+    fn a_page_that_hangs_is_not_waited_for_past_the_time() {
+        let (read, count) = reads(&["old"]);
+        let turns = std::cell::Cell::new(0);
+        let goes_on = || {
+            turns.set(turns.get() + 1);
+            turns.get() < 3
+        };
+        let waits = |_: &str| usize::MAX;
+        assert_eq!(
+            settle_text(read, |v| v == "new", goes_on, waits, 2),
+            Err("old".into())
+        );
+        assert_eq!(count.get(), 3);
     }
 
     fn rows(r: &[u64]) -> ax::PageRows {
@@ -3626,6 +4736,156 @@ mod tests {
         assert!(opts(no, Confirm::Caller).approved_before());
         assert!(opts(no, Confirm::Tty).approved_before());
         assert!(!opts(no, Confirm::Person).approved_before());
+        let offered = |only_a_person, confirm, known_agent| Options {
+            may_go_on: true,
+            known_agent,
+            ..opts(only_a_person, confirm)
+        };
+        assert!(offered(no, Confirm::Person, no).offers_to_go_on());
+        assert!(!opts(no, Confirm::Person).offers_to_go_on());
+        assert!(!offered(no, Confirm::Caller, yes).offers_to_go_on());
+        for confirm in [Confirm::Tty, Confirm::Caller, Confirm::Person] {
+            assert!(offered(yes, confirm, yes).offers_to_go_on());
+            let own = offered(yes, confirm, no);
+            assert!(!own.offers_to_go_on(), "anybody can start such a plunge");
+        }
+    }
+
+    #[test]
+    fn a_place_has_the_names_of_all_pages_around_it() {
+        let named = |pages: &[&str]| {
+            let all: Vec<_> = pages.iter().map(|p| Some(p.to_string())).collect();
+            site_of(&all).unwrap()
+        };
+        let (shop, ad) = ("https://shop.example/", "https://evil.example/ad");
+        assert_eq!(named(&[shop]), "shop.example");
+        assert_eq!(
+            named(&[ad, shop]),
+            "evil.example, inside a frame on shop.example"
+        );
+        let own_empty = named(&["about:blank", shop]);
+        assert_eq!(
+            own_empty,
+            "unknown (about:blank), inside a frame on shop.example"
+        );
+        let other = "https://widget.example/embed";
+        for hidden in [
+            named(&["about:blank", ad, shop]),
+            named(&["about:blank", "about:srcdoc", ad, shop]),
+            named(&["about:blank", ad, "about:blank", shop]),
+            named(&["about:blank", other, ad, shop]),
+            named(&["about:blank", shop, ad, shop]),
+            named(&[other, shop, ad, shop]),
+            named(&["data:text/html,hello", other, ad, other, shop]),
+        ] {
+            assert_ne!(hidden, own_empty);
+            assert!(
+                hidden.contains("inside a frame on evil.example"),
+                "{hidden}"
+            );
+            assert!(is_on_the_page(&hidden, "shop.example"), "{hidden}");
+            assert!(!is_on_the_page(&hidden, "evil.example"), "{hidden}");
+        }
+        assert_eq!(named(&[shop, shop, shop]), "shop.example");
+        let five = named(&[shop, ad, shop, ad, shop]);
+        assert!(can_carry_a_permission(&five), "{five}");
+        let six = named(&[ad, shop, ad, shop, ad, shop]);
+        assert!(!can_carry_a_permission(&six), "{six}");
+        let empty = "about:srcdoc";
+        for deep in [
+            six,
+            named(&[empty, empty, empty, empty, empty, ad, shop]),
+            named(&[&[empty; 90][..], &[ad, shop]].concat()),
+        ] {
+            assert!(deep.starts_with(TOO_DEEP), "{deep}");
+            assert!(
+                deep.ends_with("evil.example, inside a frame on shop.example"),
+                "{deep}"
+            );
+            assert_eq!(deep.split(grant::IN_A_FRAME).count(), 5, "{deep}");
+            assert!(!can_carry_a_permission(&deep) && !is_the_app_itself(&deep));
+        }
+        assert_eq!(site_of(&[]), None);
+    }
+
+    #[test]
+    fn a_frame_without_an_address_never_carries_a_permission() {
+        let (shop, ad) = ("https://shop.example/", "https://evil.example/ad");
+        let app = "file:///Applications/Notes.app/index.html";
+        let empty = [
+            None,
+            Some("about:blank"),
+            Some("about:srcdoc"),
+            Some("data:text/html,hello"),
+            Some("blob:https://shop.example/1"),
+        ];
+        let rests: [&[&str]; 7] = [
+            &[shop],
+            &[ad, shop],
+            &[shop, ad, shop],
+            &["about:blank", shop],
+            &[app],
+            &[ad, app],
+            &[],
+        ];
+        for own in empty {
+            for rest in rests {
+                let around = rest.iter().map(|p| Some(p.to_string()));
+                let pages: Vec<_> = [own.map(String::from)].into_iter().chain(around).collect();
+                let site = site_of(&pages).unwrap();
+                assert!(!can_carry_a_permission(&site), "{site}");
+                assert!(!is_the_app_itself(&site), "{site}");
+            }
+        }
+        let framed = |pages: &[&str]| {
+            let all: Vec<_> = pages.iter().map(|p| Some(p.to_string())).collect();
+            site_of(&all).unwrap()
+        };
+        assert!(
+            !can_carry_a_permission(&framed(&[ad, "about:blank", shop])),
+            "who made the empty frame around it is not known"
+        );
+        assert!(can_carry_a_permission(&framed(&[ad, shop])));
+        assert!(is_the_app_itself(&framed(&[app])));
+        assert!(!is_the_app_itself(&framed(&[app, app])));
+        assert!(
+            !can_carry_a_permission(TOO_DEEP) && !is_the_app_itself(TOO_DEEP),
+            "all such places have one name"
+        );
+    }
+
+    #[test]
+    fn only_a_place_with_a_sure_name_carries_a_permission() {
+        let framed = format!("pay.example{}shop.example", grant::IN_A_FRAME);
+        assert!(is_on_the_page("shop.example", "shop.example"));
+        assert!(is_on_the_page(&framed, "shop.example"));
+        assert!(!is_on_the_page(&framed, "pay.example"));
+        assert!(!is_on_the_page("shop.example", "evil.example"));
+        for site in [
+            "example.com",
+            "http://example.com",
+            framed.as_str(),
+            "unknown (file:///tmp/page.html)",
+        ] {
+            assert!(can_carry_a_permission(site), "{site}");
+        }
+        let long = format!("https://{}.vercel.app/", "a-b".repeat(20));
+        let long = guard::named_site(&long).unwrap();
+        for site in [
+            "unknown (about:blank)",
+            "unknown (no address)",
+            "unknown (about:blank), inside a frame on example.com",
+            "pay.example, inside a frame on unknown (about:blank), inside a frame on example.com",
+            "unknown (file:///tmp/a.html), inside a frame on unknown (file:///tmp/b.html)",
+            "unknown (data:text/html,hello)",
+            "unknown (blob:https://a.example/1)",
+            "unknown (chrome-untrusted://read-anything-side-p…)",
+            TOO_DEEP,
+            long.as_str(),
+            &format!("{long}{}shop.example", grant::IN_A_FRAME),
+        ] {
+            assert!(!can_carry_a_permission(site), "{site}");
+        }
     }
 
     #[test]
@@ -3634,10 +4894,14 @@ mod tests {
         let once = vec![(7, "press \"Send\"".to_string(), ago(5))];
         let rest = rest_after_refusal(&once, 7, "press \"Send\"").unwrap();
         assert!(rest <= Duration::from_secs(25) && rest > Duration::from_secs(23));
+        assert!(refused_just_now(&once, 7, "press \"Send\""));
+        assert!(!refused_just_now(&once, 8, "press \"Send\""));
+        assert!(!refused_just_now(&once, 7, "press \"Pay\""));
         assert_eq!(rest_after_refusal(&once, 8, "press \"Send\""), None);
         assert_eq!(rest_after_refusal(&once, 7, "press \"Pay\""), None);
         let old = vec![(7, "press \"Send\"".to_string(), ago(31))];
         assert_eq!(rest_after_refusal(&old, 7, "press \"Send\""), None);
+        assert!(!refused_just_now(&old, 7, "press \"Send\""));
         let many: Vec<Refusal> = [60, 40, 35]
             .map(|s| (7, format!("step {s}"), ago(s)))
             .to_vec();
@@ -3651,11 +4915,12 @@ mod tests {
         let click = plan::parse("click \"Allow\"").unwrap();
         for path in [
             "/Users/me/Applications/Plunge.app/Contents/MacOS/plunge",
-            "/opt/homebrew/Cellar/plunge/0.1.3/bin/plunge",
+            "/opt/homebrew/Cellar/plunge/0.1.4/bin/plunge",
             "/usr/bin/osascript",
         ] {
             assert!(off_limits(path, &click).is_err(), "{path}");
-            assert!(off_limits(path, &plan::parse("wait 500").unwrap()).is_ok());
+            let looks = off_limits(path, &plan::parse("expect \"4829\"").unwrap());
+            assert_eq!(looks.is_err(), guard::is_plunge(path), "{path}");
         }
     }
 
@@ -3760,7 +5025,11 @@ mod tests {
         assert!(!sent.is_empty());
         for i in sent {
             let before = &lines[i.saturating_sub(5)..i];
-            assert!(before.contains(&"self.still_in_front()?;"), "{}", lines[i]);
+            assert!(
+                before.contains(&"self.still_in_front(&q)?;"),
+                "{}",
+                lines[i]
+            );
             let looks = before.iter().any(|l| l.contains("&panel"));
             assert!(looks, "{}", lines[i]);
         }

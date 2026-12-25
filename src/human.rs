@@ -13,8 +13,10 @@ const HID_STATE: i32 = 1;
 const ANY_INPUT: u32 = u32::MAX;
 pub const KEY_DOWN: u32 = 10;
 const FLAGS_CHANGED: u32 = 12;
-const MOUSE_DOWNS: [u32; 3] = [1, 3, 25];
+const LEFT_DOWN: u32 = 1;
+const MOUSE_DOWNS: [u32; 3] = [LEFT_DOWN, 3, 25];
 const TYPING_AND_MOVING: [u32; 12] = [2, 4, 5, 6, 7, KEY_DOWN, 11, FLAGS_CHANGED, 22, 26, 27, 14];
+pub const BUSY: &str = "the person is using the ";
 const OWN_SLACK: f64 = 0.05;
 const STEP: Duration = Duration::from_millis(50);
 pub const SESSION_TAP: u32 = 1;
@@ -49,9 +51,7 @@ pub fn wait_quiet_with(
                 Input::Keyboard => "keyboard",
                 Input::Any => "keyboard or mouse",
             };
-            return Err(format!(
-                "the person is using the {what}, so plunge did not act; try again"
-            ));
+            return Err(format!("{BUSY}{what}, so plunge did not act; try again"));
         }
         pause(STEP);
         waited += STEP;
@@ -78,6 +78,28 @@ pub fn holds(flags: u64) -> bool {
     unsafe { CGEventSourceFlagsState(HID_STATE) & flags != 0 }
 }
 
+fn pointer() -> Option<(f64, f64)> {
+    unsafe {
+        let probe = CGEventCreate(std::ptr::null_mut());
+        if probe.is_null() {
+            return None;
+        }
+        let at = CGEventGetLocation(probe);
+        CFRelease(probe as CFTypeRef);
+        Some((at.x, at.y))
+    }
+}
+
+pub fn clicked_since(start: Instant) -> Option<(f64, f64)> {
+    let last = since(LEFT_DOWN);
+    let theirs = last < start.elapsed().as_secs_f64() && busy(last, since_ours(), Duration::MAX);
+    theirs.then(pointer).flatten()
+}
+
+pub fn rests_for(time: Duration) -> bool {
+    !busy(since_human(Input::Any), since_ours(), time)
+}
+
 pub fn clicked_or_swiped(within: f64) -> bool {
     let last = since(ANY_INPUT);
     let least = |kinds: &[u32]| kinds.iter().map(|k| since(*k)).fold(f64::MAX, f64::min);
@@ -96,6 +118,18 @@ fn since_ours() -> Option<f64> {
 pub fn someone_typed_since(start: Instant) -> bool {
     let typed = since_human(Input::Keyboard);
     typed < start.elapsed().as_secs_f64() && busy(typed, since_ours(), Duration::MAX)
+}
+
+pub fn person_acted_since(start: Instant) -> bool {
+    let kinds = MOUSE_DOWNS.iter().chain([&KEY_DOWN]);
+    let last = kinds.map(|k| since(*k)).fold(f64::MAX, f64::min);
+    last < start.elapsed().as_secs_f64() && busy(last, since_ours(), Duration::MAX)
+}
+
+pub fn person_acted_within(time: Duration) -> bool {
+    Instant::now()
+        .checked_sub(time)
+        .is_some_and(person_acted_since)
 }
 
 pub fn patience(most: Duration, until: Instant) -> Duration {

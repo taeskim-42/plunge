@@ -60,7 +60,7 @@ fn an_open_menu_in_calculator_ends_its_exception() {
     let (err, out) = act("open");
     assert!(!err, "{out}");
     std::thread::sleep(Duration::from_secs(2));
-    Command::new("/usr/bin/open")
+    common::open_command()
         .args(["-a", "Calculator"])
         .status()
         .unwrap();

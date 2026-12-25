@@ -1,7 +1,8 @@
-use crate::ax::{self, Snapshot};
+use crate::ax::{self, Frame, Snapshot};
 use crate::cf::{self, Cf};
 use crate::ffi::*;
 use crate::guard;
+use crate::hud;
 use crate::sys;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -39,6 +40,28 @@ impl Shot {
     }
 }
 
+impl Shot {
+    fn point_with(&self, x: i64, y: i64, now: Frame) -> Result<(f64, f64), String> {
+        let (left, top) = self.point(x, y)?;
+        let slack = 2.0 + self.scale;
+        let wide = f64::from(self.width) * self.scale;
+        let high = f64::from(self.height) * self.scale;
+        match (now.2 - wide).abs() <= slack && (now.3 - high).abs() <= slack {
+            true => Ok((left + now.0 - self.left, top + now.1 - self.top)),
+            false => Err("the window has another size than in the picture; observe with screenshot: true again".into()),
+        }
+    }
+
+    pub fn point_now(&self, x: i64, y: i64) -> Result<(f64, f64), String> {
+        let windows = all_windows(false).into_iter().map(|s| s.window);
+        let mut same = windows.filter(|w| w.id == self.window);
+        let now = same
+            .next()
+            .ok_or("the window in the picture is closed; observe with screenshot: true again")?;
+        self.point_with(x, y, (now.left, now.top, now.width, now.height))
+    }
+}
+
 pub fn poor(snap: &Snapshot) -> bool {
     snap.nodes
         .iter()
@@ -53,6 +76,7 @@ pub fn poor(snap: &Snapshot) -> bool {
         < FEW_CONTROLS
 }
 
+#[derive(Clone, Copy)]
 struct Window {
     id: u32,
     left: f64,
@@ -68,9 +92,17 @@ fn number(dict: CFTypeRef, key: &str) -> Option<f64> {
 
 const TALLER_THAN_A_MENU_BAR: f64 = 60.0;
 
+impl Window {
+    fn holds(&self, (x, y): (f64, f64)) -> bool {
+        x >= self.left && x < self.left + self.width && y >= self.top && y < self.top + self.height
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Shown {
     owner: i32,
     layer: f64,
+    alpha: f64,
     window: Window,
 }
 
@@ -87,6 +119,7 @@ fn all_windows(on_screen: bool) -> Vec<Shown> {
             Some(Shown {
                 owner: number(w, "kCGWindowOwnerPID")? as i32,
                 layer: number(w, "kCGWindowLayer")?,
+                alpha: number(w, "kCGWindowAlpha").unwrap_or(1.0),
                 window: Window {
                     id: number(w, "kCGWindowNumber")? as u32,
                     left: number(b, "X")?,
@@ -127,6 +160,55 @@ pub fn layer_on_screen(window: u32) -> Option<f64> {
         .map(|s| s.layer)
 }
 
+pub struct Above(Vec<Shown>);
+
+pub fn above(window: u32) -> Option<Above> {
+    let mut shown = all_windows(true);
+    let at = shown.iter().position(|s| s.window.id == window)?;
+    shown.truncate(at);
+    Some(Above(shown))
+}
+
+impl Above {
+    pub fn ids(&self) -> Vec<u32> {
+        self.0.iter().map(|s| s.window.id).collect()
+    }
+
+    pub fn covers(&self) -> Vec<(f64, f64, f64, f64)> {
+        let hides = |s: &&Shown| {
+            let of_macos = s.layer > 0.0 && part_of_macos(s.owner);
+            !of_macos && !is_plunge(s.owner)
+        };
+        let shown = self.0.iter().filter(hides).map(|s| &s.window);
+        shown.map(|w| (w.left, w.top, w.width, w.height)).collect()
+    }
+}
+
+pub fn screens() -> Vec<Frame> {
+    const AT_MOST: usize = 16;
+    let mut ids = [0u32; AT_MOST];
+    let mut count = 0;
+    unsafe { CGGetActiveDisplayList(AT_MOST as u32, ids.as_mut_ptr(), &mut count) };
+    let bounds = ids.iter().take(count as usize);
+    let bounds = bounds.map(|id| unsafe { CGDisplayBounds(*id) });
+    bounds
+        .map(|b| (b.origin.x, b.origin.y, b.size.width, b.size.height))
+        .collect()
+}
+
+pub fn with_the_windows_above(window: u32) -> Option<(Frame, Vec<Frame>)> {
+    let frame = |s: &Shown| (s.window.left, s.window.top, s.window.width, s.window.height);
+    let shown = all_windows(true);
+    let at = shown.iter().position(|s| s.window.id == window)?;
+    let is_solid = |s: &&Shown| s.layer == 0.0 && s.alpha >= 1.0 && !is_plunge(s.owner);
+    let above = shown[..at].iter().filter(is_solid).map(frame).collect();
+    Some((frame(&shown[at]), above))
+}
+
+pub fn the_screen_sleeps() -> bool {
+    unsafe { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
+}
+
 pub fn top_window() -> Option<(i32, u32)> {
     all_windows(true)
         .into_iter()
@@ -141,6 +223,18 @@ pub fn owners(on_screen: bool) -> HashSet<i32> {
         .filter(|(_, w)| w.width >= 80.0 && w.height >= 80.0)
         .map(|(owner, _)| owner)
         .collect()
+}
+
+pub fn every_window_of(pid: i32) -> Vec<u32> {
+    let own = all_windows(false).into_iter().filter(|s| s.owner == pid);
+    own.map(|s| s.window.id).collect()
+}
+
+pub fn windows_owned(pid: i32) -> Vec<u32> {
+    let own =
+        |s: &Shown| s.owner == pid && s.layer == 0.0 && s.window.height > TALLER_THAN_A_MENU_BAR;
+    let all = all_windows(false).into_iter().filter(own);
+    all.map(|s| s.window.id).collect()
 }
 
 pub fn has_any_window(pid: i32) -> bool {
@@ -270,13 +364,11 @@ fn at_point(
     shown: &[Shown],
     program: impl Fn(i32) -> Option<String>,
     drawn: impl Fn(i32) -> bool,
-    takes_the_click: impl Fn(i32) -> bool,
+    takes_the_click: impl Fn(i32, f64) -> bool,
 ) -> At {
-    let holds =
-        |w: &Window| x >= w.left && x < w.left + w.width && y >= w.top && y < w.top + w.height;
     shown
         .iter()
-        .filter(|s| holds(&s.window))
+        .filter(|s| s.window.holds((x, y)))
         .find_map(|s| {
             let own = s.owner == app;
             match program(s.owner).filter(|p| guard::asks_for_permission(p)) {
@@ -286,7 +378,9 @@ fn at_point(
                 }
                 None if s.layer == 0.0 && drawn(s.owner) => None,
                 None if s.layer == 0.0 => Some(At::Other),
-                None if s.layer > 0.0 && !own && takes_the_click(s.owner) => Some(At::Other),
+                None if s.layer > 0.0 && !own && takes_the_click(s.owner, s.layer) => {
+                    Some(At::Other)
+                }
                 None => None,
             }
         })
@@ -295,6 +389,16 @@ fn at_point(
 
 fn is_plunge(pid: i32) -> bool {
     pid == std::process::id() as i32 || sys::app_path(pid).is_some_and(|p| p.ends_with("/plunge"))
+}
+
+fn plunge_takes(floating: i32, layer: f64) -> bool {
+    layer >= hud::STOP_LEVEL as f64 && is_plunge(floating)
+}
+
+pub fn is_on_a_sign(at: (f64, f64)) -> bool {
+    let shown = all_windows(true);
+    let mut over_it = shown.iter().filter(|s| s.window.holds(at));
+    over_it.any(|s| plunge_takes(s.owner, s.layer))
 }
 
 fn part_of_macos(pid: i32) -> bool {
@@ -320,7 +424,6 @@ fn click_when(
     until: Instant,
     still: impl Fn() -> bool,
 ) -> Result<(), String> {
-    let start = Instant::now();
     let at = || {
         let taker = ax::pid_at(None, (x, y));
         let asks = taker.and_then(sys::app_path);
@@ -328,16 +431,26 @@ fn click_when(
             return At::Permission(path);
         }
         let inside = || ax::pid_at(Some(target.0), (x, y));
-        let above = |floating: i32| lands_above(target.0, floating, taker, inside);
+        let above = |floating: i32, layer: f64| {
+            plunge_takes(floating, layer) || lands_above(target.0, floating, taker, inside)
+        };
         let shown = all_windows(true);
         at_point(target, (x, y), &shown, sys::app_path, is_plunge, above)
     };
     let covered =
         |path: &str| guard::left_to_the_person(path, "covers that point, so nothing was clicked");
+    let quiet = || crate::human::wait_quiet(crate::human::Input::Any, until);
+    let mut start = Instant::now();
+    let mut sign = None;
     loop {
         match at() {
             At::Ours => break,
             At::Permission(path) => return Err(covered(&path)),
+            At::Other if sign.is_none() && is_on_a_sign((x, y)) => {
+                quiet()?;
+                sign = Some(hud::SignAway::until_dropped()?);
+                start = Instant::now();
+            }
             At::Other if start.elapsed() > WINDOW_WAIT => {
                 return Err(
                     "the app's window is not in front at that point, so nothing was clicked".into(),
@@ -346,8 +459,18 @@ fn click_when(
             At::Other => std::thread::sleep(Duration::from_millis(30)),
         }
     }
-    crate::human::wait_quiet(crate::human::Input::Any, until)?;
+    quiet()?;
+    if hud::stopped() {
+        return Err(hud::who_stopped());
+    }
+    let _sign = match sign {
+        None if crate::tab::is_shown() => Some(hud::SignAway::until_dropped()?),
+        away => away,
+    };
     let same = still();
+    if hud::stopped() {
+        return Err(hud::who_stopped());
+    }
     match at() {
         At::Ours if same => {}
         At::Permission(path) => return Err(covered(&path)),
@@ -389,10 +512,11 @@ mod tests {
 
     #[test]
     fn a_click_never_lands_on_a_permission_window() {
-        let window =
+        let window_at =
             |owner: i32, layer: f64, (left, top, width, height): (f64, f64, f64, f64)| Shown {
                 owner,
                 layer,
+                alpha: 1.0,
                 window: Window {
                     id: owner as u32,
                     left,
@@ -412,22 +536,22 @@ mod tests {
             Some(path.to_string())
         };
         let shown = [
-            window(1, 8.0, (755.0, 116.0, 410.0, 417.0)),
-            window(2, 20.0, (0.0, 0.0, 1920.0, 1080.0)),
-            window(3, 0.0, (0.0, 30.0, 1500.0, 972.0)),
-            window(4, 0.0, (0.0, 30.0, 1920.0, 972.0)),
+            window_at(1, 8.0, (755.0, 116.0, 410.0, 417.0)),
+            window_at(2, 20.0, (0.0, 0.0, 1920.0, 1080.0)),
+            window_at(3, 0.0, (0.0, 30.0, 1500.0, 972.0)),
+            window_at(4, 0.0, (0.0, 30.0, 1920.0, 972.0)),
         ];
-        let no = |_: i32| false;
-        let at = |point, pid| at_point((pid, None), point, &shown, program, no, no);
+        let (no, none) = (|_: i32| false, |_: i32, _: f64| false);
+        let at = |point, pid| at_point((pid, None), point, &shown, program, no, none);
         assert!(matches!(at((900.0, 480.0), 3), At::Permission(p) if p.contains("Notification")));
         assert_eq!(at((300.0, 480.0), 3), At::Ours);
         assert_eq!(at((300.0, 480.0), 4), At::Other);
         assert_eq!(at((1600.0, 480.0), 4), At::Ours);
         assert_eq!(at((300.0, 10.0), 3), At::Other);
-        let window = |id| at_point((3, Some(id)), (300.0, 480.0), &shown, program, no, no);
+        let window = |id| at_point((3, Some(id)), (300.0, 480.0), &shown, program, no, none);
         assert_eq!((window(3), window(7)), (At::Ours, At::Other));
         let under_the_dock = |taker| {
-            at_point((3, None), (300.0, 990.0), &shown, program, no, |pid| {
+            at_point((3, None), (300.0, 990.0), &shown, program, no, |pid, _| {
                 pid == taker
             })
         };
@@ -435,9 +559,46 @@ mod tests {
             (under_the_dock(2), under_the_dock(3)),
             (At::Other, At::Ours)
         );
-        let below = |pid| at_point((4, None), (300.0, 480.0), &shown, program, |p| p == pid, no);
+        let below = |pid| {
+            at_point(
+                (4, None),
+                (300.0, 480.0),
+                &shown,
+                program,
+                |p| p == pid,
+                none,
+            )
+        };
         assert_eq!((below(3), below(5)), (At::Ours, At::Other), "the outline");
         let (me, launchd, nobody) = (std::process::id() as i32, 1, i32::MAX);
+        let to_click = hud::STOP_LEVEL as f64;
+        let under_a_sign = |owner: i32, layer: f64| {
+            let mut signed = vec![window_at(owner, layer, (1000.0, 40.0, 400.0, 26.0))];
+            signed.extend(shown);
+            at_point(
+                (3, None),
+                (1200.0, 50.0),
+                &signed,
+                program,
+                no,
+                plunge_takes,
+            )
+        };
+        assert_eq!(
+            under_a_sign(me, to_click),
+            At::Other,
+            "the click would hit the sign or a question"
+        );
+        assert_eq!(
+            under_a_sign(me, to_click - 1.0),
+            At::Ours,
+            "it lets clicks through"
+        );
+        assert_eq!(
+            under_a_sign(2, to_click),
+            At::Ours,
+            "not a window of plunge"
+        );
         assert!(is_plunge(me) && !is_plunge(launchd));
         let above = |floating, taker, inside| lands_above(50, floating, taker, || inside);
         assert!(!above(launchd, Some(50), Some(50)), "the app itself");
@@ -485,5 +646,9 @@ mod tests {
         assert_eq!(shot.point(5, 5), Ok((20.0, 30.0)));
         assert!(shot.point(100, 5).is_err());
         assert!(shot.point(-1, 5).is_err());
+        let moved = shot.point_with(5, 5, (252.0, 152.0, 200.0, 100.0));
+        assert_eq!(moved, Ok((262.0, 162.0)), "it goes along with the window");
+        let larger = shot.point_with(5, 5, (10.0, 20.0, 260.0, 100.0));
+        assert!(larger.is_err(), "nothing is where the picture shows it");
     }
 }

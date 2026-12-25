@@ -25,6 +25,7 @@ const PAGE: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"
 fn escape_twice() {
     for _ in 0..2 {
         for down in [true, false] {
+            common::only_finder_is_in_front();
             unsafe {
                 let source = CGEventSourceCreate(LIKE_HARDWARE);
                 CGEventPost(0, CGEventCreateKeyboardEvent(source, ESCAPE, down));

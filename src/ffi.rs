@@ -34,6 +34,13 @@ pub struct CGSize {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CGRect {
+    pub origin: CGPoint,
+    pub size: CGSize,
+}
+
+#[repr(C)]
 #[derive(Default, Clone, Copy)]
 pub struct ProcessSerialNumber {
     pub high: u32,
@@ -78,6 +85,7 @@ unsafe extern "C" {
     ) -> AXError;
     pub fn AXValueGetTypeID() -> CFTypeID;
     pub fn AXValueGetValue(value: CFTypeRef, kind: u32, out: *mut c_void) -> bool;
+    pub fn AXValueCreate(kind: u32, value: *const c_void) -> CFTypeRef;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -183,6 +191,10 @@ unsafe extern "C" {
         callback: extern "C" fn(*mut c_void, u32, CGEventRef, *mut c_void) -> CGEventRef,
         info: *mut c_void,
     ) -> CFTypeRef;
+    pub fn CGMainDisplayID() -> u32;
+    pub fn CGGetActiveDisplayList(most: u32, ids: *mut u32, count: *mut u32) -> i32;
+    pub fn CGDisplayBounds(display: u32) -> CGRect;
+    pub fn CGDisplayIsAsleep(display: u32) -> u32;
     pub fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFTypeRef;
     pub fn CGSessionCopyCurrentDictionary() -> CFTypeRef;
     pub fn CGPreflightScreenCaptureAccess() -> bool;

@@ -64,7 +64,7 @@ pub fn work_beside(
             Ask::Do(job) => job(),
             Ask::Finished(outcome) => return outcome,
             Ask::DrawWindows(input, output) => {
-                hud::draw(input, output);
+                hud::draw(input, output, || ());
                 return Err("the windows of plunge closed".into());
             }
         }
