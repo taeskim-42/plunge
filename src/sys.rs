@@ -71,6 +71,13 @@ unsafe extern "C" {
     fn getentropy(buf: *mut c_void, len: usize) -> i32;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     fn _exit(code: i32) -> !;
+    fn sysctlbyname(
+        name: *const c_char,
+        old: *mut c_void,
+        long: *mut usize,
+        new: *mut c_void,
+        new_long: usize,
+    ) -> i32;
     fn sysctl(
         name: *mut i32,
         namelen: u32,
@@ -231,7 +238,63 @@ pub fn open_to_others() -> bool {
     own_app() && !runtime_on()
 }
 
-pub const ACCESSIBILITY_PAGE: &str = "on the page of System Settings that this command opens: open \"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility\" (it is under Privacy & Security; called Accessibility up to macOS 26 and Device Control and Data Access in macOS 27.0 to 27.2, and System & App Protection Override from 27.3, where Override System Protections is the choice to make, not Choose Apps)";
+pub const OPENS_THE_ACCESSIBILITY_PAGE: &str =
+    "open \"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility\"";
+
+#[derive(Clone, Copy)]
+pub struct PermissionPage {
+    pub name: &'static str,
+    pub choice: Option<&'static str>,
+}
+
+impl PermissionPage {
+    pub fn of_this_mac() -> PermissionPage {
+        PermissionPage::in_macos(macos_version())
+    }
+
+    pub fn in_macos(version: Option<(u32, u32)>) -> PermissionPage {
+        let (name, choice) = match version {
+            Some(v) if v >= (27, 3) => (
+                "System & App Protection Override",
+                Some("Override System Protections"),
+            ),
+            Some(v) if v >= (27, 0) => ("Device Control and Data Access", None),
+            _ => ("Accessibility", None),
+        };
+        PermissionPage { name, choice }
+    }
+
+    pub fn told_to_an_agent(self) -> String {
+        let choice = self.choice.map(|c| format!(", choosing {c}"));
+        format!(
+            "in System Settings > Privacy & Security > {}{}; this command opens that page: {OPENS_THE_ACCESSIBILITY_PAGE}",
+            self.name,
+            choice.unwrap_or_default()
+        )
+    }
+}
+
+fn major_and_minor(said: &str) -> Option<(u32, u32)> {
+    let mut parts = said.trim_end_matches('\0').split('.').map(str::parse);
+    let major = parts.next()?.ok()?;
+    Some((major, parts.next().and_then(Result::ok).unwrap_or(0)))
+}
+
+fn macos_version() -> Option<(u32, u32)> {
+    let mut said = [0u8; 32];
+    let mut long = said.len();
+    let got = unsafe {
+        sysctlbyname(
+            c"kern.osproductversion".as_ptr(),
+            said.as_mut_ptr().cast(),
+            &mut long,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    let said = said.get(..long).filter(|_| got == 0)?;
+    major_and_minor(std::str::from_utf8(said).ok()?)
+}
 
 pub fn permission_holder_path() -> Option<String> {
     let me = std::process::id() as i32;
@@ -1809,14 +1872,14 @@ mod tests {
         std::fs::hard_link(&first, &copy).unwrap();
         let mut child = std::process::Command::new(&first)
             .args(["--ignored", "--exact", "sys::tests::sleeps"])
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         let pid = child.id() as i32;
         let start = std::time::Instant::now();
-        while started_from(pid).is_none() && start.elapsed().as_secs() < 10 {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+        let mut said = [0u8; 1];
+        let runs = std::io::Read::read(child.stdout.as_mut().unwrap(), &mut said);
+        assert_eq!(runs.ok(), Some(1), "macOS has let it run");
         let before = started_from(pid);
         std::fs::remove_file(&first).unwrap();
         let (now, started) = (exe_path(pid), started_from(pid));

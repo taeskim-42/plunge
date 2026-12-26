@@ -429,6 +429,14 @@ pub fn launch_site(name: &str, files: &[(&str, &str)]) -> Browser {
     browser
 }
 
+pub fn launch_private_site(name: &str, files: &[(&str, &str)]) -> Browser {
+    let dir = folder_with(name, files);
+    let page = format!("file://{}", dir.join(files[0].0).display());
+    let browser = open_chrome_with(dir, &page, &["--incognito"]);
+    std::thread::sleep(Duration::from_secs(2));
+    browser
+}
+
 pub fn launch_site_with_bubbles(name: &str, files: &[(&str, &str)]) -> Browser {
     let dir = folder_with(name, files);
     let page = format!("file://{}", dir.join(files[0].0).display());
@@ -682,6 +690,14 @@ impl Mcp {
             json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}),
         );
         m
+    }
+
+    pub fn started(&self, pid: i64) -> bool {
+        let out = Command::new("/bin/ps")
+            .args(["-o", "ppid=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim() == self.child.id().to_string()
     }
 
     pub fn rpc(&mut self, method: &str, params: Value) -> Value {

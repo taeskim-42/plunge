@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>让 Claude Code 和其他 AI 智能体使用你 Mac 上的应用。</b><br>
-  大多数步骤不用截图，也不动你的鼠标；plunge 绝不会不先问你就把应用调到前台。
+  大多数步骤不用截图，也不动你的鼠标。你的应用大多会留在后台；要把某个应用调到前台时，plunge 会先问你。
 </p>
 
 <p align="center">
@@ -15,19 +15,21 @@
 
 ---
 
-你用平常的话提出要求，你的智能体（Claude Code、Codex 或其他智能体）就会在你真实的应用里替你点击和输入：Safari、Chrome、访达（Finder）、计算器（Calculator），以及网页上的表单。从这里开始，到第一个任务，大约需要 5 分钟：安装 plunge，打开一项权限，把 plunge 添加到你的智能体中，然后提出要求。
+你用平常的话提出要求，你的智能体（Claude Code、Codex 或其他智能体）就会在你真实的应用里替你点击和输入：Safari、Chrome、访达（Finder）、计算器（Calculator），以及网页上的表单。到第一个任务大约需要 5 分钟。
 
-plunge 读取应用的方式和屏幕阅读器一样：得到一份简短的列表，里面是带编号的按钮和输入框；按下它们时，用的也是 macOS 的同一套功能（辅助功能）。大多数步骤既不碰鼠标，也不需要截图，所以速度快、省 token，应用会留在后台，你可以继续干自己的事。
+plunge 读取应用的方式和屏幕阅读器一样：得到一份简短的列表，里面是带编号的按钮和输入框；按下它们时，用的也是 macOS 的同一套功能（辅助功能）。所以速度快、省 token，你可以继续干自己的事。
 
 <p align="center">
   <img src="../../assets/demo.gif" width="700" alt="Google Chrome 中的一份联系表单正在逐项自动填写，画面上有一个小小的紫色智能体光标。随后弹出对话框，询问“Allow this in Google Chrome?”，并说明 claude-code 想让 plunge 按下 Send；可以选择 Allow 或 Deny。">
 </p>
 
-图中，Claude Code 正在填写一个测试页面。在按下 Send 之前，plunge 会先询问 Mac 前的人。它在按下大多数有风险的按钮之前都会询问，但不是全部：在我们的测试中，大约每五个里就有一个未经询问便漏了过去，而与钱有关的按钮，最多时每三个里就漏掉一个（[详情](#safety)）。（剪辑自一段录屏，原速播放；最后一帧画面停留两秒。）
+图中，Claude Code 正在填写一个测试页面。在按下 Send 之前，plunge 会先问你。它会漏掉一些有风险的按钮（在我们的测试中大约每五个漏一个，与钱有关的按钮最多每三个漏一个），所以它工作时请留在 Mac 前（[详情](#safety)）。（一段录屏，原速播放，剪掉了一部分。）
 
 ## 开始使用
 
-你需要一台运行 macOS 14 或更高版本的 Mac，以及一个智能体，例如 Claude Code。plunge 本身不需要账号，也不需要 API 密钥。到目前为止，我们只在装有 macOS 26 和 27 的 Apple 芯片 Mac 上测试过，它也还没有付费的 Apple 签名（[这意味着什么](#macs)）。plunge 从应用中读到的内容会交给你的智能体，再由智能体发送给它的模型提供商（[更多说明](#questions)）。
+你需要一台运行 macOS 14 或更高版本的 Mac，以及一个智能体，例如 Claude Code。plunge 是免费的，不需要账号，也不需要 API 密钥；你的智能体照常使用它自己的套餐。[卸载](#remove)只要一分钟。到目前为止，我们只在装有 macOS 26 和 27 的 Apple 芯片 Mac 上测试过，它也还没有付费的 Apple 签名（[更多说明](#macs)）。plunge 从应用中读到的内容会交给你的智能体，再由智能体发送给它的模型提供商（[更多说明](#questions)）。
+
+请把下面的命令粘贴到没有运行 Claude Code 的终端窗口里（按 <kbd>Cmd</kbd>+<kbd>N</kbd> 可以打开一个新窗口）。
 
 ### 1. 安装 plunge
 
@@ -37,32 +39,28 @@ plunge 读取应用的方式和屏幕阅读器一样：得到一份简短的列�
 brew install taeskim-42/tap/plunge
 ```
 
-没有 Homebrew？下面这两行命令不用它也能完成同样的安装。如果运行后什么都没有显示，就表示成功了：
+没有 Homebrew？下面这两行命令不用它也能完成同样的安装：
 
 ```sh
 mkdir -p ~/.local/bin && curl -fsSL https://github.com/taeskim-42/plunge/releases/latest/download/plunge-macos-universal.tar.gz | tar -xz -C ~/.local/bin plunge
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 
+想确认是否成功，请运行 `plunge --version`：它会显示 `plunge` 和一个数字。如果没有，请看[出问题时](#fails)。
+
 ### 2. 允许它控制应用
 
-> **打开这项权限之前，请先了解：** macOS 会把这项权限授予你的终端，而不是只授予 plunge。这样一来，在这个终端里运行的一切，也都能读取和控制你 Mac 上的应用。权限打开后，你的智能体可以读取任何已打开的应用，包括邮件和聊天消息（[更多说明](#questions)）。如果不想给日常使用的终端这么大的权限，请在另一个终端应用（例如 iTerm）里运行智能体，只为那个应用打开权限。你随时可以在同一个页面上把它重新关掉。如果不想让 plunge 查看某些应用（例如 Mail），可以把它们写进 [`PLUNGE_NOT_IN`](#safety)。
+> **打开这项权限之前，请先了解：** macOS 会把这项权限授予你的整个终端应用，而不是只授予 plunge。权限打开期间，在这个终端里运行的一切都能读取和控制你 Mac 上的应用，包括邮件和聊天消息（[更多说明](#questions)）。只是试用 plunge？用完后请在同一个页面上把它重新关掉。如果每天都用，另外准备一个只给智能体用的终端应用（例如 iTerm）更安全。
 
-如果你使用 Claude Desktop，或使用运行在 VS Code 等其他应用里的智能体，请跳过这一步，改为按照[其他智能体](#others)一节操作。其他所有人：在你要使用智能体的那个终端里，用下面的命令问一下 plunge，该为哪个程序打开权限：
+如果你的智能体不在终端里运行（Claude Desktop、VS Code），请改为按照[其他智能体](#others)一节操作。其他所有人，请在运行智能体的那个终端应用里：
 
 ```sh
 plunge doctor
 ```
 
-`not ready: turn on ...` 这一行会写出这个程序的名称。如果你在“终端”（Terminal）里使用 Claude Code，这个程序就是“终端”，不是 plunge，也不是 Claude。现在打开带有开关的页面，把这个程序的开关打开：
+如果显示 `ready:`，请继续第 3 步。如果显示 `not ready:`，请运行它给出的命令：会打开一个带有开关的页面。在那里打开它所写的那个程序的开关。如果你在“终端”（Terminal）里使用 Claude Code，这个程序就是“终端”，不是 plunge，也不是 Claude。如果列表里没有它，请点击 **+** 并选择它（“终端”在“应用程序 → 实用工具”中）。macOS 可能会要求你输入密码。
 
-```sh
-open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-```
-
-如果列表里没有这个程序，请点击 **+** 并选择它（“终端”在“应用程序 → 实用工具”中）。macOS 可能会要求你输入密码。
-
-再运行一次 `plunge doctor`。现在，它的第二行应该显示 `ready:`。录屏可以保持关闭。最后几行会给出第 3 步要用的命令。
+然后再运行一次 `plunge doctor`。仍然显示 `not ready:`？请退出那个程序（<kbd>Cmd</kbd>+<kbd>Q</kbd>），重新打开，再试一次。
 
 ### 3. 把它添加到你的智能体中
 
@@ -72,13 +70,19 @@ Claude Code：
 claude mcp add --scope user plunge -- "$(command -v plunge)" mcp --here
 ```
 
+如果不想让 plunge 查看 Mail 和 Messages（[能做到哪一步](#safety)），请改用下面这一行（已经添加过？请先运行 `claude mcp remove plunge`）：
+
+```sh
+claude mcp add --scope user plunge -e PLUNGE_NOT_IN=Mail,Messages -- "$(command -v plunge)" mcp --here
+```
+
 Codex：
 
 ```sh
 codex mcp add plunge -- "$(command -v plunge)" mcp --here
 ```
 
-如果返回的信息中有 `Added`，就表示成功了（`already exists` 表示之前已经添加过；如果当时添加的是 0.1.0 或 0.1.1，请看[下文](#old)）。**如果你的智能体正在运行，请退出后重新启动它。**Claude Desktop、VS Code、Gemini CLI 等客户端的添加方法，请参阅[其他智能体](#others)。
+如果返回的信息中有 `Added`，就表示成功了（`already exists` 表示之前已经添加过；如果当时添加的是 0.1.0 或 0.1.1，请看[下文](#old)）。**如果你的智能体正在运行，请退出后重新启动它**（Claude Code：输入 `/exit`，再运行 `claude`）。更多：[其他智能体](#others)。
 
 ### 4. 交给它第一个任务
 
@@ -88,7 +92,7 @@ codex mcp add plunge -- "$(command -v plunge)" mcp --here
 Use plunge to work out 127 × 46 in Calculator.
 ```
 
-第一次使用时，智能体会先在终端里询问你，然后才使用 plunge，而且可能不止问一次；在你回答之前，计算器不会有任何动作。之后计算器会打开，一个小小的紫色光标会显示正在按下的每个键，答案是 5,842。屏幕右上角有一个小标记，告诉你 plunge 正在哪个应用里操作。
+第一次使用时，智能体会先在终端里询问你，然后才使用 plunge，而且可能不止问一次：如果问题里写着 plunge，请选择 **Yes**。在你回答之前，计算器不会有任何动作。之后计算器会打开，一个小小的紫色光标会显示正在按下的每个键，答案是 5,842。plunge 工作时，随时按两次 <kbd>Esc</kbd> 就能让它停下。
 
 如果你得到了答案，但计算器没有打开，就说明没有用到 plunge：请在 Claude Code 中输入 `/mcp`，查看 plunge 是否已连接，并参阅[如果出了问题](#fails)。
 
@@ -100,7 +104,7 @@ Use plunge to work out 127 × 46 in Calculator.
 
 | 看到的提示 | 解决办法 |
 |---|---|
-| `command not found: plunge` | 打开一个新的终端窗口；如果还是不行，请把第 1 步中 `curl` 那两行命令重新运行一遍（如果这时出现错误，说明下载失败了）；如果是用 `cargo install` 安装的，请运行“自己构建”一节中带 `PATH` 的那行命令 |
+| `command not found: plunge` | 打开一个新的终端窗口；如果还是不行，请用和之前一样的方法把第 1 步重新做一遍（如果这时出现错误，说明下载失败了）；如果是用 `cargo install` 安装的，请运行“自己构建”一节中带 `PATH` 的那行命令 |
 | 打开开关后，仍然显示 `not ready:` | 先确认那一行写出的程序的开关已经打开，然后退出那个程序（<kbd>Cmd</kbd>+<kbd>Q</kbd>），重新打开它，再运行一次 `plunge doctor` |
 | `Missing a command after the server name` | 你的 shell 找不到 plunge；解决办法与本表第一行相同 |
 | `Failed to connect` | 先运行 `claude mcp remove plunge`，确认 `plunge --version` 能正常运行，再用第 3 步中的命令重新添加 |
@@ -213,7 +217,7 @@ plunge 从另一头入手：
 
   <details><summary>更多</summary>
 
-  Chrome 在后台时会一直留在后台，plunge 在其中自己的标签页里工作；当你回到那个窗口时，正在进行的步骤或询问一结束，你离开时的那个标签页就会重新回到前面。如果那个窗口在你正在用的应用旁边一直看得见，那么在 plunge 工作期间以及之后最多 25 秒内，你会在里面看到 plunge 的网页。如果你点击了 plunge 网页里的输入框、按钮或链接，或者看着这个网页回答了 plunge 的询问，这个网页就会留在那里，直到你离开那个窗口。当光标在这个网页的文本框里时，即使你去了别的应用（例如去复制密码），它也会留在那里。你正在使用 Chrome 时，或者当前桌面上没有 Chrome 的窗口时，plunge 会打开自己的窗口：它会等到你有 3 秒没有碰键盘和鼠标，用一个小标记提示你，然后打开；这时窗口可能会短暂盖在你的窗口上面。如果当前桌面上没有 Chrome 的窗口，plunge 会先问你（除非你已允许它在那个标签页里继续），因为打开时 Chrome 会来到前台约 0.05 秒；你的屏幕不会切换到别的桌面。如果你没有停手，或者正在全屏幕视图下，它什么都不会打开。Chrome 不会在被其他窗口完全盖住的窗口里绘制任何内容，所以当 plunge 打开的网页在这样的窗口里时，它会把这个窗口稍微移动一点，让它在其他窗口的边缘露出一条细线；当你回到那个窗口、工作停下来或 plunge 结束时（如果是被强制结束，最迟在它下次启动时），再把它放回原处。（如果只开着无痕式窗口，Chrome 会为这个网页打开一个普通窗口，并短暂来到前台。）有些步骤只能在前台进行：按键、文件对话框，以及对不提供按下操作的元素做的真实鼠标点击。plunge 不会为这些步骤抢占前台，而是停下来并说明；智能体接着可以用 `front` 来问你，由你在屏幕上决定。Safari 和 Chrome 在某些步骤会自己来到前台，最常见的是链接或新标签页按钮打开标签页时；plunge 会把前台还给你原来在用的应用，但如果浏览器在另一个桌面上，macOS 可能会把你的屏幕短暂切换过去。
+  Chrome 在后台时会一直留在后台，plunge 在其中自己的标签页里工作；当你回到那个窗口时，正在进行的步骤或询问一结束，你离开时的那个标签页就会重新回到前面。如果那个窗口在你正在用的应用旁边一直看得见，那么在 plunge 工作期间以及之后最多 25 秒内，你会在里面看到 plunge 的网页。如果你点击了 plunge 网页里的输入框、按钮或链接，或者看着这个网页回答了 plunge 的询问，这个网页就会留在那里，直到你离开那个窗口。当光标在这个网页的文本框里时，即使你去了别的应用（例如去复制密码），它也会留在那里。你正在使用 Chrome 时，或者当前桌面上没有 Chrome 的窗口时，plunge 会打开自己的窗口：它会等到你有 3 秒没有碰键盘和鼠标，用一个小标记提示你，然后打开；这时窗口可能会短暂盖在你的窗口上面。如果当前桌面上没有 Chrome 的窗口，或者 Chrome 在后台且只开着无痕式窗口，plunge 会先问你（除非你已允许它在那个标签页里继续），因为打开时 Chrome 会短暂来到前台：在我们的测试中大多不到 0.1 秒，在较慢的机器上约半秒。你的屏幕不会切换到别的桌面。如果你没有停手，或者正在全屏幕视图下，它什么都不会打开。Chrome 不会在被其他窗口完全盖住的窗口里绘制任何内容，所以当 plunge 打开的网页在这样的窗口里时，它会把这个窗口稍微移动一点，让它在其他窗口的边缘露出一条细线；当你回到那个窗口、工作停下来或 plunge 结束时（如果是被强制结束，最迟在它下次启动时），再把它放回原处。有些步骤只能在前台进行：按键、文件对话框，以及对不提供按下操作的元素做的真实鼠标点击。plunge 不会为这些步骤抢占前台，而是停下来并说明；智能体接着可以用 `front` 来问你，由你在屏幕上决定。Safari 和 Chrome 在某些步骤会自己来到前台，最常见的是链接或新标签页按钮打开标签页时；plunge 会把前台还给你原来在用的应用，但如果浏览器在另一个桌面上，macOS 可能会把你的屏幕短暂切换过去。
 
   </details>
 
@@ -367,7 +371,7 @@ Azure OpenAI 端点使用 `api-key` 请求头；其他端点使用 `Authorizatio
 
 </details>
 
-**怎么卸载？** 先把它从智能体中移除（`claude mcp remove plunge`、`codex mcp remove plunge`，或删除 JSON 中的那一项），再运行 `brew uninstall plunge`（如果是用 `curl` 那两行命令安装的，则运行 `rm ~/.local/bin/plunge`；如果是用 cargo 安装的，则运行 `cargo uninstall plunge`），并在第 2 步的那个页面以及“录屏与系统录音”页面中，把之前启用的那个程序的开关重新关掉。可能留下的东西：文件夹 `~/.config/plunge`、`~/.zshrc` 中带 `PATH` 的那一行，以及（如果你自己构建过）`~/Applications/Plunge.app`（请先用 `plunge keychain forget SITE` 删除已保存的登录信息）。仍留在权限页面列表里的 `plunge`，可以在那里点 **−** 把它移除。
+<a id="remove"></a>**怎么卸载？** 先把它从智能体中移除（`claude mcp remove plunge`、`codex mcp remove plunge`，或删除 JSON 中的那一项），再运行 `brew uninstall plunge`（如果是用 `curl` 那两行命令安装的，则运行 `rm ~/.local/bin/plunge`；如果是用 cargo 安装的，则运行 `cargo uninstall plunge`），并在第 2 步的那个页面（用 `open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"` 打开）把那个程序的开关重新关掉；如果你在“录屏与系统录音”页面里也打开过它，也请在那里关掉。可能留下的东西：文件夹 `~/.config/plunge`、`~/.zshrc` 中带 `PATH` 的那一行，以及（如果你自己构建过）`~/Applications/Plunge.app`（请先用 `plunge keychain forget SITE` 删除已保存的登录信息）。仍留在权限页面列表里的 `plunge`，可以在那里点 **−** 把它移除。
 
 ## 致谢
 

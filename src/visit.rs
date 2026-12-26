@@ -159,18 +159,46 @@ pub enum Need {
     NoWindowIsOpen,
     TheyUseTheirs,
     TheirsIsElsewhere(Cf),
+    OnlyPrivateOnesAreOpen,
 }
 
 fn is_elsewhere(app: &App, window: &Cf) -> bool {
     sight::of(app, window) == View::Elsewhere
 }
 
-pub const OPENS_A_WINDOW_HERE: &str = "open a window of Chrome on this desktop, where it has none (Chrome comes forward for about 0.05 s)";
+pub const OPENS_A_WINDOW_HERE: &str = "open a window of Chrome on this desktop, where it has none (Chrome comes forward for a moment)";
+pub const OPENS_A_NORMAL_WINDOW: &str = "open a normal window of Chrome, which has only Incognito or guest windows open (Chrome comes forward for a moment)";
+
+fn is_private(title: &str) -> bool {
+    const CHANNELS: [&str; 3] = ["Beta", "Dev", "Canary"];
+    let Some((_, after)) = title.rsplit_once("Chrome") else {
+        return false;
+    };
+    let after = after.trim_start();
+    let after = CHANNELS
+        .iter()
+        .find_map(|c| after.strip_prefix(c))
+        .unwrap_or(after);
+    let after = after.trim_start_matches(|c: char| c.is_whitespace() || "“”\"".contains(c));
+    after.starts_with(['(', '（']) && after.trim_end().ends_with([')', '）'])
+}
+
+fn is_a_private_window(window: &Cf) -> bool {
+    is_private(&ax::text(window, "AXTitle"))
+}
+
+fn has_only_private_windows(app: &App) -> bool {
+    let windows = app.browser_windows();
+    !windows.is_empty() && windows.iter().all(is_a_private_window)
+}
 
 impl Need {
     pub fn reason(&self) -> Option<String> {
-        let brings_chrome_forward = !matches!(self, Need::TheyUseTheirs);
-        brings_chrome_forward.then(|| OPENS_A_WINDOW_HERE.into())
+        match self {
+            Need::TheyUseTheirs => None,
+            Need::OnlyPrivateOnesAreOpen => Some(OPENS_A_NORMAL_WINDOW.into()),
+            Need::NoWindowIsOpen | Need::TheirsIsElsewhere(_) => Some(OPENS_A_WINDOW_HERE.into()),
+        }
     }
 
     fn is_still_there(&self, app: &App) -> bool {
@@ -178,6 +206,7 @@ impl Need {
             Need::NoWindowIsOpen => true,
             Need::TheyUseTheirs => they_use_a_page_of_theirs(app),
             Need::TheirsIsElsewhere(window) => is_elsewhere(app, window),
+            Need::OnlyPrivateOnesAreOpen => has_only_private_windows(app),
         }
     }
 }
@@ -210,8 +239,13 @@ pub fn needs_a_window(app: &App) -> Result<Option<Need>, String> {
     if is_known_to_have_no_window(app) {
         return Ok(Some(Need::NoWindowIsOpen));
     }
+    let used = ax::browser_window_in_use(app.pid);
+    let may_be_private = used.as_ref().is_none_or(is_a_private_window);
+    if may_be_private && has_only_private_windows(app) {
+        return Ok(Some(Need::OnlyPrivateOnesAreOpen));
+    }
     let is_here = |w: &Cf| !is_elsewhere(app, w);
-    Ok(match ax::browser_window_in_use(app.pid) {
+    Ok(match used {
         Some(used) if is_here(&used) => None,
         Some(used) => Some(Need::TheirsIsElsewhere(used)),
         None if app.browser_windows().iter().any(is_here) => None,
@@ -578,6 +612,32 @@ pub fn close(app: &App, hold: &Hold) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_window_is_known_by_its_title_in_every_language() {
+        for private in [
+            "New Tab - Google Chrome (Incognito)",
+            "New Tab - Google Chrome (Guest)",
+            "New Tab - Google Chrome Beta (Incognito)",
+            "로그인 - Chrome (시크릿 모드)",
+            "로그인 - Chrome(게스트)",
+            "新しいタブ - Google Chrome（シークレット）",
+            "„Naujas skirtukas - „Google Chrome“ (Inkognito)",
+        ] {
+            assert!(is_private(private), "{private}");
+        }
+        for open in [
+            "New Tab - Google Chrome",
+            "New Tab - Google Chrome - Mina (work)",
+            "New Tab – Google Chrome – Mina",
+            "Nova guia - Google Chrome: Mina",
+            "Chrome (browser) - Wikipedia - Google Chrome",
+            "Notes (draft)",
+            "",
+        ] {
+            assert!(!is_private(open), "{open}");
+        }
+    }
 
     #[test]
     fn a_profile_that_could_mean_another_browser_is_not_used() {

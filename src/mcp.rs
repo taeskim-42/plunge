@@ -95,7 +95,7 @@ pub fn no_accessibility() -> String {
     format!(
         "plunge may not use Accessibility yet. Someone at this Mac has to turn on {} {}. Then try again.",
         sys::permission_holder(),
-        sys::ACCESSIBILITY_PAGE
+        sys::PermissionPage::of_this_mac().told_to_an_agent()
     )
 }
 

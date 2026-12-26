@@ -199,6 +199,7 @@ thread_local! {
 
 static STOPPED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 static STOPS: AtomicU64 = AtomicU64::new(0);
+static LAST_HUMAN_MS: AtomicU64 = AtomicU64::new(0);
 static UNHEARD: AtomicBool = AtomicBool::new(false);
 const STOP_HOLDS: Duration = Duration::from_secs(30);
 static LAST_ESCAPE: Mutex<Option<Instant>> = Mutex::new(None);
@@ -1095,7 +1096,6 @@ pub struct Hud {
     input: Mutex<PipeWriter>,
     child: Option<i32>,
     answers: Mutex<Receiver<(u64, Answer)>>,
-    last_human_ms: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     ready: Arc<AtomicBool>,
     gone: Arc<AtomicBool>,
@@ -1132,10 +1132,9 @@ impl Hud {
         };
         let (tx, rx) = channel::<(u64, Answer)>();
         let ready = Arc::new(AtomicBool::new(false));
-        let last_human_ms = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let gone = Arc::new(AtomicBool::new(false));
-        let (human, halt, up) = (last_human_ms.clone(), stop.clone(), ready.clone());
+        let (halt, up) = (stop.clone(), ready.clone());
         let ended = gone.clone();
         let answered = Arc::new(AtomicU64::new(0));
         let heard = answered.clone();
@@ -1148,7 +1147,7 @@ impl Hud {
                     up.store(true, Ordering::SeqCst);
                 }
                 if v.get("human").is_some() {
-                    human.store(now_ms(), Ordering::SeqCst);
+                    LAST_HUMAN_MS.store(now_ms(), Ordering::SeqCst);
                 }
                 if v.get("stop").is_some() {
                     note_the_stop(v["by"] == "button");
@@ -1168,7 +1167,6 @@ impl Hud {
             input: Mutex::new(input),
             child,
             answers: Mutex::new(rx),
-            last_human_ms,
             stop,
             ready,
             gone,
@@ -1212,28 +1210,47 @@ impl Hud {
     }
 }
 
-static HUD: OnceLock<Option<Hud>> = OnceLock::new();
+struct Kept<T>(Mutex<Option<Option<Arc<T>>>>);
 
-fn unless_locked<T>(
-    slot: &OnceLock<Option<T>>,
-    locked: impl Fn() -> bool,
-    start: impl FnOnce() -> Option<T>,
-) -> Option<&T> {
-    if slot.get().is_none() && locked() {
-        return None;
+impl<T> Kept<T> {
+    const fn nothing() -> Kept<T> {
+        Kept(Mutex::new(None))
     }
-    slot.get_or_init(start).as_ref()
+
+    fn now(&self) -> Option<Arc<T>> {
+        self.0.lock().ok()?.clone().flatten()
+    }
+
+    fn or_start(
+        &self,
+        locked: impl Fn() -> bool,
+        start: impl FnOnce() -> Option<T>,
+    ) -> Option<Arc<T>> {
+        let mut slot = self.0.lock().ok()?;
+        if slot.is_none() && locked() {
+            return None;
+        }
+        slot.get_or_insert_with(|| start().map(Arc::new)).clone()
+    }
+
+    fn give_up(&self, has_ended: impl Fn(&T) -> bool) -> Option<Arc<T>> {
+        let mut slot = self.0.lock().ok()?;
+        let goes = |kept: &mut Option<Arc<T>>| kept.as_deref().is_none_or(&has_ended);
+        slot.take_if(goes).flatten()
+    }
 }
 
+static HUD: Kept<Hud> = Kept::nothing();
+
 pub fn close() {
-    if let Some(child) = HUD.get().and_then(Option::as_ref).and_then(|h| h.child) {
+    if let Some(child) = HUD.give_up(|_| true).and_then(|h| h.child) {
         sys::end_child(child);
     }
 }
 
-fn hud() -> Option<&'static Hud> {
+fn hud() -> Option<Arc<Hud>> {
     let not_now = || crate::ax::screen_locked() || !crate::ax::trusted();
-    unless_locked(&HUD, not_now, Hud::start)
+    HUD.or_start(not_now, Hud::start)
 }
 
 pub fn is_there(until: Instant) -> bool {
@@ -1251,7 +1268,7 @@ fn note_the_stop(by_the_button: bool) {
     if by_the_button || tab::is_shown() {
         grant::end_all();
         let is_left = !by_the_button && !works_now();
-        if let Some(h) = HUD.get().and_then(Option::as_ref).filter(|_| is_left) {
+        if let Some(h) = HUD.now().filter(|_| is_left) {
             h.send(json!({"op": "no sign"}));
         }
     }
@@ -1332,7 +1349,7 @@ impl OpensAWindow {
         if yes {
             show_what_it_does(say::on_the_marks().opens_a_window, "", true);
         } else if before {
-            if let Some(h) = HUD.get().and_then(Option::as_ref) {
+            if let Some(h) = HUD.now() {
                 h.send(json!({"op": "no sign"}));
             }
             sign_again();
@@ -1361,7 +1378,7 @@ pub struct SignAway;
 
 impl SignAway {
     pub fn until_dropped() -> Result<SignAway, String> {
-        let gone = HUD.get().and_then(Option::as_ref).is_none_or(|h| {
+        let gone = HUD.now().is_none_or(|h| {
             let gone = h.heard(|id| json!({"op": "sign away", "id": id}));
             if !gone {
                 h.send(json!({"op": "signs back"}));
@@ -1377,7 +1394,7 @@ impl SignAway {
 
 impl Drop for SignAway {
     fn drop(&mut self) {
-        if let Some(h) = HUD.get().and_then(Option::as_ref) {
+        if let Some(h) = HUD.now() {
             h.send(json!({"op": "signs back"}));
         }
         sign_again();
@@ -1389,7 +1406,7 @@ pub fn working_in(app: &str) {
         *now = crate::guard::clean(app, 40);
     }
     if tab::is_shown()
-        && let Some(h) = HUD.get().and_then(Option::as_ref)
+        && let Some(h) = HUD.now()
     {
         h.send(json!({"op": "no sign"}));
     }
@@ -1429,13 +1446,13 @@ fn goes_away_after(h: &Hud, stays: Duration) {
 
 pub fn show_an_app_left_to_plunge() -> bool {
     let left = grant::app_left_to_plunge();
-    let Some((h, app)) = HUD.get().and_then(Option::as_ref).zip(left) else {
+    let Some((h, app)) = HUD.now().zip(left) else {
         return false;
     };
     let words = say::on_the_marks();
     let text = format!("{} · {}", words.left_to, crate::guard::clean(&app, 40));
     h.send(json!({"op": "sign", "text": text, "stop": words.stop}));
-    goes_away_after(h, grant::UNUSED_AT_MOST);
+    goes_away_after(&h, grant::UNUSED_AT_MOST);
     true
 }
 
@@ -1445,9 +1462,9 @@ pub fn hide() {
         now.clear();
     }
     if !show_an_app_left_to_plunge()
-        && let Some(h) = HUD.get().and_then(Option::as_ref)
+        && let Some(h) = HUD.now()
     {
-        goes_away_after(h, SIGN_STAYS);
+        goes_away_after(&h, SIGN_STAYS);
     }
 }
 
@@ -1457,7 +1474,14 @@ pub fn listen() {
 }
 
 pub fn begin() {
-    if let Some(h) = HUD.get().and_then(Option::as_ref) {
+    let has_ended = |h: &Hud| h.child.is_some() && h.gone.load(Ordering::SeqCst);
+    if let Some(child) = HUD.give_up(has_ended).and_then(|h| h.child) {
+        sys::end_child(child);
+        STOPS.fetch_add(1, Ordering::SeqCst);
+        grant::end_all();
+        tab::draw_again();
+    }
+    if let Some(h) = HUD.now() {
         h.stop.store(false, Ordering::SeqCst);
     }
 }
@@ -1467,24 +1491,22 @@ fn lost_its_painter(h: &Hud) -> bool {
 }
 
 pub fn who_stopped() -> String {
-    let painter = HUD.get().and_then(Option::as_ref);
-    told_to_stop().unwrap_or_else(|| match painter.is_some_and(lost_its_painter) {
+    let painter = HUD.now();
+    told_to_stop().unwrap_or_else(|| match painter.is_some_and(|h| lost_its_painter(&h)) {
         _ if sys::cancelled() => "stopped by the user".into(),
-        true => "stopped: the process that draws plunge's marks and its Stop button has ended; connect plunge again (in Claude Code: /mcp, plunge, Reconnect)".into(),
+        true => "stopped: the process that draws plunge's marks and its Stop button has ended, so nothing more was done. Observe and go on: the next call starts it again. If this comes back, connect plunge again (in Claude Code: /mcp, plunge, Reconnect)".into(),
         false => "stopped: the person pressed Escape twice. Do nothing more with plunge now; tell them what you were doing and ask how to go on".into(),
     })
 }
 
 pub fn stopped() -> bool {
-    HUD.get()
-        .and_then(Option::as_ref)
-        .is_some_and(|h| h.stop.load(Ordering::SeqCst) || lost_its_painter(h))
+    HUD.now()
+        .is_some_and(|h| h.stop.load(Ordering::SeqCst) || lost_its_painter(&h))
         || told_to_stop().is_some()
 }
 
 fn human_age() -> Option<Duration> {
-    let h = HUD.get().and_then(Option::as_ref)?;
-    let at = h.last_human_ms.load(Ordering::SeqCst);
+    let at = LAST_HUMAN_MS.load(Ordering::SeqCst);
     (at > 0).then(|| Duration::from_millis(now_ms().saturating_sub(at)))
 }
 
@@ -1584,7 +1606,7 @@ fn answer_to(
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok((got, answer)) if got == id && Instant::now() < until => return Ok(answer),
             Err(RecvTimeoutError::Disconnected) => {
-                return Err("not done: plunge's dialog went away before anyone answered; restart plunge (the MCP server)".into());
+                return Err("not done: plunge's dialog went away before anyone answered; send this line again: plunge then opens it anew".into());
             }
             _ => continue,
         }
@@ -1677,11 +1699,34 @@ mod tests {
 
     #[test]
     fn a_locked_screen_is_forgotten_once_it_is_unlocked() {
-        let slot = OnceLock::new();
-        assert!(unless_locked(&slot, || true, || Some(1)).is_none());
-        assert!(slot.get().is_none(), "the refusal was kept");
-        assert_eq!(unless_locked(&slot, || false, || Some(1)), Some(&1));
-        assert_eq!(unless_locked(&slot, || true, || None), Some(&1));
+        let slot = Kept::nothing();
+        assert!(slot.or_start(|| true, || Some(1)).is_none());
+        assert_eq!(slot.or_start(|| false, || Some(1)).as_deref(), Some(&1));
+        assert_eq!(slot.or_start(|| true, || None).as_deref(), Some(&1));
+    }
+
+    #[test]
+    fn a_window_process_that_ended_is_started_again_by_the_next_call() {
+        let slot = Kept::nothing();
+        let start = |n| slot.or_start(|| false, || Some(n)).as_deref().copied();
+        assert_eq!((start(1), start(2)), (Some(1), Some(1)), "one is enough");
+        assert!(slot.give_up(|_| false).is_none(), "it still runs");
+        assert_eq!(start(3), Some(1));
+        assert_eq!(slot.give_up(|_| true).as_deref(), Some(&1));
+        assert_eq!(start(4), Some(4), "a new one");
+        let failed = Kept::<i32>::nothing();
+        assert!(failed.or_start(|| false, || None).is_none());
+        assert!(
+            failed.or_start(|| false, || Some(5)).is_none(),
+            "once a call"
+        );
+        assert!(failed.give_up(|_| false).is_none());
+        let again = failed.or_start(|| false, || Some(6));
+        assert_eq!(
+            again.as_deref(),
+            Some(&6),
+            "a start that failed is tried again"
+        );
     }
 
     #[test]

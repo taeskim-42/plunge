@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Deixe o Claude Code e outros agentes de IA usarem os apps do seu Mac.</b><br>
-  A maioria dos passos não precisa de screenshot nem encosta no seu mouse, e o plunge nunca traz um app para a frente sem perguntar a você.
+  A maioria dos passos não precisa de screenshot nem encosta no seu mouse. Os seus apps quase sempre ficam atrás, e o plunge pergunta antes de trazer um para a frente.
 </p>
 
 <p align="center">
@@ -15,19 +15,21 @@
 
 ---
 
-Você pede com palavras simples, e o seu agente (Claude Code, Codex ou outro) clica e digita nos seus apps de verdade: Safari, Chrome, Finder, Calculadora, formulários em páginas web. Daqui até a primeira tarefa são cerca de 5 minutos: instalar o plunge, ativar uma permissão, adicioná-lo ao seu agente e fazer o pedido.
+Você pede com palavras simples, e o seu agente (Claude Code, Codex ou outro) clica e digita nos seus apps de verdade: Safari, Chrome, Finder, Calculadora, formulários em páginas web. A primeira tarefa está a cerca de 5 minutos daqui.
 
-O plunge lê um app como um leitor de tela faz, na forma de uma lista curta de botões e campos numerados, e os aciona pela mesma parte do macOS (a acessibilidade). A maioria dos passos nunca encosta no mouse nem precisa de screenshot, então são rápidos, gastam poucos tokens e o app fica em segundo plano enquanto você continua trabalhando.
+O plunge lê um app como um leitor de tela faz, na forma de uma lista curta de botões e campos numerados, e os aciona pela mesma parte do macOS (a acessibilidade). Por isso é rápido, gasta poucos tokens e deixa você continuar trabalhando.
 
 <p align="center">
   <img src="../../assets/demo.gif" width="700" alt="Um formulário de contato no Google Chrome se preenche sozinho, campo por campo, com um pequeno cursor de agente na cor roxa. Depois, uma caixa de diálogo pergunta: Allow this in Google Chrome? O claude-code quer que o plunge acione o botão Send. Allow ou Deny.">
 </p>
 
-Aqui, o Claude Code preenche uma página de teste. Antes de acionar o botão Send, o plunge pede confirmação à pessoa que está diante do Mac. Ele pede confirmação antes de acionar a maioria dos botões arriscados, mas não todos: nos nossos testes, cerca de um em cada cinco passou sem nenhuma pergunta e, dos botões que envolvem dinheiro, até um em cada três ([detalhes](#safety)). (Trechos de uma única gravação, na velocidade real; a última imagem fica parada por dois segundos.)
+Aqui, o Claude Code preenche uma página de teste. Antes de acionar o botão Send, o plunge pergunta a você. Alguns botões arriscados escapam (nos nossos testes, cerca de um em cada cinco e, quando há dinheiro envolvido, até um em cada três), então fique diante do Mac enquanto ele trabalha ([detalhes](#safety)). (Uma única gravação, na velocidade real, com partes cortadas.)
 
 ## Primeiros passos
 
-Você precisa de um Mac com macOS 14 ou superior e de um agente como o Claude Code. O plunge em si não precisa de conta nem de chave de API. Até agora ele só foi testado em Macs com Apple Silicon e macOS 26 e 27, e ainda não tem uma assinatura paga da Apple ([o que isso significa](#macs)). O que ele lê nos seus apps vai para o seu agente e, de lá, para o provedor de modelo do agente ([saiba mais](#questions)).
+Você precisa de um Mac com macOS 14 ou superior e de um agente como o Claude Code. O plunge é gratuito e não precisa de conta nem de chave de API; o seu agente usa o plano de sempre. [Remover](#remove) leva um minuto. Até agora ele só foi testado em Macs com Apple Silicon e macOS 26 e 27, e ainda não tem uma assinatura paga da Apple ([saiba mais](#macs)). O que ele lê nos seus apps vai para o seu agente e, de lá, para o provedor de modelo do agente ([saiba mais](#questions)).
+
+Cole os comandos abaixo em uma janela do Terminal em que o Claude Code não esteja em execução (<kbd>Cmd</kbd>+<kbd>N</kbd> abre uma nova).
 
 ### 1. Instale o plunge
 
@@ -37,32 +39,28 @@ Com o [Homebrew](https://brew.sh):
 brew install taeskim-42/tap/plunge
 ```
 
-Não tem o Homebrew? Estas duas linhas fazem o mesmo sem ele. Se elas não mostrarem nada, deu certo:
+Não tem o Homebrew? Estas duas linhas fazem o mesmo sem ele:
 
 ```sh
 mkdir -p ~/.local/bin && curl -fsSL https://github.com/taeskim-42/plunge/releases/latest/download/plunge-macos-universal.tar.gz | tar -xz -C ~/.local/bin plunge
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 
+Para ver se deu certo, execute `plunge --version`: ele mostra `plunge` e um número. Se não mostrar, veja [Se algo falhar](#fails).
+
 ### 2. Permita que ele controle apps
 
-> **Antes de ativar:** o macOS dá a permissão ao seu terminal, não só ao plunge. Com isso, tudo o que for executado nesse terminal também poderá ler e controlar os apps do seu Mac. Com a permissão ativada, o seu agente pode ler qualquer app aberto, inclusive e-mails e mensagens ([saiba mais](#questions)). Se isso for demais para o terminal que você usa no dia a dia, use outro app de terminal (por exemplo, o iTerm) para o seu agente e ative só esse. Você pode desativar a permissão na mesma página a qualquer momento. Para que ele não olhe alguns apps, como o Mail, escreva os nomes deles em [`PLUNGE_NOT_IN`](#safety).
+> **Antes de ativar:** o macOS dá a permissão ao seu app de terminal inteiro, não só ao plunge. Enquanto ela estiver ativada, tudo o que for executado nele pode ler e controlar os apps do seu Mac, inclusive e-mails e mensagens ([saiba mais](#questions)). Só quer experimentar o plunge? Desative na mesma página quando terminar. Para o dia a dia, é mais seguro ter um segundo app de terminal (por exemplo, o iTerm) só para o seu agente.
 
-Se você usa o Claude Desktop, ou um agente dentro de outro app, como o VS Code, pule este passo e siga [Outros agentes](#others). Para todos os demais: no terminal em que você vai usar o seu agente, pergunte ao plunge qual programa ativar:
+Se o seu agente não roda em um terminal (Claude Desktop, VS Code), siga [Outros agentes](#others). Para todos os demais, no app de terminal em que o seu agente roda:
 
 ```sh
 plunge doctor
 ```
 
-A linha `not ready: turn on ...` diz qual é. Se você usa o Claude Code no Terminal, é o Terminal: não é o plunge nem o Claude. Agora, abra a página com os interruptores e ative esse programa:
+Se aparecer `ready:`, vá para o passo 3. Se aparecer `not ready:`, execute o comando que ele mostra: abre-se uma página com interruptores. Ative ali o programa indicado. Se você usa o Claude Code no Terminal, é o Terminal: não é o plunge nem o Claude. Se ele não estiver na lista, clique em **+** e escolha-o (o Terminal fica em Aplicativos → Utilitários). O macOS pode pedir a sua senha.
 
-```sh
-open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-```
-
-Se o programa não estiver na lista, clique em **+** e escolha-o (o Terminal fica em Aplicativos → Utilitários). O macOS pode pedir a sua senha.
-
-Execute `plunge doctor` de novo. Agora ele deve mostrar `ready:` na segunda linha. A gravação da tela pode continuar desativada. As últimas linhas mostram o comando do passo 3.
+Depois, execute `plunge doctor` de novo. Ainda aparece `not ready:`? Encerre o programa (<kbd>Cmd</kbd>+<kbd>Q</kbd>), abra-o de novo e tente mais uma vez.
 
 ### 3. Adicione o plunge ao seu agente
 
@@ -72,13 +70,19 @@ Claude Code:
 claude mcp add --scope user plunge -- "$(command -v plunge)" mcp --here
 ```
 
+Para que o plunge não olhe o Mail nem o Messages ([até onde isso vai](#safety)), use esta linha no lugar (já adicionou? Execute antes `claude mcp remove plunge`):
+
+```sh
+claude mcp add --scope user plunge -e PLUNGE_NOT_IN=Mail,Messages -- "$(command -v plunge)" mcp --here
+```
+
 Codex:
 
 ```sh
 codex mcp add plunge -- "$(command -v plunge)" mcp --here
 ```
 
-Deu certo se a resposta mostrar `Added` (`already exists` significa que ele já tinha sido adicionado antes; se foi com a 0.1.0 ou a 0.1.1, veja [abaixo](#old)). **Se o seu agente estiver em execução, encerre-o e inicie-o de novo.** Para o Claude Desktop, o VS Code, o Gemini CLI e outros, veja [Outros agentes](#others).
+Deu certo se a resposta mostrar `Added` (`already exists` significa que ele já tinha sido adicionado antes; se foi com a 0.1.0 ou a 0.1.1, veja [abaixo](#old)). **Se o seu agente estiver em execução, encerre-o e inicie-o de novo** (Claude Code: `/exit` e depois `claude`). Mais: [Outros agentes](#others).
 
 ### 4. Dê a ele uma primeira tarefa
 
@@ -88,7 +92,7 @@ Primeiro, mova o terminal para um lado da tela, para que você possa ver a Calcu
 Use plunge to work out 127 × 46 in Calculator.
 ```
 
-Na primeira vez, o agente pede permissão no terminal antes de usar o plunge, talvez mais de uma vez; nada acontece na Calculadora até você responder. Depois, a Calculadora abre, um pequeno cursor roxo mostra cada tecla sendo pressionada, e a resposta é 5.842. Um pequeno sinal no canto superior direito da tela mostra em qual app o plunge está trabalhando.
+Na primeira vez, o agente pede permissão no terminal antes de usar o plunge, talvez mais de uma vez: escolha **Yes** se a pergunta citar o plunge. Nada acontece na Calculadora até você responder. Depois, a Calculadora abre, um pequeno cursor roxo mostra cada tecla sendo pressionada, e a resposta é 5.842. Para parar o plunge a qualquer momento enquanto ele trabalha, pressione <kbd>Esc</kbd> duas vezes.
 
 Se você receber uma resposta sem que a Calculadora tenha aberto, o plunge não foi usado: digite `/mcp` no Claude Code para ver se ele está conectado e consulte [Se algo falhar](#fails).
 
@@ -100,7 +104,7 @@ Depois, experimente um pedido seu, por exemplo: `Use plunge to look at my front 
 
 | se aparecer | faça isto |
 |---|---|
-| `command not found: plunge` | abra uma nova janela do terminal; se isso não resolver, execute de novo as duas linhas do `curl` do passo 1 (um erro ali significa que o download falhou); se você usou o `cargo install`, execute a linha com `PATH` da seção "Compile você mesmo" |
+| `command not found: plunge` | abra uma nova janela do terminal; se isso não resolver, refaça o passo 1 do mesmo jeito que antes (um erro ali significa que o download falhou); se você usou o `cargo install`, execute a linha com `PATH` da seção "Compile você mesmo" |
 | `not ready:` de novo depois que você ativou o interruptor | confira se o interruptor está ativado para o programa que essa linha indica; depois, encerre esse programa (<kbd>Cmd</kbd>+<kbd>Q</kbd>), abra-o de novo e execute `plunge doctor` mais uma vez |
 | `Missing a command after the server name` | o seu shell não encontra o plunge; faça o mesmo que na primeira linha desta tabela |
 | `Failed to connect` | execute `claude mcp remove plunge`, confira se `plunge --version` funciona e depois adicione o plunge de novo com o comando do passo 3 |
@@ -213,7 +217,7 @@ O plunge parte do outro lado:
 
   <details><summary>Mais</summary>
 
-  Enquanto o Chrome está atrás, ele continua ali, e o plunge trabalha em uma aba própria; quando você volta a essa janela, a aba que deixou está de novo na frente assim que termina o passo ou a pergunta em andamento. Se essa janela continuar à vista ao lado do app que você está usando, você vê nela a página do plunge enquanto ele trabalha e por até 25 segundos depois. Se você clicar em um campo, um botão ou um link na página do plunge, ou responder à pergunta dele enquanto olha para a página, ela fica ali até você deixar essa janela. Enquanto o cursor estiver em um campo de texto da página, ela também fica quando você vai para outro app, por exemplo para copiar uma senha. Enquanto você usa o Chrome, ou quando ele não tem nenhuma janela na mesa que você está usando, o plunge abre uma janela própria: espera até você passar três segundos sem tocar no teclado nem no mouse, avisa com um pequeno sinal, e então a janela pode ficar por cima da sua por um instante. Se o Chrome não tiver nenhuma janela na sua mesa, o plunge pergunta antes (a menos que você o tenha deixado continuar naquela aba), porque então o Chrome vem para a frente por cerca de 0,05 segundo; a tela continua na sua mesa. Se você não fizer uma pausa, ou se estiver em tela cheia, ele não abre nada. O Chrome não desenha nada em uma janela totalmente coberta por outras, então, quando uma página que o plunge abriu está em uma janela assim, ele a move um pouco, até que uma linha fina dela apareça na borda das outras, e a devolve ao lugar quando você volta a ela, quando o trabalho descansa e quando o plunge termina (se for encerrado à força, no mais tardar quando ele iniciar de novo). (Se só houver janelas anônimas abertas, o Chrome abre uma janela normal para a página e vem para a frente por um instante.) Alguns passos só funcionam com o app na frente: toques de tecla, caixas de diálogo de arquivo e um clique real do mouse em algo que não oferece nenhuma ação de acionamento. O plunge não toma a frente para eles. Ele para e avisa; o agente pode então perguntar a você com `front`, e você decide na tela. O Safari e o Chrome vêm para a frente sozinhos em alguns passos, principalmente quando um link ou o botão de nova aba abre uma; o plunge devolve o primeiro plano ao app que você estava usando, mas, se o navegador estiver em outra mesa, o macOS pode levar sua tela para lá por um instante.
+  Enquanto o Chrome está atrás, ele continua ali, e o plunge trabalha em uma aba própria; quando você volta a essa janela, a aba que deixou está de novo na frente assim que termina o passo ou a pergunta em andamento. Se essa janela continuar à vista ao lado do app que você está usando, você vê nela a página do plunge enquanto ele trabalha e por até 25 segundos depois. Se você clicar em um campo, um botão ou um link na página do plunge, ou responder à pergunta dele enquanto olha para a página, ela fica ali até você deixar essa janela. Enquanto o cursor estiver em um campo de texto da página, ela também fica quando você vai para outro app, por exemplo para copiar uma senha. Enquanto você usa o Chrome, ou quando ele não tem nenhuma janela na mesa que você está usando, o plunge abre uma janela própria: espera até você passar três segundos sem tocar no teclado nem no mouse, avisa com um pequeno sinal, e então a janela pode ficar por cima da sua por um instante. Se o Chrome não tiver nenhuma janela na sua mesa, ou estiver atrás e só tiver janelas anônimas abertas, o plunge pergunta antes (a menos que você o tenha deixado continuar naquela aba), porque então o Chrome vem para a frente por um instante: nos nossos testes, quase sempre menos de 0,1 segundo, e meio segundo em uma máquina lenta. A tela continua na sua mesa. Se você não fizer uma pausa, ou se estiver em tela cheia, ele não abre nada. O Chrome não desenha nada em uma janela totalmente coberta por outras, então, quando uma página que o plunge abriu está em uma janela assim, ele a move um pouco, até que uma linha fina dela apareça na borda das outras, e a devolve ao lugar quando você volta a ela, quando o trabalho descansa e quando o plunge termina (se for encerrado à força, no mais tardar quando ele iniciar de novo). Alguns passos só funcionam com o app na frente: toques de tecla, caixas de diálogo de arquivo e um clique real do mouse em algo que não oferece nenhuma ação de acionamento. O plunge não toma a frente para eles. Ele para e avisa; o agente pode então perguntar a você com `front`, e você decide na tela. O Safari e o Chrome vêm para a frente sozinhos em alguns passos, principalmente quando um link ou o botão de nova aba abre uma; o plunge devolve o primeiro plano ao app que você estava usando, mas, se o navegador estiver em outra mesa, o macOS pode levar sua tela para lá por um instante.
 
   </details>
 
@@ -367,7 +371,7 @@ Com uma versão anterior à 0.1.3, reinicie sempre o seu agente. No Claude Deskt
 
 </details>
 
-**Como faço para remover?** Tire-o do seu agente (`claude mcp remove plunge`, `codex mcp remove plunge` ou apague a entrada do JSON), execute `brew uninstall plunge` (ou `rm ~/.local/bin/plunge`, se você usou as linhas do `curl`, ou `cargo uninstall plunge`) e desative o programa de novo na página do passo 2 e também em Gravação do Áudio do Sistema e da Tela. O que pode sobrar: a pasta `~/.config/plunge`, a linha com `PATH` em `~/.zshrc` e, se você o compilou, `~/Applications/Plunge.app` (antes, remova os logins salvos com `plunge keychain forget SITE`). Um `plunge` que continue na lista da página de permissão pode ser removido ali com **−**.
+<a id="remove"></a>**Como faço para remover?** Tire-o do seu agente (`claude mcp remove plunge`, `codex mcp remove plunge` ou apague a entrada do JSON), execute `brew uninstall plunge` (ou `rm ~/.local/bin/plunge`, se você usou as linhas do `curl`, ou `cargo uninstall plunge`) e desative o programa de novo na página do passo 2 (que abre com `open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"`) e, se você o tiver ativado ali, também em Gravação do Áudio do Sistema e da Tela. O que pode sobrar: a pasta `~/.config/plunge`, a linha com `PATH` em `~/.zshrc` e, se você o compilou, `~/Applications/Plunge.app` (antes, remova os logins salvos com `plunge keychain forget SITE`). Um `plunge` que continue na lista da página de permissão pode ser removido ali com **−**.
 
 ## Créditos
 

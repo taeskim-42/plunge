@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Claude Code 같은 AI 에이전트가 내 Mac의 앱을 쓸 수 있게 해 줘요.</b><br>
-  대부분의 단계는 스크린샷도 마우스도 쓰지 않고, plunge는 묻지 않고 앱을 맨 앞으로 가져오는 일이 절대 없어요.
+  대부분의 단계는 스크린샷도 마우스도 쓰지 않아요. 앱은 대개 뒤에 그대로 있고, plunge는 앱을 앞으로 꺼내기 전에 먼저 물어봐요.
 </p>
 
 <p align="center">
@@ -15,19 +15,21 @@
 
 ---
 
-평소 말하듯이 부탁하면, 에이전트(Claude Code, Codex 등)가 Safari, Chrome, Finder, 계산기, 웹 페이지의 폼처럼 내가 실제로 쓰는 앱에서 클릭과 입력을 대신해 줘요. 여기서부터 첫 작업까지는 5분쯤 걸려요. plunge를 설치하고, 권한 하나를 켜고, 에이전트에 추가한 다음, 부탁하면 돼요.
+평소 말하듯이 부탁하면, 에이전트(Claude Code, Codex 등)가 Safari, Chrome, Finder, 계산기, 웹 페이지의 폼처럼 내가 실제로 쓰는 앱에서 클릭과 입력을 대신해 줘요. 첫 작업까지는 5분쯤 걸려요.
 
-plunge는 스크린 리더처럼 앱을 읽어 버튼과 입력란마다 번호가 붙은 짧은 목록으로 만들고, 스크린 리더가 쓰는 것과 같은 macOS 기능(접근성)으로 그 항목을 눌러요. 대부분의 단계는 마우스를 쓰지 않고 스크린샷도 필요 없어서 빠르고 토큰도 적게 들고, 앱은 백그라운드에 머물기 때문에 하던 일을 계속할 수 있어요.
+plunge는 스크린 리더처럼 앱을 읽어 버튼과 입력란마다 번호가 붙은 짧은 목록으로 만들고, 스크린 리더가 쓰는 것과 같은 macOS 기능(접근성)으로 그 항목을 눌러요. 그래서 빠르고, 토큰도 적게 들고, 하던 일을 계속할 수 있어요.
 
 <p align="center">
   <img src="../../assets/demo.gif" width="700" alt="Google Chrome에서 문의하기 폼의 입력란이 작은 보라색 에이전트 커서와 함께 하나씩 저절로 채워져요. 그다음 확인 창이 이렇게 물어요: Allow this in Google Chrome? claude-code가 plunge로 Send를 누르려고 해요. Allow 또는 Deny.">
 </p>
 
-Claude Code가 테스트 페이지의 폼을 채우는 모습이에요. Send를 누르기 전에 plunge가 Mac 앞에 있는 사람에게 물어봐요. 위험한 버튼을 누르기 전에는 대부분 물어보지만, 전부는 아니에요. 저희 테스트에서는 위험한 버튼이 다섯 개 중 하나꼴로, 돈과 관련된 버튼은 많게는 세 개 중 하나꼴로 질문 없이 그대로 통과했어요([자세히](#safety)). (한 번에 녹화한 영상에서 잘라 냈고, 속도는 실제 그대로예요. 마지막 장면만 2초 동안 멈춰 있어요.)
+Claude Code가 테스트 페이지의 폼을 채우는 모습이에요. Send를 누르기 전에 plunge가 사용자에게 물어봐요. 위험한 버튼을 놓칠 때도 있으니(저희 테스트에서 다섯 개 중 하나꼴, 돈과 관련된 버튼은 많게는 세 개 중 하나꼴) 일하는 동안에는 Mac 앞에 있어 주세요([자세히](#safety)). (한 번에 녹화한 영상이고 속도는 실제 그대로예요. 일부를 잘라 냈어요.)
 
 ## 시작하기
 
-macOS 14 이상을 쓰는 Mac과, Claude Code 같은 에이전트가 필요해요. plunge 자체는 계정도 API 키도 필요 없어요. 지금까지는 macOS 26과 27을 쓰는 Apple Silicon Mac에서만 테스트했고, 유료 Apple 서명은 아직 없어요([무슨 뜻인지](#macs)). plunge가 앱에서 읽은 내용은 에이전트에게 가고, 거기서 에이전트의 모델 제공업체로 가요([더 알아보기](#questions)).
+macOS 14 이상을 쓰는 Mac과, Claude Code 같은 에이전트가 필요해요. plunge는 무료이고 계정도 API 키도 필요 없어요. 에이전트는 평소 쓰던 요금제를 그대로 써요. [삭제하기](#remove)는 1분이면 돼요. 지금까지는 macOS 26과 27을 쓰는 Apple Silicon Mac에서만 테스트했고, 유료 Apple 서명은 아직 없어요([더 알아보기](#macs)). plunge가 앱에서 읽은 내용은 에이전트에게 가고, 거기서 에이전트의 모델 제공업체로 가요([더 알아보기](#questions)).
+
+아래 명령은 Claude Code가 실행되고 있지 않은 터미널 창에 붙여 넣으세요(<kbd>Cmd</kbd>+<kbd>N</kbd>을 누르면 새 창이 열려요).
 
 ### 1. plunge 설치하기
 
@@ -37,32 +39,28 @@ macOS 14 이상을 쓰는 Mac과, Claude Code 같은 에이전트가 필요해�
 brew install taeskim-42/tap/plunge
 ```
 
-Homebrew가 없나요? 아래 두 줄을 실행하면 Homebrew 없이도 똑같이 설치돼요. 아무 메시지도 나오지 않으면 성공이에요.
+Homebrew가 없나요? 아래 두 줄을 실행하면 Homebrew 없이도 똑같이 설치돼요.
 
 ```sh
 mkdir -p ~/.local/bin && curl -fsSL https://github.com/taeskim-42/plunge/releases/latest/download/plunge-macos-universal.tar.gz | tar -xz -C ~/.local/bin plunge
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 
+설치됐는지 보려면 `plunge --version`을 실행하세요. `plunge`와 숫자가 나오면 된 거예요. 안 나오면 ‘[문제가 생기면](#fails)’을 보세요.
+
 ### 2. 앱을 제어할 권한 주기
 
-> **이 권한을 켜기 전에:** macOS는 이 권한을 plunge에만 주는 것이 아니라 터미널 전체에 줘요. 그러면 그 터미널에서 실행하는 다른 것들도 모두 Mac의 앱을 읽고 제어할 수 있게 돼요. 이 권한이 켜져 있으면 에이전트는 메일과 메시지를 포함해 열려 있는 앱이면 무엇이든 읽을 수 있어요([더 알아보기](#questions)). 평소 쓰는 터미널에 이런 권한을 주기가 부담스러우면, 에이전트용으로 터미널 앱을 하나 더 쓰고(예: iTerm) 그 앱의 스위치만 켜세요. 스위치를 켠 페이지에서 언제든 다시 끌 수 있어요. Mail처럼 plunge가 들여다보지 않았으면 하는 앱은 [`PLUNGE_NOT_IN`](#safety)에 적어 두세요.
+> **이 권한을 켜기 전에:** macOS는 이 권한을 plunge에만 주는 것이 아니라 터미널 앱 전체에 줘요. 켜져 있는 동안에는 그 터미널에서 실행하는 모든 것이 메일과 메시지를 포함해 Mac의 앱을 읽고 제어할 수 있어요([더 알아보기](#questions)). 한번 써 보기만 하나요? 다 쓴 다음 같은 페이지에서 다시 끄세요. 매일 쓴다면 에이전트 전용으로 터미널 앱을 하나 더 두는 편이 더 안전해요(예: iTerm).
 
-Claude Desktop을 쓰거나 VS Code 같은 다른 앱 안의 에이전트를 쓴다면 이 단계를 건너뛰고 대신 아래 ‘[다른 에이전트](#others)’를 따르세요. 그 밖의 모든 분은 에이전트를 쓸 터미널에서, 어떤 프로그램의 스위치를 켜야 하는지 아래 명령으로 plunge에 물어보세요.
+에이전트가 터미널에서 실행되지 않는다면(Claude Desktop, VS Code) 대신 ‘[다른 에이전트](#others)’를 따르세요. 그 밖의 모든 분은 에이전트를 실행하는 터미널 앱에서:
 
 ```sh
 plunge doctor
 ```
 
-`not ready: turn on ...` 줄에 그 프로그램의 이름이 나와요. Claude Code를 ‘터미널’ 앱에서 쓴다면 그 프로그램은 ‘터미널’(Terminal)이에요. plunge도 아니고 Claude도 아니에요. 이제 아래 명령으로 스위치가 있는 페이지를 열고, 그 프로그램의 스위치를 켜세요.
+`ready:`라고 나오면 3단계로 가세요. `not ready:`라고 나오면 함께 나온 명령을 실행하세요. 스위치가 있는 페이지가 열려요. 거기서 이름이 나온 프로그램을 켜세요. Claude Code를 ‘터미널’ 앱에서 쓴다면 그 프로그램은 ‘터미널’(Terminal)이에요. plunge도 아니고 Claude도 아니에요. 목록에 없으면 **+** 버튼을 클릭해서 고르세요(‘터미널’은 응용 프로그램 → 유틸리티에 있어요). macOS가 암호를 물어볼 수도 있어요.
 
-```sh
-open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-```
-
-목록에 그 프로그램이 없으면 **+** 버튼을 클릭해서 고르세요(‘터미널’은 응용 프로그램 → 유틸리티에 있어요). macOS가 암호를 물어볼 수도 있어요.
-
-`plunge doctor`를 다시 실행하세요. 이제 두 번째 줄에 `ready:`라고 나와야 해요. 화면 녹화는 꺼져 있어도 괜찮아요. 마지막 줄들에 3단계에서 쓸 명령이 나와요.
+그런 다음 `plunge doctor`를 다시 실행하세요. 아직도 `not ready:`인가요? 그 프로그램을 종료하고(<kbd>Cmd</kbd>+<kbd>Q</kbd>) 다시 열어서 한 번 더 해 보세요.
 
 ### 3. 에이전트에 추가하기
 
@@ -72,13 +70,19 @@ Claude Code:
 claude mcp add --scope user plunge -- "$(command -v plunge)" mcp --here
 ```
 
+plunge가 Mail과 Messages를 들여다보지 않게 하려면([어디까지 되는지](#safety)) 대신 이 줄을 쓰세요(이미 추가했다면 먼저 `claude mcp remove plunge`를 실행하세요).
+
+```sh
+claude mcp add --scope user plunge -e PLUNGE_NOT_IN=Mail,Messages -- "$(command -v plunge)" mcp --here
+```
+
 Codex:
 
 ```sh
 codex mcp add plunge -- "$(command -v plunge)" mcp --here
 ```
 
-실행한 뒤 `Added`라고 나오면 성공이에요(`already exists`는 전에 이미 추가했다는 뜻이에요. 0.1.0이나 0.1.1로 추가했다면 [아래](#old)를 보세요). **에이전트가 실행 중이면 종료했다가 다시 시작하세요.** Claude Desktop, VS Code, Gemini CLI와 그 밖의 에이전트는 아래 ‘[다른 에이전트](#others)’를 보세요.
+실행한 뒤 `Added`라고 나오면 성공이에요(`already exists`는 전에 이미 추가했다는 뜻이에요. 0.1.0이나 0.1.1로 추가했다면 [아래](#old)를 보세요). **에이전트가 실행 중이면 종료했다가 다시 시작하세요**(Claude Code는 `/exit`, 그다음 `claude`). 더 보기: [다른 에이전트](#others).
 
 ### 4. 첫 작업 시켜 보기
 
@@ -88,7 +92,7 @@ codex mcp add plunge -- "$(command -v plunge)" mcp --here
 Use plunge to work out 127 × 46 in Calculator.
 ```
 
-(뜻: plunge로 계산기에서 127 × 46을 계산해 줘.) 처음에는 에이전트가 plunge를 써도 되는지 터미널에서 먼저 물어봐요. 여러 번 물어볼 수도 있어요. 대답하기 전까지 계산기에서는 아무 일도 일어나지 않아요. 대답하고 나면 계산기가 열리고, 작은 보라색 커서가 어떤 버튼을 누르는지 하나하나 보여 줘요. 답은 5,842예요. 화면 오른쪽 위의 작은 표시가 plunge가 어느 앱에서 일하는지 알려 줘요.
+(뜻: plunge로 계산기에서 127 × 46을 계산해 줘.) 처음에는 에이전트가 plunge를 써도 되는지 터미널에서 먼저 물어봐요. 여러 번 물어볼 수도 있어요. 질문에 plunge가 나오면 **Yes**를 고르세요. 대답하기 전까지 계산기에서는 아무 일도 일어나지 않아요. 대답하고 나면 계산기가 열리고, 작은 보라색 커서가 어떤 버튼을 누르는지 하나하나 보여 줘요. 답은 5,842예요. plunge가 일하는 동안 언제든 멈추려면 <kbd>Esc</kbd>를 두 번 누르세요.
 
 답은 나왔는데 계산기가 열리지 않았다면 plunge를 쓰지 않은 거예요. Claude Code에서 `/mcp`를 입력해 plunge가 연결됐는지 확인하고, 아래 ‘[문제가 생기면](#fails)’을 보세요.
 
@@ -100,7 +104,7 @@ Use plunge to work out 127 × 46 in Calculator.
 
 | 이렇게 나오면 | 이렇게 하세요 |
 |---|---|
-| `command not found: plunge` | 터미널 창을 새로 여세요. 그래도 안 되면 1단계의 `curl` 두 줄을 모두 다시 실행하세요(이때 오류가 나오면 다운로드에 실패한 거예요). `cargo install`로 설치했다면 ‘직접 빌드하기’에 있는 `PATH` 줄을 실행하세요 |
+| `command not found: plunge` | 터미널 창을 새로 여세요. 그래도 안 되면 1단계를 전과 같은 방법으로 다시 하세요(이때 오류가 나오면 다운로드에 실패한 거예요). `cargo install`로 설치했다면 ‘직접 빌드하기’에 있는 `PATH` 줄을 실행하세요 |
 | 스위치를 켠 뒤에도 또 `not ready:` | 그 줄에 나온 프로그램의 스위치가 켜져 있는지 확인한 다음, 그 프로그램을 종료하고(<kbd>Cmd</kbd>+<kbd>Q</kbd>) 다시 열어서 `plunge doctor`를 한 번 더 실행하세요 |
 | `Missing a command after the server name` | 셸이 plunge를 찾지 못한다는 뜻이에요. 위의 ‘command not found’ 줄과 같은 방법으로 해결하세요 |
 | `Failed to connect` | `claude mcp remove plunge`를 실행하고, `plunge --version`이 제대로 되는지 확인한 다음, 3단계의 명령으로 다시 추가하세요 |
@@ -213,7 +217,7 @@ plunge는 반대쪽에서 출발해요.
 
   <details><summary>더 보기</summary>
 
-  Chrome이 뒤에 있으면 계속 뒤에 머물고, plunge는 그 안에 자기 탭을 두고 일해요. 그 창으로 돌아오면, 진행 중이던 단계나 질문이 끝나는 대로 떠날 때 보던 탭이 다시 앞에 와요. 지금 쓰는 앱 옆에 그 창이 계속 보이면, plunge가 일하는 동안, 그리고 그 뒤 최대 25초까지는 그 창에 plunge의 페이지가 보여요. plunge의 페이지에서 입력란이나 버튼, 링크를 클릭하거나, 그 페이지를 보면서 plunge의 질문에 답하면, 그 창을 떠날 때까지 그 페이지가 그대로 있어요. 커서가 그 페이지의 입력란에 있는 동안에는, 비밀번호를 복사하러 다른 앱에 다녀와도 그대로 있어요. Chrome을 쓰고 있거나 지금 쓰는 데스크탑에 Chrome 창이 없을 때는 plunge가 자기 창을 열어요. 쓰던 창을 잠깐 덮을 수 있어서, 사용자가 키보드와 마우스를 3초 동안 건드리지 않을 때까지 기다렸다가 작은 표시로 알린 다음에 열어요. 지금 쓰는 데스크탑에 Chrome 창이 없으면 먼저 물어봐요(그 탭에서 계속하도록 허락해 두었으면 묻지 않아요). 창을 열 때 Chrome이 0.05초쯤 앞으로 나오기 때문이에요. 화면은 다른 데스크탑으로 넘어가지 않아요. 손을 멈추지 않거나 전체 화면을 쓰고 있으면 아무것도 열지 않아요. Chrome은 다른 창에 완전히 가려진 창에는 아무것도 그리지 않아요. 그래서 plunge가 연 페이지가 그런 창에 있으면, plunge가 그 창을 조금 옮겨 다른 창 가장자리에 가는 선만큼만 보이게 하고, 그 창으로 돌아오거나 일이 쉬거나 plunge가 끝나면(강제로 종료됐을 때는 늦어도 다음에 켜질 때) 제자리로 돌려놔요. (시크릿 창만 열려 있으면 Chrome이 그 페이지용으로 일반 창을 열고 잠깐 앞으로 나와요.) 앞에 있어야만 되는 단계도 있어요. 키 입력, 파일 대화상자, 누르기 동작을 제공하지 않는 것에 대한 실제 마우스 클릭이에요. plunge는 이런 단계를 위해 앞자리를 가져오지 않아요. 멈추고 그렇다고 알려 줘요. 그러면 에이전트가 `front`로 사용자에게 물어볼 수 있고, 사용자가 화면에서 정해요. Safari와 Chrome은 일부 단계에서 스스로 앞으로 나와요. 링크나 새 탭 버튼으로 탭이 열릴 때가 대표적이에요. 그러면 plunge가 쓰던 앱에 앞자리를 돌려주지만, 브라우저가 다른 데스크탑에 있으면 macOS가 화면을 잠깐 그쪽으로 옮길 수 있어요.
+  Chrome이 뒤에 있으면 계속 뒤에 머물고, plunge는 그 안에 자기 탭을 두고 일해요. 그 창으로 돌아오면, 진행 중이던 단계나 질문이 끝나는 대로 떠날 때 보던 탭이 다시 앞에 와요. 지금 쓰는 앱 옆에 그 창이 계속 보이면, plunge가 일하는 동안, 그리고 그 뒤 최대 25초까지는 그 창에 plunge의 페이지가 보여요. plunge의 페이지에서 입력란이나 버튼, 링크를 클릭하거나, 그 페이지를 보면서 plunge의 질문에 답하면, 그 창을 떠날 때까지 그 페이지가 그대로 있어요. 커서가 그 페이지의 입력란에 있는 동안에는, 비밀번호를 복사하러 다른 앱에 다녀와도 그대로 있어요. Chrome을 쓰고 있거나 지금 쓰는 데스크탑에 Chrome 창이 없을 때는 plunge가 자기 창을 열어요. 쓰던 창을 잠깐 덮을 수 있어서, 사용자가 키보드와 마우스를 3초 동안 건드리지 않을 때까지 기다렸다가 작은 표시로 알린 다음에 열어요. 지금 쓰는 데스크탑에 Chrome 창이 없거나, Chrome이 뒤에 있고 시크릿 창만 열려 있으면 먼저 물어봐요(그 탭에서 계속하도록 허락해 두었으면 묻지 않아요). 창을 열 때 Chrome이 잠깐 앞으로 나오기 때문이에요. 저희 테스트에서는 대부분 0.1초보다 짧았고, 느린 기계에서는 0.5초쯤이었어요. 화면은 다른 데스크탑으로 넘어가지 않아요. 손을 멈추지 않거나 전체 화면을 쓰고 있으면 아무것도 열지 않아요. Chrome은 다른 창에 완전히 가려진 창에는 아무것도 그리지 않아요. 그래서 plunge가 연 페이지가 그런 창에 있으면, plunge가 그 창을 조금 옮겨 다른 창 가장자리에 가는 선만큼만 보이게 하고, 그 창으로 돌아오거나 일이 쉬거나 plunge가 끝나면(강제로 종료됐을 때는 늦어도 다음에 켜질 때) 제자리로 돌려놔요. 앞에 있어야만 되는 단계도 있어요. 키 입력, 파일 대화상자, 누르기 동작을 제공하지 않는 것에 대한 실제 마우스 클릭이에요. plunge는 이런 단계를 위해 앞자리를 가져오지 않아요. 멈추고 그렇다고 알려 줘요. 그러면 에이전트가 `front`로 사용자에게 물어볼 수 있고, 사용자가 화면에서 정해요. Safari와 Chrome은 일부 단계에서 스스로 앞으로 나와요. 링크나 새 탭 버튼으로 탭이 열릴 때가 대표적이에요. 그러면 plunge가 쓰던 앱에 앞자리를 돌려주지만, 브라우저가 다른 데스크탑에 있으면 macOS가 화면을 잠깐 그쪽으로 옮길 수 있어요.
 
   </details>
 
@@ -367,7 +371,7 @@ Azure OpenAI 엔드포인트에는 `api-key` 헤더를, 그 밖에는 `Authoriza
 
 </details>
 
-**어떻게 삭제하나요?** 먼저 에이전트에서 plunge를 빼세요(`claude mcp remove plunge`, `codex mcp remove plunge`, 또는 JSON 항목 삭제). 그런 다음 `brew uninstall plunge`를 실행하세요(`curl` 줄로 설치했다면 `rm ~/.local/bin/plunge`, cargo로 설치했다면 `cargo uninstall plunge`). 그다음 2단계에서 연 페이지와 ‘화면 및 시스템 오디오 녹음’에서 그 프로그램의 스위치를 다시 끄세요. 남을 수 있는 것은 `~/.config/plunge` 폴더, `~/.zshrc`의 `PATH` 줄, 그리고 직접 빌드했다면 `~/Applications/Plunge.app`이에요(먼저 `plunge keychain forget SITE`로 저장된 로그인을 지우세요). 권한 페이지의 목록에 남아 있는 `plunge`는 거기서 **−**로 뺄 수 있어요.
+<a id="remove"></a>**어떻게 삭제하나요?** 먼저 에이전트에서 plunge를 빼세요(`claude mcp remove plunge`, `codex mcp remove plunge`, 또는 JSON 항목 삭제). 그런 다음 `brew uninstall plunge`를 실행하세요(`curl` 줄로 설치했다면 `rm ~/.local/bin/plunge`, cargo로 설치했다면 `cargo uninstall plunge`). 그다음 2단계에서 연 페이지(`open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"` 명령으로 열려요)에서 그 프로그램의 스위치를 다시 끄고, ‘화면 및 시스템 오디오 녹음’에서도 켰다면 거기서도 끄세요. 남을 수 있는 것은 `~/.config/plunge` 폴더, `~/.zshrc`의 `PATH` 줄, 그리고 직접 빌드했다면 `~/Applications/Plunge.app`이에요(먼저 `plunge keychain forget SITE`로 저장된 로그인을 지우세요). 권한 페이지의 목록에 남아 있는 `plunge`는 거기서 **−**로 뺄 수 있어요.
 
 ## 크레딧
 

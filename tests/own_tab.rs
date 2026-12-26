@@ -3,9 +3,9 @@ mod pointer;
 
 use common::{
     Browser, ITS_WINDOW, Mcp, ask_system_events, behind_finder, close_the_window,
-    cover_with_finder, finder_in_front, frame_of, front_pid, launch_site, launch_site_with_bubbles,
-    new_window_from_outside, on_a_desktop_of_its_own, open_tab, size_of_the_screen,
-    the_person_comes_to, until, watch_the_front,
+    cover_with_finder, finder_in_front, frame_of, front_pid, launch_private_site, launch_site,
+    launch_site_with_bubbles, new_window_from_outside, on_a_desktop_of_its_own, open_tab,
+    size_of_the_screen, the_person_comes_to, until, watch_the_front,
 };
 use common::{place, windows_out_of_place};
 use pointer::{
@@ -402,6 +402,28 @@ fn visit_asks_before_it_opens_a_window_where_chrome_has_none() {
     let question = std::fs::read_to_string(&asked).unwrap_or_default();
     println!("{question}");
     assert!(question.contains("Chrome comes forward") || question.contains("앞으로 나와요"));
+    assert!(err && seen.jumps.is_empty() && !seen.moved, "{out}");
+    assert_eq!(windows_shown(&chrome), windows, "it opened a window");
+}
+
+#[test]
+#[ignore = "asks for a page while a real Chrome of the test has only an Incognito window; run with cargo test --release -- --ignored --test-threads=1"]
+fn visit_asks_before_it_opens_a_normal_window_beside_private_ones() {
+    let chrome = launch_private_site("private", &[("page.html", FIRST)]);
+    let port = serve();
+    finder_in_front();
+    let asked = chrome.dir.join("asked.json");
+    let says_no = format!("cat > '{}'; false", asked.display());
+    let mut mcp = Mcp::start_with(&[
+        ("PLUNGE_CONFIRM", "person"),
+        ("PLUNGE_CONFIRM_CMD", says_no.as_str()),
+    ]);
+    let windows = windows_shown(&chrome);
+    let lines = format!("visit {}", json!(format!("http://127.0.0.1:{port}/own")));
+    let ((err, out), seen) = watch_the_front(chrome.pid, || act(&mut mcp, chrome.pid, &lines));
+    let question = std::fs::read_to_string(&asked).unwrap_or_default();
+    println!("{question}");
+    assert!(question.contains("only Incognito or guest windows") || question.contains("시크릿"));
     assert!(err && seen.jumps.is_empty() && !seen.moved, "{out}");
     assert_eq!(windows_shown(&chrome), windows, "it opened a window");
 }

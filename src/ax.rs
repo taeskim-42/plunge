@@ -8,6 +8,7 @@ use crate::sys;
 use crate::tab::Hold;
 use crate::vision;
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -196,7 +197,7 @@ pub struct Written {
     pub field: Cf,
     pub label: String,
     pub place: PlaceOfAnElement,
-    pub left_there: u64,
+    pub left_there: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -1914,9 +1915,16 @@ impl App {
             .rev()
             .map(|w| (w, 0, None, None, None))
             .collect();
-        let mut later: Vec<Item> = Vec::new();
+        let mut later: VecDeque<Vec<Item>> = VecDeque::new();
+        let mut out_of_view = false;
         let mut met = cf::Met::default();
-        while let Some((el, depth, view, page, parent)) = stack.pop().or_else(|| later.pop()) {
+        loop {
+            if stack.is_empty() {
+                (stack, out_of_view) = (later.pop_front().unwrap_or_default(), true);
+            }
+            let Some((el, depth, view, page, parent)) = stack.pop() else {
+                break;
+            };
             if !met.for_the_first_time(&el) || self.shows_an_app_kept_out(&el) {
                 continue;
             }
@@ -1966,12 +1974,12 @@ impl App {
                     .clone()
                     .or_else(|| (role == "webarea").then(|| el.clone()));
                 let me = Some(nodes.len());
-                let queue = if visible { &mut stack } else { &mut later };
-                queue.extend(
-                    kids.into_iter()
-                        .rev()
-                        .map(|k| (k, depth + 1, view, below.clone(), me)),
-                );
+                let kids = kids.into_iter().rev();
+                let kids = kids.map(|k| (k, depth + 1, view, below.clone(), me));
+                match visible || out_of_view {
+                    true => stack.extend(kids),
+                    false => later.extend(Some(kids.collect::<Vec<_>>()).filter(|k| !k.is_empty())),
+                }
             }
             nodes.push(Node {
                 index: nodes.len(),

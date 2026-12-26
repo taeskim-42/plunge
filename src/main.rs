@@ -64,7 +64,7 @@ const USAGE: &str = "plunge: fast computer use for macOS apps through accessibil
   plunge act   --app NAME | --pid N [--window TITLE] [--yes] [--deadline SECS] 'click @search-button' ['type @f \"x\"' ...]
   plunge serve [--yes]         keep a warm session; run then goes through it
   plunge stop                  stop the task plunge serve is running
-  plunge allow [--check]       ask macOS to let Plunge.app use Accessibility and Screen Recording (--check: only show, never ask)
+  plunge allow [--check]       only if you built Plunge.app yourself: ask macOS for its permissions (--check: only show, never ask); everyone else: plunge doctor
   plunge mcp [--here]          observe and act tools for Claude Code and other MCP clients, over stdio
   plunge keychain [add SITE ACCOUNT | forget SITE]   logins plunge saved in your Keychain
   plunge listen --app NAME | --pid N [--locale en-US] [--file AUDIO] [run options]   say the task instead of typing it, in the Mac's language or the one named
@@ -72,7 +72,7 @@ const USAGE: &str = "plunge: fast computer use for macOS apps through accessibil
   plunge speed --app NAME | --pid N --sel @search-button [--n 200]
   plunge bench --fixture PATH [--runs N] [--modes fast,classic] [--out FILE] [-v]
 
-Model (only for run, listen, bench): PLUNGE_BASE_URL (or ~/.config/plunge/base_url), PLUNGE_MODEL (or ~/.config/plunge/model), PLUNGE_EFFORT, key in PLUNGE_API_KEY or ~/.config/plunge/api_key. PLUNGE_HEDGE_MS=800 sends a request again when no answer has started by then and takes the first reply; both are billed";
+Model (only for run, listen, serve, bench): PLUNGE_BASE_URL (or ~/.config/plunge/base_url), PLUNGE_MODEL (or ~/.config/plunge/model), PLUNGE_EFFORT, key in PLUNGE_API_KEY or ~/.config/plunge/api_key. PLUNGE_HEDGE_MS=800 sends a request again when no answer has started by then and takes the first reply; both are billed";
 
 struct Args {
     rest: Vec<String>,
@@ -196,6 +196,7 @@ fn doctor(mut args: Args) -> Result<(), String> {
         others: other_versions(),
         missing: apps::told_what_is_missing(),
         packaged: sys::packaged(),
+        page: sys::PermissionPage::of_this_mac(),
     };
     health.lines().iter().for_each(|line| println!("{line}"));
     if sys::may_respawn_as_app()
@@ -204,11 +205,18 @@ fn doctor(mut args: Args) -> Result<(), String> {
         println!("Plunge.app: {e}");
     }
     match shows_all {
-        true => for_the_model_commands(),
-        false => {
+        true => {
+            println!(
+                "screen recording, only for pictures of apps that show little text: {}",
+                permission(health.takes_pictures, &health.holder, SCREEN_PAGE)
+            );
+            for_the_model_commands()
+        }
+        false if model::Model::from_env().is_ok() => {
             println!("{ONLY_WITH_ALL}");
             Ok(())
         }
+        false => Ok(()),
     }
 }
 
@@ -224,30 +232,56 @@ struct Health {
     others: Vec<(PathBuf, String)>,
     missing: Option<String>,
     packaged: bool,
+    page: sys::PermissionPage,
 }
 
 impl Health {
     fn state(&self) -> String {
-        let Health { holder, path, .. } = self;
+        let Health { holder, .. } = self;
         match (self.trusted, self.locked, self.sandboxed) {
             (true, false, _) => format!("ready: plunge can use your apps when {holder} starts it"),
             (true, true, _) => format!("not ready: {}", ax::LOCKED),
             (false, _, true) => "cannot tell: this shell runs in a sandbox (Codex and some agents do that), which hides the permission; let the agent call plunge's observe tool instead".into(),
             (false, _, false) => format!(
-                "not ready: turn on {holder} {}. If it is not in the list, add {path} with the + button",
-                sys::ACCESSIBILITY_PAGE
+                "not ready: {holder} needs one permission. This line opens the page for it ({}):",
+                self.page.name
             ),
         }
     }
 
-    fn next(&self) -> Option<String> {
+    fn needs_the_permission(&self) -> bool {
+        !self.trusted && !self.sandboxed
+    }
+
+    fn how_to_turn_it_on(&self) -> Vec<String> {
+        let Health { holder, path, .. } = self;
+        let there = match self.page.choice {
+            None => {
+                format!("Turn on {holder} there. If it is not in the list, add it with + ({path}).")
+            }
+            Some(choice) => {
+                format!("Add {holder} there with + ({path}) and choose {choice}.")
+            }
+        };
+        vec![
+            format!("  {}", sys::OPENS_THE_ACCESSIBILITY_PAGE),
+            there,
+            format!(
+                "Then run plunge doctor again. If it still says not ready, quit {holder} and open it again first."
+            ),
+        ]
+    }
+
+    fn next(&self) -> Vec<String> {
         let here = match self.packaged {
             true => "",
             false => " --here",
         };
-        self.trusted.then(|| {
-            format!("next, if your agent does not have plunge yet: {}{here}   (this is for Claude Code; for others see https://github.com/taeskim-42/plunge#others)", mcp::ADD_TO_CLAUDE_CODE)
-        })
+        vec![
+            "next: if Claude Code does not have plunge yet, run this line:".into(),
+            format!("  {}{here}", mcp::ADD_TO_CLAUDE_CODE),
+            "for other agents see https://github.com/taeskim-42/plunge#others".into(),
+        ]
     }
 
     fn lines(&self) -> Vec<String> {
@@ -257,19 +291,17 @@ impl Health {
                 path.display()
             )
         });
-        let pictures = (self.trusted && !self.takes_pictures).then(|| {
-            let page = permission(false, &self.holder, SCREEN_PAGE);
-            format!(
-                "screen recording, only needed for pictures of apps that show little text: {page}"
-            )
-        });
+        let steps = match (self.needs_the_permission(), self.trusted) {
+            (true, _) => self.how_to_turn_it_on(),
+            (false, true) => self.next(),
+            (false, false) => Vec::new(),
+        };
         let version = format!("plunge {}", env!("CARGO_PKG_VERSION"));
         [version, self.state()]
             .into_iter()
+            .chain(steps)
             .chain(others)
             .chain(self.missing.clone())
-            .chain(pictures)
-            .chain(self.next())
             .collect()
     }
 }
@@ -1027,7 +1059,11 @@ fn allow(check: bool) -> Result<(), String> {
     );
     println!(
         "accessibility: {}",
-        permission(accessibility, &holder, sys::ACCESSIBILITY_PAGE)
+        permission(
+            accessibility,
+            &holder,
+            &sys::PermissionPage::of_this_mac().told_to_an_agent()
+        )
     );
     println!(
         "screen recording: {}",
@@ -1540,6 +1576,7 @@ mod tests {
             others: Vec::new(),
             missing: None,
             packaged: false,
+            page: sys::PermissionPage::in_macos(Some((26, 7))),
         }
     }
 
@@ -1552,20 +1589,69 @@ mod tests {
 
     #[test]
     fn a_newcomer_reads_one_state_and_what_to_do_next() {
-        let only_for_some = ["model", "signature", "login", "Touch ID", "OFF"];
-        for (trusted, says) in [(false, "not ready: turn on Terminal"), (true, "ready: ")] {
+        let only_for_some = [
+            "model",
+            "signature",
+            "login",
+            "Touch ID",
+            "OFF",
+            "recording",
+        ];
+        for (trusted, says) in [
+            (false, "not ready: Terminal needs one permission"),
+            (true, "ready: "),
+        ] {
             let lines = health(trusted).lines();
-            assert!(lines.len() <= 4, "{lines:?}");
+            assert!(lines.len() <= 5, "{lines:?}");
             assert!(lines[1].starts_with(says), "{}", lines[1]);
+            for line in &lines {
+                assert!(line.chars().count() <= 130, "too long to take in: {line}");
+            }
             for word in only_for_some {
                 assert!(!lines.iter().any(|l| l.contains(word)), "{word}: {lines:?}");
             }
         }
-        let opens_the_page = "open \"x-apple.systempreferences:";
-        assert!(health(false).lines()[1].contains(opens_the_page));
-        let next = health(true).next().unwrap();
-        assert!(next.contains(mcp::ADD_TO_CLAUDE_CODE) && next.contains(" --here"));
-        assert_eq!(health(false).next(), None, "one thing at a time");
+        let shown = |trusted, starts: &str| {
+            let lines = health(trusted).lines();
+            lines.into_iter().any(|l| l.trim().starts_with(starts))
+        };
+        assert!(shown(false, "open ") && !shown(false, "claude "));
+        assert!(shown(true, "claude ") && !shown(true, "open "));
+    }
+
+    #[test]
+    fn a_command_to_copy_stands_alone_on_its_line() {
+        let commands = [
+            sys::OPENS_THE_ACCESSIBILITY_PAGE.to_string(),
+            format!("{} --here", mcp::ADD_TO_CLAUDE_CODE),
+        ];
+        for trusted in [false, true] {
+            for line in health(trusted).lines() {
+                let has_one = ["x-apple.systempreferences", "claude mcp add"];
+                if has_one.iter().any(|c| line.contains(c)) {
+                    assert!(commands.iter().any(|c| c == line.trim()), "{line}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_page_is_called_as_this_macos_calls_it() {
+        let told = |version| {
+            let page = sys::PermissionPage::in_macos(version);
+            let lines = Health {
+                page,
+                ..health(false)
+            }
+            .lines();
+            lines.join("\n")
+        };
+        assert!(told(None).contains("(Accessibility)"));
+        assert!(told(Some((27, 2))).contains("(Device Control and Data Access)"));
+        let newest = told(Some((27, 3)));
+        assert!(newest.contains("(System & App Protection Override)"));
+        assert!(newest.contains("with +") && newest.contains("Override System Protections."));
+        assert!(!told(Some((26, 7))).contains("Override"));
     }
 
     fn settings_in(text: &str) -> Vec<String> {
@@ -1601,6 +1687,35 @@ mod tests {
             for name in names {
                 assert!(text.contains(&format!("**{name}")), "{name}: {file}");
             }
+        }
+    }
+
+    fn commands_and_links(text: &str) -> (Vec<&str>, Vec<&str>) {
+        let shells = text.split("\n```sh\n").skip(1);
+        let commands = shells.filter_map(|s| s.split("\n```").next()).collect();
+        let after = text.split("](#").skip(1);
+        let mut links: Vec<&str> = after.filter_map(|l| l.split(')').next()).collect();
+        links.sort_unstable();
+        (commands, links)
+    }
+
+    #[test]
+    fn every_translation_has_the_commands_and_links_of_the_readme() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let english = std::fs::read_to_string(here.join("README.md")).unwrap();
+        let wanted = commands_and_links(&english);
+        assert!(wanted.0.len() > 5 && wanted.1.len() > 5);
+        for place in &wanted.1 {
+            assert!(english.contains(&format!("id=\"{place}\"")), "#{place}");
+        }
+        for file in std::fs::read_dir(here.join("docs/i18n")).unwrap().flatten() {
+            let text = std::fs::read_to_string(file.path()).unwrap();
+            let name = file.path();
+            let (commands, links) = commands_and_links(&text);
+            assert_eq!(commands, wanted.0, "{}", name.display());
+            assert_eq!(links, wanted.1, "{}", name.display());
+            let lines = (text.lines().count(), english.lines().count());
+            assert_eq!(lines.0, lines.1, "{}", name.display());
         }
     }
 

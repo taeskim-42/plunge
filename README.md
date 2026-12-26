@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Let Claude Code and other AI agents use the apps on your Mac.</b><br>
-  Most steps need no screenshot and leave your mouse alone, and plunge never brings an app to the front without asking you.
+  Most steps need no screenshot and leave your mouse alone. Your apps mostly stay in the back, and plunge asks before it brings one to the front.
 </p>
 
 <p align="center">
@@ -15,19 +15,21 @@
 
 ---
 
-You ask in plain words, and your agent (Claude Code, Codex or another one) does the clicking and typing in your real apps: Safari, Chrome, Finder, Calculator, forms on web pages. It takes about 5 minutes from here to a first job: install plunge, turn on one permission, add it to your agent, and ask.
+You ask in plain words, and your agent (Claude Code, Codex or another one) does the clicking and typing in your real apps: Safari, Chrome, Finder, Calculator, forms on web pages. A first job is about 5 minutes away.
 
-plunge reads an app the way a screen reader does, as a short list of numbered buttons and fields, and presses them through the same part of macOS (accessibility). Most steps never touch the mouse or need a screenshot, so they are fast, use few tokens, and the app stays in the background while you keep working.
+plunge reads an app the way a screen reader does, as a short list of numbered buttons and fields, and presses them through the same part of macOS (accessibility). That is fast, uses few tokens, and lets you keep working.
 
 <p align="center">
   <img src="assets/demo.gif" width="700" alt="A contact form in Google Chrome fills itself in, field by field, with a small purple agent cursor. Then a dialog asks: Allow this in Google Chrome? claude-code wants plunge to press Send. Allow or Deny.">
 </p>
 
-Here Claude Code fills in a test page. Before it presses Send, plunge asks the person at the Mac. It asks before most risky buttons, not all: in our tests about one in five got through without a question, and of buttons about money up to one in three ([details](#safety)). (Cut from one recording at its real speed; the last picture is held for two seconds.)
+Here Claude Code fills in a test page. Before it presses Send, plunge asks you. It misses some risky buttons (in our tests about one in five, and up to one in three when money is involved), so stay at your Mac while it works ([details](#safety)). (One recording at its real speed, with parts cut out.)
 
 ## Get started
 
-You need a Mac with macOS 14 or later and an agent such as Claude Code. plunge itself needs no account and no API key. So far it has been tested only on Apple Silicon with macOS 26 and 27, and it has no paid Apple signature yet ([what that means](#macs)). What it reads in your apps goes to your agent and from there to the agent's model provider ([more](#questions)).
+You need a Mac with macOS 14 or later and an agent such as Claude Code. plunge is free and needs no account or API key; your agent uses its normal plan. [Removing it](#remove) takes a minute. So far it is tested only on Apple Silicon with macOS 26 and 27, and it has no paid Apple signature yet ([more](#macs)). What it reads in your apps goes to your agent and from there to the agent's model provider ([more](#questions)).
+
+Paste the commands below into a Terminal window in which Claude Code is not running (<kbd>Cmd</kbd>+<kbd>N</kbd> opens a new one).
 
 ### 1. Install plunge
 
@@ -37,32 +39,28 @@ With [Homebrew](https://brew.sh):
 brew install taeskim-42/tap/plunge
 ```
 
-No Homebrew? These two lines do the same without it. If they print nothing, they worked:
+No Homebrew? These two lines do the same without it:
 
 ```sh
 mkdir -p ~/.local/bin && curl -fsSL https://github.com/taeskim-42/plunge/releases/latest/download/plunge-macos-universal.tar.gz | tar -xz -C ~/.local/bin plunge
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 
+To see that it worked, run `plunge --version`: it prints `plunge` and a number. If not, see [If something fails](#fails).
+
 ### 2. Let it control apps
 
-> **Before you turn this on:** macOS gives the permission to your terminal, not to plunge alone. Everything that runs in that terminal can then read and control the apps on your Mac, too. With it on, your agent can read any open app, mail and messages included ([more](#questions)). If that is too much for your everyday terminal, use a second terminal app (for example iTerm) for your agent and turn on only that one. You can turn it off again on the same page at any time. To keep it out of some apps, such as Mail, name them in [`PLUNGE_NOT_IN`](#safety).
+> **Before you turn this on:** macOS gives the permission to your whole terminal app, not only to plunge. While it is on, everything that runs there can read and control the apps on your Mac, mail and messages included ([more](#questions)). Just trying plunge? Turn it off again on the same page when you are done. For every day, a second terminal app (for example iTerm) only for your agent is safer.
 
-If you use Claude Desktop, or an agent inside another app such as VS Code, skip this step and follow [Other agents](#others) instead. Everyone else: in the terminal where you will use your agent, ask plunge which program to turn on:
+If your agent does not run in a terminal (Claude Desktop, VS Code), follow [Other agents](#others) instead. Everyone else, in the terminal app that your agent runs in:
 
 ```sh
 plunge doctor
 ```
 
-The line `not ready: turn on ...` names it. If you use Claude Code in Terminal, it is Terminal: not plunge, and not Claude. Now open the page with the switches and turn that program on:
+If it says `ready:`, go on with step 3. If it says `not ready:`, run the command it shows: a page with switches opens. Turn on the program it names. With Claude Code in Terminal that is Terminal: not plunge, and not Claude. If it is not in the list, click **+** and choose it (Terminal is in Applications → Utilities). macOS may ask for your password.
 
-```sh
-open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-```
-
-If the program is not in the list, click **+** and choose it (Terminal is in Applications → Utilities). macOS may ask for your password.
-
-Run `plunge doctor` again. It should now say `ready:` in its second line. Screen recording can stay off. The last lines give the command for step 3.
+Then run `plunge doctor` again. Still `not ready:`? Quit the program (<kbd>Cmd</kbd>+<kbd>Q</kbd>), open it again and try once more.
 
 ### 3. Add it to your agent
 
@@ -72,13 +70,19 @@ Claude Code:
 claude mcp add --scope user plunge -- "$(command -v plunge)" mcp --here
 ```
 
+To keep plunge out of Mail and Messages ([what that covers](#safety)), use this line instead (added already? Run `claude mcp remove plunge` first):
+
+```sh
+claude mcp add --scope user plunge -e PLUNGE_NOT_IN=Mail,Messages -- "$(command -v plunge)" mcp --here
+```
+
 Codex:
 
 ```sh
 codex mcp add plunge -- "$(command -v plunge)" mcp --here
 ```
 
-It worked if the answer says `Added` (`already exists` means it was added before; if that was with 0.1.0 or 0.1.1, see [below](#old)). **If your agent is running, quit it and start it again.** For Claude Desktop, VS Code, Gemini CLI and others see [Other agents](#others).
+It worked if the answer says `Added` (`already exists`: it was added before; if that was with 0.1.0 or 0.1.1, see [below](#old)). **If your agent is running, quit it and start it again** (Claude Code: `/exit`, then `claude`). More: [Other agents](#others).
 
 ### 4. Give it a first job
 
@@ -88,7 +92,7 @@ Move your terminal to one side first, so that you can see Calculator when it ope
 Use plunge to work out 127 × 46 in Calculator.
 ```
 
-The first time, your agent asks in the terminal before it uses plunge, maybe more than once; nothing happens in Calculator until you answer. Then Calculator opens, a small purple cursor shows each key being pressed, and the answer is 5,842. A small sign at the top right of the screen tells you in which app plunge is working.
+The first time, your agent asks in the terminal before it uses plunge, maybe more than once: choose **Yes** if the question names plunge. Nothing happens in Calculator until you answer. Then Calculator opens, a small purple cursor shows each key being pressed, and the answer is 5,842. To stop plunge at any time while it works, press <kbd>Esc</kbd> twice.
 
 If you get an answer but no Calculator opened, plunge was not used: type `/mcp` in Claude Code to see whether it is connected, and look at [If something fails](#fails).
 
@@ -100,7 +104,7 @@ Next, try something of your own, for example: `Use plunge to look at my front Sa
 
 | you see | do this |
 |---|---|
-| `command not found: plunge` | open a new terminal window; if that does not help, run both `curl` lines of step 1 again (an error there means that the download failed); after `cargo install`, run the line with `PATH` under Build it yourself |
+| `command not found: plunge` | open a new terminal window; if that does not help, do step 1 again the same way as before (an error there means that the download failed); after `cargo install`, run the line with `PATH` under Build it yourself |
 | `not ready:` again after you turned the switch on | check that the switch is on for the program that line names, then quit that program (<kbd>Cmd</kbd>+<kbd>Q</kbd>), open it again and run `plunge doctor` once more |
 | `Missing a command after the server name` | your shell does not find plunge; do what the first row of this table says |
 | `Failed to connect` | run `claude mcp remove plunge`, check that `plunge --version` works, then add it again with the command from step 3 |
@@ -213,7 +217,7 @@ plunge starts from the other side:
 
   <details><summary>More</summary>
 
-  While Chrome is in the back it stays there, and plunge works in a tab of its own; when you come back to that window, the tab you left is in front again, as soon as the step or question that is running is over. If that window stays in view beside your app, you see plunge's page in it while it works and for up to 25 seconds after. If you click a field, a button or a link in plunge's page, or answer its question while you look at the page, the page stays until you leave that window. While your cursor is in a text field of the page, it also stays when you go to another app, for example to copy a password. While you are using Chrome, or when it has no window on the desktop you use, plunge opens a window of its own: it waits until you have not touched the keyboard and the mouse for three seconds, says so with a small sign, and then the window can lie over yours for a moment. Where Chrome has no window on your desktop, plunge asks you first (unless you let it go on in that tab), because Chrome then comes forward for about 0.05 seconds; your screen stays on your desktop. If you do not pause, or if you are in full screen, it opens nothing. Chrome draws nothing in a window that others cover completely, so when a page that plunge opened is in such a window, plunge moves the window a little, until a thin line of it shows at the edge of the others, and puts it back when you come to it, when the work rests, and when plunge ends (if it is killed, at the latest when it starts again). (If only Incognito windows are open, Chrome opens a normal window for the page and comes forward for a moment.) Some steps work only in front: keystrokes, file dialogs, and a real mouse click on something that offers no press action. plunge does not take the front for them. It stops and says so; the agent can then ask you with `front`, and you decide on screen. Safari and Chrome come forward by themselves at some steps, above all when a link or the button for a new tab opens one; plunge gives the front back to the app you were using, but if the browser is on another desktop, macOS may move your screen there for a moment.
+  While Chrome is in the back it stays there, and plunge works in a tab of its own; when you come back to that window, the tab you left is in front again, as soon as the step or question that is running is over. If that window stays in view beside your app, you see plunge's page in it while it works and for up to 25 seconds after. If you click a field, a button or a link in plunge's page, or answer its question while you look at the page, the page stays until you leave that window. While your cursor is in a text field of the page, it also stays when you go to another app, for example to copy a password. While you are using Chrome, or when it has no window on the desktop you use, plunge opens a window of its own: it waits until you have not touched the keyboard and the mouse for three seconds, says so with a small sign, and then the window can lie over yours for a moment. Where Chrome has no window on your desktop, or is in the back with only Incognito windows open, plunge asks you first (unless you let it go on in that tab), because Chrome then comes forward for a moment: mostly less than 0.1 seconds in our tests, half a second on a slow machine. Your screen stays on your desktop. If you do not pause, or if you are in full screen, it opens nothing. Chrome draws nothing in a window that others cover completely, so when a page that plunge opened is in such a window, plunge moves the window a little, until a thin line of it shows at the edge of the others, and puts it back when you come to it, when the work rests, and when plunge ends (if it is killed, at the latest when it starts again). Some steps work only in front: keystrokes, file dialogs, and a real mouse click on something that offers no press action. plunge does not take the front for them. It stops and says so; the agent can then ask you with `front`, and you decide on screen. Safari and Chrome come forward by themselves at some steps, above all when a link or the button for a new tab opens one; plunge gives the front back to the app you were using, but if the browser is on another desktop, macOS may move your screen there for a moment.
 
   </details>
 
@@ -367,7 +371,7 @@ With a version before 0.1.3, always restart your agent. In Claude Desktop, macOS
 
 </details>
 
-**How do I remove it?** Take it out of your agent (`claude mcp remove plunge`, `codex mcp remove plunge`, or delete the JSON entry), then `brew uninstall plunge` (or `rm ~/.local/bin/plunge` after the `curl` lines, or `cargo uninstall plunge`), and turn the program off again on the page from step 2, and under Screen & System Audio Recording. What can be left: the folder `~/.config/plunge`, the line with `PATH` in `~/.zshrc`, and, if you built it, `~/Applications/Plunge.app` (first remove saved logins with `plunge keychain forget SITE`). A `plunge` that stays in the list of the permission page can be taken out there with **−**.
+<a id="remove"></a>**How do I remove it?** Take it out of your agent (`claude mcp remove plunge`, `codex mcp remove plunge`, or delete the JSON entry), then `brew uninstall plunge` (or `rm ~/.local/bin/plunge` after the `curl` lines, or `cargo uninstall plunge`), and turn the program off again on the page from step 2 (`open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"` opens it) and, if you had turned it on there, under Screen & System Audio Recording. What can be left: the folder `~/.config/plunge`, the line with `PATH` in `~/.zshrc`, and, if you built it, `~/Applications/Plunge.app` (first remove saved logins with `plunge keychain forget SITE`). A `plunge` that stays in the list of the permission page can be taken out there with **−**.
 
 ## Credits
 

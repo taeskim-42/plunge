@@ -14,6 +14,7 @@ const A_MOMENT: f64 = 1.0;
 const MORE_THAN_A_VISIT: Duration = Duration::from_millis(400);
 const LOOK_FOR_LAUNCHERS_EVERY: Duration = Duration::from_millis(100);
 const LAUNCHERS_TAKE: Duration = Duration::from_secs(3);
+const A_LOOK_MAY_STILL_TELL: Duration = Duration::from_millis(50);
 
 pub struct Keeper(Arc<AtomicBool>);
 
@@ -110,14 +111,62 @@ impl Drop for Keeper {
     }
 }
 
+struct Launchers {
+    seen: Arc<Mutex<Option<Instant>>>,
+    looking: Arc<AtomicBool>,
+    over: Arc<AtomicBool>,
+}
+
+impl Launchers {
+    fn watched_with(look: impl Fn() -> bool + Send + 'static) -> Launchers {
+        let seen = Arc::new(Mutex::new(look().then(Instant::now)));
+        let looking = Arc::new(AtomicBool::new(false));
+        let over = Arc::new(AtomicBool::new(false));
+        let (note, looks, ends) = (seen.clone(), looking.clone(), over.clone());
+        std::thread::spawn(move || {
+            while !ends.load(Ordering::SeqCst) {
+                std::thread::sleep(LOOK_FOR_LAUNCHERS_EVERY);
+                let at = Instant::now();
+                looks.store(true, Ordering::SeqCst);
+                if look()
+                    && let Ok(mut seen) = note.lock()
+                {
+                    *seen = Some(at);
+                }
+                looks.store(false, Ordering::SeqCst);
+            }
+        });
+        Launchers {
+            seen,
+            looking,
+            over,
+        }
+    }
+
+    fn may_still_tell(&self, came: Instant) -> bool {
+        self.looking.load(Ordering::SeqCst) && came.elapsed() < A_LOOK_MAY_STILL_TELL
+    }
+
+    fn one_was_open_lately(&self) -> bool {
+        let seen = self.seen.lock().ok().and_then(|seen| *seen);
+        seen.is_some_and(|at| at.elapsed() < LAUNCHERS_TAKE)
+    }
+}
+
+impl Drop for Launchers {
+    fn drop(&mut self) {
+        self.over.store(true, Ordering::SeqCst);
+    }
+}
+
 fn keep(app: i32, done: &AtomicBool) {
     let (start, clock) = (Instant::now(), SystemTime::now());
     let place = || ax::front_process().map(|(process, pid)| Place { process, pid });
     let mut watch = Watch::starting_at(place(), app);
     let mut chord_held: Option<Instant> = None;
     let mut ends: Option<Instant> = None;
-    let mut looked: Option<Instant> = None;
-    let mut launcher: Option<Instant> = None;
+    let mut came: Option<Instant> = None;
+    let launchers = Launchers::watched_with(vision::launcher_open);
     while !may_come_forward(app, start) && ends.is_none_or(|t| Instant::now() < t) {
         if ends.is_none() && done.load(Ordering::SeqCst) {
             ends = Some(Instant::now() + APPS_MAY_BE_LATE);
@@ -125,19 +174,19 @@ fn keep(app: i32, done: &AtomicBool) {
         if human::holds(keys::CMD | keys::CTRL) {
             chord_held = Some(Instant::now());
         }
-        if looked.is_none_or(|t| t.elapsed() > LOOK_FOR_LAUNCHERS_EVERY) {
-            looked = Some(Instant::now());
-            if vision::launcher_open() {
-                launcher = looked;
-            }
-        }
         let moved = || {
-            launcher.is_some_and(|t| t.elapsed() < LAUNCHERS_TAKE)
+            launchers.one_was_open_lately()
                 || chord_held.is_some_and(|t| t.elapsed().as_secs_f64() < A_MOMENT)
                 || human::clicked_or_swiped(A_MOMENT)
                 || another_plunge_brought(app, clock)
         };
-        let back = place().and_then(|f| watch.give_back_to(f, app, Instant::now(), moved));
+        let front = place();
+        came = front
+            .filter(|f| f.pid == app)
+            .map(|_| came.unwrap_or_else(Instant::now));
+        let waits = came.is_some_and(|came| launchers.may_still_tell(came));
+        let judged = front.filter(|_| !waits);
+        let back = judged.and_then(|f| watch.give_back_to(f, app, Instant::now(), moved));
         if let Some(home) = back {
             unsafe { SetFrontProcessWithOptions(&home.process, FRONT_WINDOW_ONLY) };
         }
@@ -170,6 +219,62 @@ mod tests {
                 back.map(|p| p.pid)
             })
             .collect()
+    }
+
+    #[test]
+    fn a_slow_look_at_the_windows_does_not_hold_up_the_way_back() {
+        const SLOW: Duration = Duration::from_millis(400);
+        let looks = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let counted = looks.clone();
+        let launchers = Launchers::watched_with(move || {
+            let before = counted.fetch_add(1, Ordering::SeqCst);
+            if before > 0 {
+                std::thread::sleep(SLOW);
+            }
+            before == 1
+        });
+        assert!(!launchers.one_was_open_lately());
+        let start = Instant::now();
+        let mut longest = Duration::ZERO;
+        while !launchers.one_was_open_lately() {
+            let asked = Instant::now();
+            launchers.one_was_open_lately();
+            longest = longest.max(asked.elapsed());
+            assert!(start.elapsed() < SLOW * 20, "it never saw the launcher");
+            std::thread::sleep(LOOK_EVERY);
+        }
+        assert!(looks.load(Ordering::SeqCst) >= 2);
+        assert!(longest < SLOW / 4, "asking took {longest:?}");
+    }
+
+    #[test]
+    fn a_look_that_is_under_way_is_waited_for_but_not_long() {
+        let ends = Arc::new(AtomicBool::new(false));
+        let (first, until) = (AtomicBool::new(true), ends.clone());
+        let launchers = Launchers::watched_with(move || {
+            while !first.swap(false, Ordering::SeqCst) && !until.load(Ordering::SeqCst) {
+                std::thread::sleep(LOOK_EVERY);
+            }
+            false
+        });
+        assert!(
+            !launchers.may_still_tell(Instant::now()),
+            "none is under way"
+        );
+        let start = Instant::now();
+        while !launchers.may_still_tell(Instant::now()) {
+            assert!(start.elapsed() < Duration::from_secs(20), "it never looked");
+            std::thread::sleep(LOOK_EVERY);
+        }
+        let came = Instant::now();
+        while launchers.may_still_tell(came) {
+            std::thread::sleep(LOOK_EVERY);
+        }
+        assert!(
+            came.elapsed() >= A_LOOK_MAY_STILL_TELL,
+            "it was not waited for"
+        );
+        ends.store(true, Ordering::SeqCst);
     }
 
     #[test]
