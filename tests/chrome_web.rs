@@ -2,7 +2,7 @@ mod common;
 
 use common::{
     Mcp, finder_in_front, full_access, hold_clipboard, launch, launch_cold, launch_site,
-    set_clipboard, to_front,
+    launch_speaking, set_clipboard, to_front,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -21,7 +21,7 @@ document.getElementById('slow').onclick=()=>{let k=0;const t=setInterval(()=>{co
 #[test]
 #[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
 fn chrome_pages_are_read_pressed_and_checked() {
-    let chrome = launch("web", PAGE);
+    let chrome = launch_speaking("ko", "web", PAGE);
     let mut mcp = Mcp::start();
     let pid = chrome.pid;
 
@@ -110,6 +110,35 @@ fn chrome_pages_are_read_pressed_and_checked() {
         out.contains("value=\"2027 시험 제목\""),
         "paste did not land:\n{out}"
     );
+}
+
+#[test]
+#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
+fn a_name_that_an_english_chrome_uses_too_is_asked_about() {
+    let page = PAGE.replace("aria-label=\"닫기\"", "aria-label=\"Close\"");
+    let chrome = launch_speaking("en", "english", &page);
+    let mut mcp = Mcp::start();
+    let press = |mcp: &mut Mcp, what: &str| {
+        let lines = format!("click {what}");
+        let args = json!({"pid": chrome.pid, "lines": lines, "observe": false});
+        mcp.call("act", args)
+    };
+
+    let (err, tree) = mcp.call("observe", json!({"pid": chrome.pid}));
+    assert!(!err && tree.contains("도움말"), "{tree}");
+    let (err, out) = press(&mut mcp, "\"Close\"");
+    assert!(err && out.contains("both in the web page"), "{out}\n{tree}");
+
+    let of_the_page = tree
+        .lines()
+        .skip_while(|l| !l.contains("도움말"))
+        .find(|l| l.ends_with("button \"Close\""))
+        .and_then(|l| l.split_whitespace().next())
+        .unwrap_or_else(|| panic!("the button of the page is not in the tree:\n{tree}"));
+    let (err, out) = press(&mut mcp, of_the_page);
+    assert!(!err, "{out}");
+    let (_, tree) = mcp.call("observe", json!({"pid": chrome.pid}));
+    assert!(!tree.contains("도움말"), "{tree}");
 }
 
 const LINKS: &str = r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>처음 쪽</title></head><body>

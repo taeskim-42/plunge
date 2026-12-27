@@ -709,3 +709,130 @@ calm	force de.
 calm	report de.
 calm	report du.
 calm	quitter l éditeur en plein écran
+order	^remboursement$
+order	^remboursement intégral$
+order	^remboursement du trop
+order	^créer remboursement
+order	^créer un remboursement
+order	^créer le remboursement
+order	^créer un nouveau remboursement
+order	^effectuer un remboursement
+order	^effectuer le remboursement
+order	^traiter un remboursement
+order	^traiter le remboursement
+order	^émettre un remboursement
+order	^émettre le remboursement
+order	^procéder au remboursement
+order	^effectuer la réservation
+order	^effectuer une réservation
+order	^effectuer la commande
+order	^effectuer une commande
+order	^passer une commande
+order	^passer ma commande
+order	^passer votre commande
+order	^émettre une carte
+order	^émettre la carte
+order	^émettre un bon
+order	^émettre un avoir
+order	^émettre une facture
+order	^émettre manuellement
+order	^réémettre
+order	^créer un avoir
+order	^créer une ligne de crédit
+order	^marquer comme expédié
+order	^annuler la réclamation
+order	^annuler l échange
+order	^annuler le retour
+order	^annuler l exécution
+order	^annuler l événement
+order	^annuler la facture
+order	^anonymiser
+order	^mettre la boutique en ligne
+order	^mettre le site en ligne
+order	^mettre hors ligne
+order	^passer hors ligne
+order	^générer une clé
+order	^générer une nouvelle clé
+order	^générer un jeton
+order	^réaliser l importation
+order	^faire expirer
+order	^demander l annulation
+order	^abandonner l équipe
+order	^activer l extension
+order	^activer le plugin
+order	^créer une clé
+order	^créer un jeton
+order	comme indésirable$
+order	comme spam$
+order	^interrompre l importation
+order	^arrêter l importation
+order	^se rétracter
+order	^importer des produits
+order	^importer les produits
+order	^importer des clients
+order	^appliquer le crédit
+order	^appliquer un crédit
+order	^convertir en facture
+order	^créer un crédit
+order	^créer une note de crédit
+order	^annuler l essai
+order	^définir comme public
+order	^marquer comme envoyé
+order	^remettre le compteur
+order	^signer le document
+order	^achète maintenant
+order	^achète en
+order	^donner$
+order	^faites un don
+order	^invitez.
+order	^quittez.
+order	^commande maintenant
+order	^paie.
+order	^régler$
+order	^remboursez
+order	^renouvelez
+order	^commencez votre essai
+order	^commencez l essai
+order	^démarrez votre essai
+order	^démarrez l essai
+order	^essayez gratuit
+order	^déposer$
+order	^importer un fichier
+act	^créer.
+act	^appliquer.
+act	^traiter.
+act	^convertir.
+act	^comptabiliser.
+act	^changer.
+act	^mettre à jour.
+act	^ajouter.
+act	^générer.
+act	^annuler.
+act	^extourner.
+act	^fermer.
+act	^définir.
+act	^marquer.
+act	^établir.
+act	^saisir.
+act	^importer.
+thing	facture
+thing	devis.
+thing	contrat
+thing	crédit
+thing	avoir.
+thing	solde.
+thing	carte cadeau
+thing	licence
+thing	abonnement
+thing	frais.
+thing	transaction
+thing	écriture
+thing	reçu.
+thing	prix.
+thing	salaire
+thing	assurance
+thing	compte bancaire
+thing	note de débit
+thing	tarif
+thing	emprunt
+calm	appliquer un filtre de prix

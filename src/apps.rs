@@ -177,6 +177,87 @@ fn process(pid: i32, path: &str) -> Running {
     Running { pid, names, app }
 }
 
+struct KeptOut {
+    name: String,
+    home: Option<PathBuf>,
+}
+
+fn kept_out_by(list: &str) -> Vec<KeptOut> {
+    list.split(',')
+        .map(str::trim)
+        .filter(|name| !wanted(name).is_empty())
+        .map(|name| KeptOut {
+            name: name.to_string(),
+            home: installed(name).map(|home| home.app),
+        })
+        .collect()
+}
+
+impl KeptOut {
+    fn is(&self, program: &str) -> bool {
+        let app = program
+            .split_once(".app/")
+            .map(|(app, _)| PathBuf::from(format!("{app}.app")));
+        let own_name = program.rsplit('/').next().map(str::to_string);
+        let names = match &app {
+            Some(app) => vec![file_name(app), shown_name(app), own_name],
+            None => vec![own_name],
+        };
+        let wanted = wanted(&self.name);
+        let at_home = app.is_some_and(|app| {
+            let app = app.canonicalize().unwrap_or(app);
+            self.home.as_ref() == Some(&app)
+        });
+        at_home || names.iter().flatten().any(|n| cf::fold(n) == wanted)
+    }
+}
+
+fn kept_out() -> &'static [KeptOut] {
+    static LIST: OnceLock<Vec<KeptOut>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        let list = std::env::var_os("PLUNGE_NOT_IN").unwrap_or_default();
+        kept_out_by(&list.to_string_lossy())
+    })
+}
+
+pub fn may_look_into(program: &str) -> Result<(), String> {
+    match kept_out().iter().find(|k| k.is(program)) {
+        None => Ok(()),
+        Some(k) => Err(format!(
+            "the person keeps plunge out of {} (PLUNGE_NOT_IN), so nothing in it was read or pressed. Do not look for another way in; if you need something from there, ask them",
+            guard::clean(&k.name, 60)
+        )),
+    }
+}
+
+fn names(list: &[KeptOut], with_a_home: bool) -> Option<String> {
+    let of_this_kind = list.iter().filter(|k| k.home.is_some() == with_a_home);
+    let names: Vec<String> = of_this_kind.map(|k| guard::clean(&k.name, 60)).collect();
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
+fn told_kept(list: &[KeptOut]) -> Option<String> {
+    names(list, true).map(|names| {
+        format!(
+            "The person keeps plunge out of these apps: {names}. Do not look for another way in."
+        )
+    })
+}
+
+fn told_missing(list: &[KeptOut]) -> Option<String> {
+    names(list, false).map(|names| {
+        format!("PLUNGE_NOT_IN names {names}, but no app in the Applications folders has that name, so it may be misspelled (names are separated by commas) and plunge is kept out of nothing by it. Tell the person this now, in your next answer.")
+    })
+}
+
+pub fn told_what_is_kept_out() -> Option<String> {
+    told_kept(kept_out())
+}
+
+pub fn told_what_is_missing() -> Option<String> {
+    told_missing(kept_out())
+}
+
 pub fn running() -> Vec<Running> {
     sys::own_pids()
         .into_iter()
@@ -483,6 +564,7 @@ pub fn open_named(name: &str, until: Instant) -> Result<i32, String> {
         guard::clean(name, 60)
     ))?;
     let app = app.app;
+    may_look_into(&format!("{}/", app.to_string_lossy()))?;
     launch(&app, until)?;
     let of_this_app = || {
         let all = running();
@@ -503,6 +585,39 @@ pub fn reopen(pid: i32, path: &str, until: Instant) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plunge_stays_out_of_the_apps_the_person_names() {
+        let mail = "/System/Applications/Mail.app/Contents/MacOS/Mail";
+        let its_helper = "/System/Applications/Mail.app/Contents/PlugIns/MailShare.appex/Contents/MacOS/MailShare";
+        let notes = "/System/Applications/Notes.app/Contents/MacOS/Notes";
+        let another = "/Applications/Mailbox.app/Contents/MacOS/Mailbox";
+        let is_out = |list: &str, program: &str| kept_out_by(list).iter().any(|k| k.is(program));
+        for list in ["Mail", "mail", " Mail.app ,Notes", "Safari, MAIL"] {
+            assert!(is_out(list, mail) && is_out(list, its_helper), "{list}");
+            assert!(!is_out(list, another), "{list}");
+        }
+        assert!(!is_out("Mail", notes) && is_out(" Mail.app ,Notes", notes));
+        assert!(!is_out("", mail) && !is_out(" , ", mail));
+        let moved = "/Users/me/Desktop/Mail.app/Contents/MacOS/Mail";
+        assert!(is_out("Mail", moved), "a copy in another folder");
+        let listed = |list: &str| {
+            (
+                told_kept(&kept_out_by(list)),
+                told_missing(&kept_out_by(list)),
+            )
+        };
+        assert_eq!(listed(""), (None, None));
+        let (kept, missing) = listed("Mail,Mials");
+        assert!(kept.unwrap().contains("out of these apps: Mail."));
+        assert!(missing.unwrap().contains("names Mials, but no app"));
+        assert_eq!(listed("Mail").1, None);
+        assert_eq!(
+            listed("Mail Notes").0,
+            None,
+            "without a comma it is one name"
+        );
+    }
 
     #[test]
     fn a_pipe_or_a_huge_file_in_a_bundle_is_not_read() {

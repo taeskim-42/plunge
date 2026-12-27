@@ -21,6 +21,6 @@ A language that is not there yet: make the file, add it to `FILES` in [`src/risk
 ## Other changes
 
 - Open an issue first if the change is larger than a small fix.
-- `cargo fmt --check && cargo clippy --all-targets && cargo test` must pass. Tests that move real windows are marked `#[ignore]`; run them only on a Mac that nobody is using.
+- `cargo fmt --check && cargo clippy --all-targets && cargo test` must pass. Tests that move real windows are marked `#[ignore]`; run them only on a Mac that nobody is using. On GitHub the workflow "Screen" runs the ones in [`tests/screen/list.txt`](tests/screen/list.txt); people with write access start it.
 - A step that plunge asks about today must not become one that it does not ask about.
 - Found a way around a question? Do not describe it in an issue. Report it privately under Security → Report a vulnerability. If that button is not there, open an issue that says only that you found one, and wait for an answer.
