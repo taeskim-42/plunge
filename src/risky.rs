@@ -148,6 +148,15 @@ impl Words {
 struct Rules {
     words: Words,
     orders: Layer,
+    acts: List,
+    things: List,
+}
+
+impl Rules {
+    fn a_deal_in(&self, clause: &str) -> Option<&'static str> {
+        let act = self.acts.in_text(clause).next()?;
+        self.things.in_text(clause).next().map(|_| act.word)
+    }
 }
 
 fn rule(line: &'static str) -> Option<(&'static str, Rule)> {
@@ -189,6 +198,8 @@ fn read(files: &[&'static str]) -> Rules {
             "word" => rules.words.asks.add(rule),
             "name" => rules.words.names.push(rule),
             "order" => rules.orders.asks.add(rule),
+            "act" => rules.acts.add(rule),
+            "thing" => rules.things.add(rule),
             _ => rules.orders.quiet.add(rule),
         }
     }
@@ -286,7 +297,9 @@ fn clauses(text: &str) -> Vec<String> {
 fn an_order_in(piece: &str) -> Option<&'static str> {
     let orders = &rules().orders;
     let left = orders.left_of(&framed(&marked(&icon_names_apart(piece))));
-    clauses(&left).iter().find_map(|clause| orders.find(clause))
+    clauses(&left)
+        .iter()
+        .find_map(|clause| orders.find(clause).or_else(|| rules().a_deal_in(clause)))
 }
 
 fn icon_names_apart(piece: &str) -> String {
@@ -567,6 +580,25 @@ mod tests {
             "Command",
             "Public transport",
             "Donut",
+            "John Doe",
+            "Apply price filter",
+            "가격 필터 적용",
+            "Marquer comme prêt",
+            "Create a new folder",
+            "View invoice",
+            "청구서 보기",
+            "Rechnung ansehen",
+            "請求書を表示",
+            "查看发票",
+            "Reason for the return",
+            "Expire date",
+            "Mark as done",
+            "완료로 표시",
+            "Expiré le",
+            "Déposez le fichier ici",
+            "Anular sangría",
+            "Entregue",
+            "Lade Daten",
         ],
         &[
             "검색",
@@ -1157,11 +1189,55 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "counts which labels of a file ask: PLUNGE_LABELS=<file with language, kind, English and label in each line, separated by tabs>"]
+    fn how_many_labels_of_a_file_ask() {
+        let file = std::env::var("PLUNGE_LABELS").expect("PLUNGE_LABELS names the file");
+        let table = std::fs::read_to_string(file).unwrap();
+        let mut counts = std::collections::BTreeMap::<(&str, &str), (usize, usize)>::new();
+        for line in table.lines() {
+            let cells: Vec<&str> = line.split('\t').collect();
+            let (language, kind, english, label) = (cells[0], cells[1], cells[2], cells[3]);
+            let word = found(label);
+            let of_its_kind = counts.entry((kind, language)).or_default();
+            of_its_kind.0 += usize::from(word.is_some());
+            of_its_kind.1 += 1;
+            if word.is_some() == (kind == "harmless") {
+                println!("wrong\t{language}\t{kind}\t{english}\t{label}\t{word:?}");
+            }
+        }
+        for ((kind, language), (asked, all)) in counts {
+            println!("asked\t{kind}\t{language}\t{asked}/{all}");
+        }
+    }
+
+    #[test]
     fn every_line_of_the_word_files_earns_its_place() {
         let r = rules();
         let mut idle: Vec<String> = Vec::new();
         for (n, file) in FILES.iter().enumerate() {
             let mut seen = std::collections::HashSet::new();
+            let all_of = |kind: &str| -> Vec<&str> {
+                let rules = file.lines().filter_map(rule);
+                rules
+                    .filter(|(k, _)| *k == kind)
+                    .map(|(_, r)| r.word)
+                    .collect()
+            };
+            let (acts, things) = (all_of("act"), all_of("thing"));
+            let makes_a_deal = |act: &str, thing: &str| {
+                [
+                    format!("{act} zzz {thing}"),
+                    format!("{thing} zzz {act}"),
+                    format!("{thing}{act}"),
+                ]
+                .iter()
+                .any(|label| {
+                    let parts = clauses(&framed(&marked(label)));
+                    let by_words = r.words.find(&framed(&words_of(label))).is_some();
+                    let by_orders = parts.iter().any(|c| r.orders.find(c).is_some());
+                    !by_words && !by_orders && parts.iter().any(|c| r.a_deal_in(c).is_some())
+                })
+            };
             for line in file.lines().filter(|l| !l.starts_with('#')) {
                 let (kind, rule) = rule(line).unwrap_or_else(|| panic!("file {n}: {line:?}"));
                 let asks = |label: &str| r.words.find(&framed(&words_of(label))).is_some();
@@ -1182,10 +1258,12 @@ mod tests {
                             && used(&|label| {
                                 clauses(&framed(&marked(label)))
                                     .into_iter()
-                                    .any(|c| has(&r.orders.asks, c))
+                                    .any(|c| r.a_deal_in(&c).is_some() || has(&r.orders.asks, c))
                                     && an_order_in(label).is_none()
                             })
                     }
+                    "act" => things.iter().any(|t| makes_a_deal(rule.word, t)),
+                    "thing" => acts.iter().any(|a| makes_a_deal(a, rule.word)),
                     _ => false,
                 };
                 if !works || !seen.insert(line) || line.trim_end() != line {

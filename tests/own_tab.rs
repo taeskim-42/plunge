@@ -3,13 +3,14 @@ mod pointer;
 
 use common::{
     Browser, ITS_WINDOW, Mcp, ask_system_events, behind_finder, close_the_window,
-    cover_with_finder, finder_in_front, frame_of, front_pid, launch_site, launch_site_with_bubbles,
-    new_window_from_outside, on_a_desktop_of_its_own, open_tab, size_of_the_screen,
-    the_person_comes_to, until, watch_the_front,
+    cover_with_finder, finder_in_front, frame_of, front_pid, launch_private_site, launch_site,
+    launch_site_with_bubbles, new_window_from_outside, on_a_desktop_of_its_own, open_tab,
+    size_of_the_screen, the_person_comes_to, until, watch_the_front,
 };
 use common::{place, windows_out_of_place};
 use pointer::{
-    Drawn, LIKE_HARDWARE, Point, click_from, drawn_by_plunge, owner_at, stop_buttons, windows_of,
+    Drawn, LIKE_HARDWARE, Point, click_from, drawn_by_plunge, owner_at, script, stop_buttons,
+    windows_of,
 };
 use serde_json::json;
 use std::cell::RefCell;
@@ -407,6 +408,33 @@ fn visit_asks_before_it_opens_a_window_where_chrome_has_none() {
 }
 
 #[test]
+#[ignore = "asks for a page while a real Chrome of the test has only an Incognito window; run with cargo test --release -- --ignored --test-threads=1"]
+fn visit_asks_before_it_opens_a_normal_window_beside_private_ones() {
+    let chrome = launch_private_site("private", &[("page.html", FIRST)]);
+    let port = serve();
+    finder_in_front();
+    let asked = chrome.dir.join("asked.json");
+    let says_no = format!("cat > '{}'; false", asked.display());
+    let mut mcp = Mcp::start_with(&[
+        ("PLUNGE_CONFIRM", "person"),
+        ("PLUNGE_CONFIRM_CMD", says_no.as_str()),
+    ]);
+    let windows = windows_shown(&chrome);
+    let lines = format!("visit {}", json!(format!("http://127.0.0.1:{port}/own")));
+    let ((err, out), seen) = watch_the_front(chrome.pid, || act(&mut mcp, chrome.pid, &lines));
+    let question = std::fs::read_to_string(&asked).unwrap_or_default();
+    println!("{question}");
+    let pid = chrome.pid;
+    let windows_named = script(&format!(
+        "tell application \"System Events\" to tell (first process whose unix id is {pid}) to get {{role, subrole, name}} of windows"
+    ));
+    println!("the windows of Chrome: {windows_named}");
+    assert!(question.contains("only Incognito or guest windows") || question.contains("시크릿"));
+    assert!(err && seen.jumps.is_empty() && !seen.moved, "{out}");
+    assert_eq!(windows_shown(&chrome), windows, "it opened a window");
+}
+
+#[test]
 #[ignore = "closes the tab of plunge in a real Chrome of the test; run with cargo test --release -- --ignored --test-threads=1"]
 fn a_tab_they_close_takes_its_permission_along() {
     let chrome = site("permission");
@@ -687,6 +715,35 @@ fn a_page_of_plunge_stays_while_they_use_a_field_in_it() {
     until("a click beside everything kept their tab away", || {
         tab_in_front(pid).contains("second page")
     });
+}
+
+#[test]
+#[ignore = "clicks once into a real Chrome of the test like a person and goes to another app; run with cargo test --release -- --ignored --test-threads=1"]
+fn a_page_stays_after_one_click_that_only_brought_the_browser_forward() {
+    let chrome = site("once");
+    fills_the_screen(&chrome);
+    let pid = chrome.pid;
+    let port = serve();
+    let mut mcp = Mcp::start();
+    finder_in_front();
+    let field = json!(format!("http://127.0.0.1:{port}/field"));
+    let (err, out) = act(&mut mcp, pid, &format!("visit {field}"));
+    assert!(!err, "{out}");
+    click_from(a_free_point_of(&chrome), LIKE_HARDWARE, pid);
+    until("the click did not bring the browser forward", || {
+        front_pid() == pid
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    println!("the keyboard is in: {}", keyboard_in(pid));
+    finder_in_front();
+    let elsewhere = json!(format!("http://127.0.0.1:{port}/own"));
+    let (err, out) = act(&mut mcp, pid, &format!("visit {elsewhere}"));
+    let kept = err && out.contains("typing in plunge's page themselves");
+    assert!(kept, "it left the page whose field they had clicked: {out}");
+    the_person_comes_to(&chrome);
+    std::thread::sleep(Duration::from_secs(2));
+    let front = tab_in_front(pid);
+    assert!(front.contains("field page"), "covered: {front}");
 }
 
 #[test]

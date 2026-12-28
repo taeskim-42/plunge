@@ -147,6 +147,13 @@ pub fn unseen(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
+pub fn same_letters(text: &str) -> String {
+    match text.is_ascii() {
+        true => text.to_string(),
+        false => normalized(text, FORM_KC),
+    }
+}
+
 pub fn compatible(text: &str) -> String {
     let shown: String = text.chars().filter(|c| !unseen(*c)).collect();
     match shown.is_ascii() {
@@ -310,6 +317,94 @@ pub fn number_u32(raw: CFTypeRef) -> Option<u32> {
     .then_some(value as u32)
 }
 
+pub fn real(value: f64) -> Option<Cf> {
+    const DOUBLE: isize = 13;
+    let at = &value as *const f64 as *const c_void;
+    Cf::owned(unsafe { CFNumberCreate(std::ptr::null(), DOUBLE, at) })
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Clock {
+    second: i32,
+    minute: i32,
+    hour: i32,
+    day: i32,
+    month: i32,
+    year: i32,
+    of_week: i32,
+    of_year: i32,
+    summer: i32,
+    offset: i64,
+    zone: usize,
+}
+
+unsafe extern "C" {
+    fn mktime(clock: *mut Clock) -> i64;
+    fn localtime_r(at: *const i64, clock: *mut Clock) -> *mut Clock;
+}
+
+const SECONDS_BEFORE_2001: f64 = 978_307_200.0;
+
+fn clock_at(absolute: f64) -> Clock {
+    let (at, mut clock) = ((absolute + SECONDS_BEFORE_2001) as i64, Clock::default());
+    unsafe { localtime_r(&at, &mut clock) };
+    clock
+}
+
+pub fn absolute_time(raw: CFTypeRef) -> Option<f64> {
+    is_type(raw, unsafe { CFDateGetTypeID() }).then(|| unsafe { CFDateGetAbsoluteTime(raw) })
+}
+
+pub fn date_text(absolute: f64) -> String {
+    let c = clock_at(absolute);
+    let day = format!("{:04}-{:02}-{:02}", c.year + 1900, c.month + 1, c.day);
+    match (c.hour, c.minute) {
+        (0, 0) => day,
+        (hour, minute) => format!("{day} {hour:02}:{minute:02}"),
+    }
+}
+
+pub fn date_said(text: &str, now: Option<f64>) -> Option<f64> {
+    let (day, time) = match text.trim().split_once([' ', 'T']) {
+        Some((day, time)) => (day, Some(time)),
+        None => (text.trim(), None),
+    };
+    let numbers = |s: &str, by: char| {
+        s.split(by)
+            .map(|p| p.parse().ok())
+            .collect::<Option<Vec<i32>>>()
+    };
+    let &[year, month, date] = numbers(day, '-')?.as_slice() else {
+        return None;
+    };
+    let kept = now.map(clock_at).unwrap_or_default();
+    let (hour, minute) = match time.map(|t| numbers(t, ':')) {
+        None => (kept.hour, kept.minute),
+        Some(said) => match said?.as_slice() {
+            &[hour, minute] | &[hour, minute, _] => (hour, minute),
+            _ => return None,
+        },
+    };
+    let wanted = Clock {
+        minute,
+        hour,
+        day: date,
+        month: month - 1,
+        year: year - 1900,
+        summer: -1,
+        ..Clock::default()
+    };
+    let mut there = wanted;
+    let at = unsafe { mktime(&mut there) } as f64 - SECONDS_BEFORE_2001;
+    let same = (there.day, there.month, there.year) == (wanted.day, wanted.month, wanted.year);
+    (same && (0..24).contains(&hour) && (0..60).contains(&minute)).then_some(at)
+}
+
+pub fn date(absolute: f64) -> Option<Cf> {
+    Cf::owned(unsafe { CFDateCreate(std::ptr::null(), absolute) })
+}
+
 pub fn number(value: i32) -> Option<Cf> {
     Cf::owned(unsafe { CFNumberCreate(std::ptr::null(), 3, &value as *const i32 as *const c_void) })
 }
@@ -317,6 +412,30 @@ pub fn number(value: i32) -> Option<Cf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_date_is_read_as_it_is_written_and_a_wrong_one_is_refused() {
+        let noon = date_said("2027-01-05 12:30", None).unwrap();
+        assert_eq!(date_text(noon), "2027-01-05 12:30");
+        assert_eq!(date_said("2027-01-05T12:30:59", None), Some(noon));
+        let another_day = date_said("2027-07-06", Some(noon)).unwrap();
+        assert_eq!(date_text(another_day), "2027-07-06 12:30", "its time stays");
+        let without_a_time = date_said("2027-07-06", None).unwrap();
+        assert_eq!(date_text(without_a_time), "2027-07-06");
+        for wrong in [
+            "",
+            "tomorrow",
+            "2027-02-30",
+            "2027-13-01",
+            "05.01.2027",
+            "2027-01-05 25:00",
+            "2027-01-05 noon",
+        ] {
+            assert_eq!(date_said(wrong, Some(noon)), None, "{wrong}");
+        }
+        assert_eq!(date(noon).and_then(|d| absolute_time(d.raw())), Some(noon));
+        assert_eq!(absolute_time(string("2027").raw()), None);
+    }
 
     #[test]
     fn the_end_of_a_long_label_is_read_too() {
