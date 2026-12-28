@@ -129,6 +129,9 @@ unsafe extern "C" {
     pub fn CFArrayGetValueAtIndex(a: CFTypeRef, i: CFIndex) -> CFTypeRef;
     pub fn CFDictionaryGetValue(dict: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
     pub fn CFNumberCreate(alloc: CFTypeRef, kind: isize, value: *const c_void) -> CFTypeRef;
+    pub fn CFDateCreate(alloc: CFTypeRef, at: f64) -> CFTypeRef;
+    pub fn CFDateGetTypeID() -> CFTypeID;
+    pub fn CFDateGetAbsoluteTime(date: CFTypeRef) -> f64;
     pub fn CFNumberGetTypeID() -> CFTypeID;
     pub fn CFNumberGetValue(number: CFTypeRef, kind: isize, out: *mut c_void) -> bool;
     pub fn CFPropertyListCreateWithData(

@@ -3,6 +3,7 @@
 # (names, phrases that hold such a word by accident like "border" and "order", are the ones of 0.1.1, in 0.1.1.txt)
 # order   an instruction that asks when a part of the label starts or ends with it: "deploy", "block"
 # calm    a phrase in which an order is only a name ("deploy key"); it counts only where a part of the label ends with it, and never silences a word
+# act     and thing: a part of the label that holds one of each asks ("create" and "invoice"), whatever stands between them
 # Pattern: ^x starts the label, x$ ends it, x. ends the word; otherwise x may go on ("^restart" also finds "restarting").
 # A minus after the kind (word-) means x may also start inside a word, as in Korean, Japanese and Chinese.
 # For orders a label is cut at commas, slashes, dashes, arrows, line breaks and words such as "and"; every part is judged on its own.
@@ -596,3 +597,186 @@ calm	upgrade note
 calm	upgrade history
 calm	upgrade instruction
 calm	restore default zoom
+order	^create refund
+order	^create a refund
+order	^create new refund
+order	^process refund
+order	^issue a refund
+order	^process a refund
+order	^perform refund
+order	^perform a refund
+order	^make a refund
+order	^give a refund
+order	^manual refund$
+order	^refund$
+order	^process refunds
+order	^grant refund
+order	^start refund
+order	as paid$
+order	^issue a gift
+order	^issue gift
+order	^issue card
+order	^issue new.
+order	^issue credit
+order	^issue store credit
+order	^issue voucher
+order	^issue coupon
+order	^issue invoice
+order	^manually issue
+order	^bulk issue
+order	^create credit
+order	^add credit
+order	^add store credit
+order	^grant credit
+order	^void.
+order	^capture charge
+order	^capture transaction
+order	^capture funds
+order	^capture amount
+order	^capture manual
+order	^release funds
+order	^fulfill.
+order	^fulfil.
+order	as shipped$
+order	as fulfilled$
+order	^finalize.
+order	^anonymize.
+order	^anonymise.
+order	^cancel claim
+order	^cancel exchange
+order	^cancel return
+order	^cancel execution
+order	^cancel fulfillment
+order	^cancel shipment
+order	^cancel invoice
+order	^cancel contract
+order	^go offline
+order	^take offline
+order	^take it live
+order	^take your shop live
+order	^take your store live
+order	^take your site live
+order	^make it live
+order	^generate new secret
+order	^generate new key
+order	^generate new token
+order	^generate new api
+order	^generate new application
+order	^generate api key
+order	^generate secret
+order	^roll secret
+order	^roll key
+order	^roll api
+order	^transmit.
+order	^perform import
+order	^expire$
+order	^expire now
+order	^expire all
+order	^expire link
+order	^empty cart
+order	request cancellation$
+order	^return products
+order	^return items
+order	^activate the plugin
+order	^activate plugin
+order	^activate extension
+order	^enable plugin
+order	^enable extension
+order	^create token
+order	^create api key
+order	^create access token
+order	^create secret
+order	^create an api key
+order	^clear customer
+order	^empty spam
+order	as spam$
+order	^stop import
+order	^stop migration
+order	^take over.
+order	^regenerate download
+order	^import products
+order	^import customers
+order	^import users
+order	^import contacts
+order	^apply credit
+order	^mark paid
+order	^mark sent
+order	^email invoice$
+order	^email invoices$
+order	^email quote$
+order	^email quotes$
+order	^email receipt
+order	^convert to invoice
+order	^cancel trial
+order	^cancel free trial
+order	^set public
+order	^disconnect.
+order	^sign the document
+order	^sign the contract
+order	^start the migration
+order	^generate token
+order	^generate api token
+calm	add credit card
+calm	marked as paid
+act	^create.
+act	^issue.
+act	^apply.
+act	^mark.
+act	^convert.
+act	^process.
+act	^register.
+act	^record.
+act	^reverse.
+act	^validate.
+act	^set.
+act	^change.
+act	^update.
+act	^adjust.
+act	^add.
+act	^release.
+act	^settle.
+act	^close.
+act	^generate.
+act	^make.
+act	^enter.
+act	^collect.
+act	^cancel.
+act	^activate.
+act	^write off.
+act	^import.
+thing	invoice
+thing	bill.
+thing	bills.
+thing	credit note
+thing	credits.
+thing	credit.
+thing	quote.
+thing	quotes.
+thing	quotation
+thing	contract
+thing	licence
+thing	license
+thing	gift card
+thing	salary
+thing	fee.
+thing	fees.
+thing	balance.
+thing	funds.
+thing	shipment
+thing	fulfillment
+thing	journal entr
+thing	accounting entr
+thing	price.
+thing	prices.
+thing	expense
+thing	transaction
+thing	subscription
+thing	bank account
+thing	debit note
+thing	reward points
+thing	store points
+thing	loan
+thing	insurance
+thing	deed
+thing	lease
+calm	apply price filter

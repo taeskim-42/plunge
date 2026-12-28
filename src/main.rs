@@ -5,9 +5,11 @@ mod auth;
 mod ax;
 mod cf;
 mod clipboard;
+mod consent;
 mod ffi;
 mod grant;
 mod guard;
+mod hear;
 mod hud;
 mod human;
 mod instant;
@@ -58,21 +60,23 @@ const SESSION_TTL: Duration = Duration::from_secs(30 * 60);
 
 const USAGE: &str = "plunge: fast computer use for macOS apps through accessibility
 
-  plunge doctor [--touch-id]   show which permissions are on, and what is still missing
+  plunge doctor [--all] [--touch-id]   start here: says what to turn on and how to add plunge to your agent (--all: also what only run, listen and serve use)
   plunge --version
   plunge tree  --app NAME | --pid N [--window TITLE] [--repeat N]
   plunge act   --app NAME | --pid N [--window TITLE] [--yes] [--deadline SECS] 'click @search-button' ['type @f \"x\"' ...]
   plunge serve [--yes]         keep a warm session; run then goes through it
   plunge stop                  stop the task plunge serve is running
-  plunge allow [--check]       ask macOS to let Plunge.app use Accessibility and Screen Recording (--check: only show, never ask)
+  plunge allow [--check]       only if you built Plunge.app yourself: ask macOS for its permissions (--check: only show, never ask); everyone else: plunge doctor
+  plunge allow --ask-again     take back the Always you gave plunge, so that it asks again before risky steps
   plunge mcp [--here]          observe and act tools for Claude Code and other MCP clients, over stdio
   plunge keychain [add SITE ACCOUNT | forget SITE]   logins plunge saved in your Keychain
-  plunge listen --app NAME | --pid N [--locale en-US] [--file AUDIO] [run options]   say the task instead of typing it, in the Mac's language or the one named
+  plunge listen --app NAME | --pid N [--locale en-US] [--file AUDIO] [run options]   say the task while you hold the right option key, in the Mac's language or the one named; needs macOS 26, and the sound stays on this Mac
+  plunge listen --download [--locale en-US]   fetch the speech model of macOS for that language from Apple
   plunge run   --app NAME | --pid N [--mode fast|classic] [--yes] [--deadline SECS] [--local] [-v] \"task\"
   plunge speed --app NAME | --pid N --sel @search-button [--n 200]
   plunge bench --fixture PATH [--runs N] [--modes fast,classic] [--out FILE] [-v]
 
-Model (only for run, listen, bench): PLUNGE_BASE_URL (or ~/.config/plunge/base_url), PLUNGE_MODEL (or ~/.config/plunge/model), PLUNGE_EFFORT, key in PLUNGE_API_KEY or ~/.config/plunge/api_key. PLUNGE_HEDGE_MS=800 sends a request again when no answer has started by then and takes the first reply; both are billed";
+Model (only for run, listen, serve, bench): PLUNGE_BASE_URL (or ~/.config/plunge/base_url), PLUNGE_MODEL (or ~/.config/plunge/model), PLUNGE_EFFORT, key in PLUNGE_API_KEY or ~/.config/plunge/api_key. PLUNGE_HEDGE_MS=800 sends a request again when no answer has started by then and takes the first reply; both are billed";
 
 struct Args {
     rest: Vec<String>,
@@ -129,6 +133,9 @@ fn usage_of(sub: &str) -> String {
 
 fn target(args: &mut Args) -> Result<App, String> {
     mcp::may_work()?;
+    if let Some(missing) = apps::told_what_is_missing() {
+        eprintln!("plunge: {missing}");
+    }
     let pid = match (args.value("--pid"), args.value("--app")) {
         (Some(p), _) => p.parse().map_err(|_| "bad --pid")?,
         (None, Some(name)) => apps::find(&name)?,
@@ -182,53 +189,132 @@ fn doctor(mut args: Args) -> Result<(), String> {
         println!("Touch ID: confirmed");
         return Ok(());
     }
-    println!("plunge {}", env!("CARGO_PKG_VERSION"));
-    let holder = sys::permission_holder();
-    let path = sys::permission_holder_path().unwrap_or_default();
-    let ready = ax::trusted() && !ax::screen_locked();
-    match (ready, ax::trusted(), sys::sandboxed()) {
-        (true, ..) => println!("ready: tree, act and mcp --here work when {holder} starts plunge"),
-        (_, false, true) => println!(
-            "cannot tell: this shell runs in a sandbox (Codex and some agents do that), which hides the permission; let the agent call plunge's observe tool instead"
-        ),
-        (_, false, false) => println!(
-            "not ready: turn on {holder} {}. If it is not in the list, add {path} with the + button",
-            sys::ACCESSIBILITY_PAGE
-        ),
-        _ => println!("not ready: {}", ax::LOCKED),
+    let shows_all = args.flag("--all");
+    let health = Health {
+        trusted: ax::trusted(),
+        locked: ax::screen_locked(),
+        sandboxed: sys::sandboxed(),
+        takes_pictures: unsafe { ffi::CGPreflightScreenCaptureAccess() },
+        holder: sys::permission_holder(),
+        path: sys::permission_holder_path().unwrap_or_default(),
+        others: other_versions(),
+        missing: apps::told_what_is_missing(),
+        packaged: sys::packaged(),
+        page: sys::PermissionPage::of_this_mac(),
+    };
+    health.lines().iter().for_each(|line| println!("{line}"));
+    if sys::may_respawn_as_app()
+        && let Err(e) = allow(true)
+    {
+        println!("Plunge.app: {e}");
     }
-    for (path, version) in other_versions() {
-        println!(
-            "another plunge: {} is {version}. Remove it (a cargo copy: cargo uninstall plunge), take it out of the list on the permission page if it is there, and set up the agent again if it was set up with that path",
-            path.display()
-        );
+    match shows_all {
+        true => {
+            println!(
+                "screen recording, only for pictures of apps that show little text: {}",
+                permission(health.takes_pictures, &health.holder, SCREEN_PAGE)
+            );
+            for_the_model_commands()
+        }
+        false if model::Model::from_env().is_ok() => {
+            println!("{ONLY_WITH_ALL}");
+            Ok(())
+        }
+        false => Ok(()),
     }
-    if ax::trusted() || !sys::sandboxed() {
-        println!(
-            "accessibility for tree, act and mcp --here: {}",
-            permission(ax::trusted(), &holder, "on the page named above")
-        );
-        println!(
-            "screen recording for the same (optional, for pictures): {}",
-            permission(
-                unsafe { ffi::CGPreflightScreenCaptureAccess() },
-                &holder,
-                SCREEN_PAGE
-            )
-        );
+}
+
+const ONLY_WITH_ALL: &str = "(plunge doctor --all also checks what only plunge run, listen and serve use, and sends the model you set up for them three short requests)";
+
+struct Health {
+    trusted: bool,
+    locked: bool,
+    sandboxed: bool,
+    takes_pictures: bool,
+    holder: String,
+    path: String,
+    others: Vec<(PathBuf, String)>,
+    missing: Option<String>,
+    packaged: bool,
+    page: sys::PermissionPage,
+}
+
+impl Health {
+    fn state(&self) -> String {
+        let Health { holder, .. } = self;
+        match (self.trusted, self.locked, self.sandboxed) {
+            (true, false, _) => format!("ready: plunge can use your apps when {holder} starts it"),
+            (true, true, _) => format!("not ready: {}", ax::LOCKED),
+            (false, _, true) => "cannot tell: this shell runs in a sandbox (Codex and some agents do that), which hides the permission; let the agent call plunge's observe tool instead".into(),
+            (false, _, false) => format!(
+                "not ready: {holder} needs one permission. This line opens the page for it ({}):",
+                self.page.name
+            ),
+        }
     }
-    match (sys::packaged(), sys::may_respawn_as_app()) {
-        (true, true) => {
-            if let Err(e) = allow(true) {
-                println!("Plunge.app: {e}");
+
+    fn needs_the_permission(&self) -> bool {
+        !self.trusted && !self.sandboxed
+    }
+
+    fn how_to_turn_it_on(&self) -> Vec<String> {
+        let Health { holder, path, .. } = self;
+        let there = match self.page.choice {
+            None => {
+                format!("Turn on {holder} there. If it is not in the list, add it with + ({path}).")
             }
-        }
-        (false, _) => {
-            println!("Plunge.app: not installed, so every command uses the permissions above")
-        }
-        _ => {}
+            Some(choice) => {
+                format!("Add {holder} there with + ({path}) and choose {choice}.")
+            }
+        };
+        vec![
+            format!("  {}", sys::OPENS_THE_ACCESSIBILITY_PAGE),
+            there,
+            format!(
+                "Then run plunge doctor again. If it still says not ready, quit {holder} and open it again first."
+            ),
+        ]
     }
+
+    fn next(&self) -> Vec<String> {
+        let here = match self.packaged {
+            true => "",
+            false => " --here",
+        };
+        vec![
+            "next: if Claude Code does not have plunge yet, run this line:".into(),
+            format!("  {}{here}", mcp::ADD_TO_CLAUDE_CODE),
+            "for other agents see https://github.com/taeskim-42/plunge#others".into(),
+        ]
+    }
+
+    fn lines(&self) -> Vec<String> {
+        let others = self.others.iter().map(|(path, version)| {
+            format!(
+                "another plunge: {} is {version}. Remove it (a cargo copy: cargo uninstall plunge), take it out of the list on the permission page if it is there, and set up the agent again if it was set up with that path",
+                path.display()
+            )
+        });
+        let steps = match (self.needs_the_permission(), self.trusted) {
+            (true, _) => self.how_to_turn_it_on(),
+            (false, true) => self.next(),
+            (false, false) => Vec::new(),
+        };
+        let version = format!("plunge {}", env!("CARGO_PKG_VERSION"));
+        [version, self.state()]
+            .into_iter()
+            .chain(steps)
+            .chain(others)
+            .chain(self.missing.clone())
+            .collect()
+    }
+}
+
+fn for_the_model_commands() -> Result<(), String> {
     println!("only for plunge run, listen and serve:");
+    if !sys::packaged() {
+        println!("Plunge.app: not installed, so every command uses the permission above");
+    }
     println!("signature: {}", signing_note());
     match keychain::available() {
         Ok(()) => println!(
@@ -378,11 +464,7 @@ fn check_indexes(app: &App, lines: &str, seen: &ax::Snapshot) -> Result<(), Stri
 
 fn only_commands(lines: &str) -> Result<(), String> {
     let given: Vec<&str> = lines.lines().filter(|l| !l.trim().is_empty()).collect();
-    let unknown: Vec<String> = given
-        .iter()
-        .filter(|l| plan::parse(l).is_none())
-        .map(|l| format!("{:?}", guard::clean(l.trim(), 80)))
-        .collect();
+    let unknown: Vec<String> = given.iter().filter_map(|l| plan::why_not(l)).collect();
     match (given.is_empty(), unknown.is_empty()) {
         (true, _) => Err("nothing to do; give at least one line, for example 'click \"7\"' (plunge act --help lists them)".into()),
         (_, false) => Err(format!(
@@ -490,6 +572,9 @@ fn via_server(request: &Value, wait: Duration) -> Option<Result<Value, String>> 
         if !is_plunge_serve(&stream) {
             return other();
         }
+        if !may_be_sent(request, &greeting) {
+            return Err(WOULD_NOT_ASK.into());
+        }
         let mut request = request.clone();
         request["hello"] = greeting["hello"].clone();
         stream
@@ -504,7 +589,19 @@ fn via_server(request: &Value, wait: Duration) -> Option<Result<Value, String>> 
     Some(talk())
 }
 
+fn may_be_sent(request: &Value, greeting: &Value) -> bool {
+    request["spoken"] != true || greeting["asks_after_a_voice"] == true
+}
+
+fn announced(target: &str, task: &str, spoken: bool) -> String {
+    match spoken {
+        true => target.to_string(),
+        false => format!("{target}: {}", guard::clean(task, 120)),
+    }
+}
+
 const NO_ANSWER: &str = "plunge serve did not answer in time; it may be busy, stopped or an older version. Stop it and start it again, or use --local";
+const WOULD_NOT_ASK: &str = "plunge serve is an older version that does not know which tasks were spoken and could do risky steps of one without asking, so the task was not sent; stop it and start it again, or use --local";
 const HUNG_UP: &str = "plunge serve closed the connection without an answer; if it is an older version, stop it and start it again";
 
 struct Caller {
@@ -561,7 +658,12 @@ fn read_request(stream: &UnixStream) -> Option<String> {
 fn asked(stream: &UnixStream) -> Option<(Caller, String)> {
     let who = caller(stream)?;
     let hello = sys::no_one_guesses().ok()?;
-    writeln!(&*stream, "{}", json!({"hello": hello})).ok()?;
+    writeln!(
+        &*stream,
+        "{}",
+        json!({"hello": hello, "asks_after_a_voice": true})
+    )
+    .ok()?;
     let line = read_request(stream)?;
     let answers = serde_json::from_str::<Value>(&line).is_ok_and(|req| req["hello"] == hello);
     (answers && who.still_there(stream)).then_some((who, line))
@@ -673,19 +775,21 @@ impl Server {
             return fail("the target app changed while the user was asked");
         }
         let target = guard::clean(&ax::display_name(&app.path), 60);
-        secret::notify("plunge", &format!("{target}: {}", guard::clean(&task, 120)));
+        let spoken = req["spoken"] == true;
+        secret::notify("plunge", &announced(&target, &task, spoken));
         eprintln!("plunge serve: {caller_name} -> {target}");
+        let unasked = self.auto_yes && who.trusted && !spoken;
         let opts = Options {
             mode: if req["mode"] == "classic" {
                 Mode::Classic
             } else {
                 Mode::Fast
             },
-            confirm: match self.auto_yes && who.trusted {
+            confirm: match unasked {
                 true => Confirm::Caller,
                 false => Confirm::Person,
             },
-            approve_risky: self.auto_yes && who.trusted,
+            approve_risky: unasked,
             allow_saved_logins: who.trusted && default_model(),
             model_host: self.model.host(),
             deadline: req["deadline"]
@@ -947,6 +1051,18 @@ fn permission(on: bool, holder: &str, page: &str) -> String {
     }
 }
 
+fn ask_again() -> Result<(), String> {
+    keychain::available()
+        .map_err(|_| "this plunge cannot remember an Always, so there is none to take back")?;
+    match consent::ask_again()? {
+        true => println!(
+            "plunge asks again before risky steps, also where it runs already; a yes for one session ends with that session"
+        ),
+        false => println!("there was no Always to take back"),
+    }
+    Ok(())
+}
+
 fn allow(check: bool) -> Result<(), String> {
     if !sys::packaged() {
         return Err("plunge allow is for Plunge.app; this plunge uses the permissions of the program that starts it (see plunge doctor)".into());
@@ -981,7 +1097,11 @@ fn allow(check: bool) -> Result<(), String> {
     );
     println!(
         "accessibility: {}",
-        permission(accessibility, &holder, sys::ACCESSIBILITY_PAGE)
+        permission(
+            accessibility,
+            &holder,
+            &sys::PermissionPage::of_this_mac().told_to_an_agent()
+        )
     );
     println!(
         "screen recording: {}",
@@ -1039,29 +1159,42 @@ fn default_model() -> bool {
     std::env::var_os("PLUNGE_BASE_URL").is_none()
 }
 
-fn transcribe(mut args: Args) -> Result<(), String> {
-    let locale = args.value("--locale");
-    let file = args.value("--file");
-    let heard = voice::transcribe_here(file.as_deref(), locale.as_deref())?;
-    println!("{heard}");
-    Ok(())
-}
+const NO_YES_BY_VOICE: &str = "plunge listen does not take --yes: risky steps of a spoken task always ask on screen or in the terminal";
 
 fn listen(mut args: Args) -> Result<(), String> {
+    if args.flag("--yes") {
+        return Err(NO_YES_BY_VOICE.into());
+    }
     let locale = args.value("--locale");
+    if args.flag("--download") {
+        let language = voice::download(locale.as_deref())?;
+        println!("macOS now understands {language} on this Mac");
+        return Ok(());
+    }
     let file = args.value("--file");
-    let start = Instant::now();
-    let heard = voice::transcribe(file.as_deref(), locale.as_deref())?;
-    eprintln!(
-        "plunge: heard {:?} ({:.0} ms after you stopped)",
-        guard::clean(&heard, 200),
-        start.elapsed().as_secs_f64() * 1000.0
-    );
-    args.rest.push(heard);
-    main_thread::work_beside(move || run(args), finish)
+    let task = move || {
+        let heard = match file.as_deref() {
+            Some(path) => voice::in_a_file(path, locale.as_deref())?,
+            None => voice::while_the_key_is_down(locale.as_deref())?,
+        };
+        eprintln!("plunge: heard {:?}", guard::clean(&heard, 200));
+        args.rest.push(heard);
+        run_task(args, true)
+    };
+    main_thread::work_beside(task, finish)
 }
 
-fn run(mut args: Args) -> Result<(), String> {
+fn rule_set_here(is_set: impl Fn(&str) -> bool) -> Option<&'static str> {
+    ["PLUNGE_NOT_IN", "PLUNGE_NEVER", "PLUNGE_FRONT"]
+        .into_iter()
+        .find(|name| is_set(name))
+}
+
+fn run(args: Args) -> Result<(), String> {
+    run_task(args, false)
+}
+
+fn run_task(mut args: Args, spoken: bool) -> Result<(), String> {
     let local = args.flag("--local");
     let pid = args.value("--pid");
     let name = args.value("--app");
@@ -1074,7 +1207,13 @@ fn run(mut args: Args) -> Result<(), String> {
         return Err("give a task".into());
     }
     let secs = deadline.as_deref().and_then(|d| d.parse::<u64>().ok());
-    if !local {
+    let own_rule = rule_set_here(|name| std::env::var_os(name).is_some());
+    if let Some(name) = own_rule.filter(|_| !local) {
+        eprintln!(
+            "plunge: {name} is set here, and plunge serve would not know it, so this task does not go through plunge serve"
+        );
+    }
+    if !local && own_rule.is_none() {
         if yes {
             eprintln!(
                 "plunge: --yes is ignored when plunge serve runs the task; start it with plunge serve --yes instead"
@@ -1082,7 +1221,7 @@ fn run(mut args: Args) -> Result<(), String> {
         }
         let request = json!({
             "pid": pid.as_deref().and_then(|p| p.parse::<i64>().ok()), "app": name, "task": task,
-            "mode": mode, "deadline": secs,
+            "mode": mode, "deadline": secs, "spoken": spoken,
         });
         let wait = Duration::from_secs(secs.unwrap_or(120).min(600) + 60);
         if let Some(reply) = via_server(&request, wait) {
@@ -1426,10 +1565,12 @@ fn main() {
         "stop" => stop(),
         "keychain" => keychain_cmd(args),
         "listen" => listen(args),
-        "transcribe" => transcribe(args),
         "allow" => {
             let mut args = args;
-            allow(args.flag("--check"))
+            match args.flag("--ask-again") {
+                true => ask_again(),
+                false => allow(args.flag("--check")),
+            }
         }
         "hud" => hud::serve(),
         "mcp" => {
@@ -1471,6 +1612,187 @@ fn finish(result: Result<(), String>) -> ! {
 mod tests {
     use super::*;
 
+    fn health(trusted: bool) -> Health {
+        Health {
+            trusted,
+            locked: false,
+            sandboxed: false,
+            takes_pictures: false,
+            holder: "Terminal".into(),
+            path: "/System/Applications/Utilities/Terminal.app".into(),
+            others: Vec::new(),
+            missing: None,
+            packaged: false,
+            page: sys::PermissionPage::in_macos(Some((26, 7))),
+        }
+    }
+
+    #[test]
+    fn a_rule_of_the_person_is_not_lost_on_the_way_to_plunge_serve() {
+        assert_eq!(rule_set_here(|_| false), None);
+        assert_eq!(rule_set_here(|n| n == "PLUNGE_NEVER"), Some("PLUNGE_NEVER"));
+        assert_eq!(rule_set_here(|_| true), Some("PLUNGE_NOT_IN"));
+    }
+
+    #[test]
+    fn a_newcomer_reads_one_state_and_what_to_do_next() {
+        let only_for_some = [
+            "model",
+            "signature",
+            "login",
+            "Touch ID",
+            "OFF",
+            "recording",
+        ];
+        for (trusted, says) in [
+            (false, "not ready: Terminal needs one permission"),
+            (true, "ready: "),
+        ] {
+            let lines = health(trusted).lines();
+            assert!(lines.len() <= 5, "{lines:?}");
+            assert!(lines[1].starts_with(says), "{}", lines[1]);
+            for line in &lines {
+                assert!(line.chars().count() <= 130, "too long to take in: {line}");
+            }
+            for word in only_for_some {
+                assert!(!lines.iter().any(|l| l.contains(word)), "{word}: {lines:?}");
+            }
+        }
+        let shown = |trusted, starts: &str| {
+            let lines = health(trusted).lines();
+            lines.into_iter().any(|l| l.trim().starts_with(starts))
+        };
+        assert!(shown(false, "open ") && !shown(false, "claude "));
+        assert!(shown(true, "claude ") && !shown(true, "open "));
+    }
+
+    #[test]
+    fn a_command_to_copy_stands_alone_on_its_line() {
+        let commands = [
+            sys::OPENS_THE_ACCESSIBILITY_PAGE.to_string(),
+            format!("{} --here", mcp::ADD_TO_CLAUDE_CODE),
+        ];
+        for trusted in [false, true] {
+            for line in health(trusted).lines() {
+                let has_one = ["x-apple.systempreferences", "claude mcp add"];
+                if has_one.iter().any(|c| line.contains(c)) {
+                    assert!(commands.iter().any(|c| c == line.trim()), "{line}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_page_is_called_as_this_macos_calls_it() {
+        let told = |version| {
+            let page = sys::PermissionPage::in_macos(version);
+            let lines = Health {
+                page,
+                ..health(false)
+            }
+            .lines();
+            lines.join("\n")
+        };
+        assert!(told(None).contains("(Accessibility)"));
+        assert!(told(Some((27, 2))).contains("(Device Control and Data Access)"));
+        let newest = told(Some((27, 3)));
+        assert!(newest.contains("(System & App Protection Override)"));
+        assert!(newest.contains("with +") && newest.contains("Override System Protections."));
+        assert!(!told(Some((26, 7))).contains("Override"));
+    }
+
+    fn settings_in(text: &str) -> Vec<String> {
+        text.split(|c: char| !(c.is_ascii_uppercase() || c == '_'))
+            .filter(|w| w.starts_with("PLUNGE_") && w.len() > "PLUNGE_".len())
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn every_line_of_the_list_of_screen_tests_names_a_test() {
+        let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let list = std::fs::read_to_string(tests.join("screen/list.txt")).unwrap();
+        for line in list.lines().filter(|l| !l.starts_with("units")) {
+            let (file, name) = line.split_once(' ').unwrap();
+            let source = std::fs::read_to_string(tests.join(format!("{file}.rs"))).unwrap();
+            assert!(source.contains(&format!("fn {name}()")), "{line}");
+        }
+    }
+
+    #[test]
+    fn every_readme_calls_the_buttons_as_the_question_does() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (language, names) in say::names_of_the_buttons() {
+            let file = match language {
+                "en" => "README.md".to_string(),
+                "zh" => "docs/i18n/README.zh-CN.md".to_string(),
+                "pt" => "docs/i18n/README.pt-BR.md".to_string(),
+                "zh-Hant" => continue,
+                other => format!("docs/i18n/README.{other}.md"),
+            };
+            let text = std::fs::read_to_string(here.join(&file)).unwrap();
+            for name in names {
+                assert!(text.contains(&format!("**{name}")), "{name}: {file}");
+            }
+        }
+    }
+
+    fn commands_and_links(text: &str) -> (Vec<&str>, Vec<&str>) {
+        let shells = text.split("\n```sh\n").skip(1);
+        let commands = shells.filter_map(|s| s.split("\n```").next()).collect();
+        let after = text.split("](#").skip(1);
+        let mut links: Vec<&str> = after.filter_map(|l| l.split(')').next()).collect();
+        links.sort_unstable();
+        (commands, links)
+    }
+
+    #[test]
+    fn every_translation_has_the_commands_and_links_of_the_readme() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let english = std::fs::read_to_string(here.join("README.md")).unwrap();
+        let wanted = commands_and_links(&english);
+        assert!(wanted.0.len() > 5 && wanted.1.len() > 5);
+        for place in &wanted.1 {
+            assert!(english.contains(&format!("id=\"{place}\"")), "#{place}");
+        }
+        for file in std::fs::read_dir(here.join("docs/i18n")).unwrap().flatten() {
+            let text = std::fs::read_to_string(file.path()).unwrap();
+            let name = file.path();
+            let (commands, links) = commands_and_links(&text);
+            assert_eq!(commands, wanted.0, "{}", name.display());
+            assert_eq!(links, wanted.1, "{}", name.display());
+            let lines = (text.lines().count(), english.lines().count());
+            assert_eq!(lines.0, lines.1, "{}", name.display());
+        }
+    }
+
+    #[test]
+    fn every_readme_gives_the_same_command_as_the_program() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let translated = std::fs::read_dir(here.join("docs/i18n")).unwrap().flatten();
+        let all = translated.map(|f| f.path()).chain([here.join("README.md")]);
+        let command = format!("{} --here", mcp::ADD_TO_CLAUDE_CODE);
+        let sources = std::fs::read_dir(here.join("src")).unwrap().flatten();
+        let rust = sources.filter_map(|f| std::fs::read_to_string(f.path()).ok());
+        let program: String = rust.collect();
+        let mut read = 0;
+        for file in all.filter(|f| f.extension().is_some_and(|e| e == "md")) {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.contains(&command), "{}", file.display());
+            assert!(text.contains("plunge doctor --all"), "{}", file.display());
+            let tag = format!("--tag v{} plunge", env!("CARGO_PKG_VERSION"));
+            for line in text.lines().filter(|l| l.contains("cargo install")) {
+                let is_right = !line.contains("--tag") || line.contains(&tag);
+                assert!(is_right, "{line}: {}", file.display());
+            }
+            for setting in settings_in(&text) {
+                assert!(program.contains(&setting), "{setting}: {}", file.display());
+            }
+            read += 1;
+        }
+        assert_eq!(read, 9);
+    }
+
     fn args(given: &[&str]) -> Args {
         Args {
             rest: given.iter().map(|a| a.to_string()).collect(),
@@ -1511,6 +1833,16 @@ mod tests {
             _ => json!({"hello": "0000000000000000", "task": "scroll"}).to_string(),
         });
         assert!(wrong.is_none());
+    }
+
+    #[test]
+    fn a_spoken_task_goes_only_to_a_server_that_will_ask_and_leaves_no_words_behind() {
+        let (old, new) = (json!({"hello": "1"}), json!({"asks_after_a_voice": true}));
+        let (typed, spoken) = (json!({"task": "x"}), json!({"task": "x", "spoken": true}));
+        assert!(may_be_sent(&typed, &old) && may_be_sent(&spoken, &new));
+        assert!(!may_be_sent(&spoken, &old));
+        assert_eq!(announced("Mail", "send it", false), "Mail: send it");
+        assert_eq!(announced("Mail", "my code is 4812", true), "Mail");
     }
 
     #[test]

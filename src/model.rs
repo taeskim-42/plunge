@@ -52,11 +52,16 @@ fn auth_header(base: &str, key: &str) -> (&'static str, String) {
     }
 }
 
-fn setting(env: &str, file: &str) -> Result<Option<String>, String> {
+pub fn setting(env: &str, file: &str) -> Result<Option<String>, String> {
     let said = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     if let Some(v) = std::env::var(env).ok().and_then(said) {
         return Ok(Some(v));
     }
+    in_file(file)
+}
+
+pub fn in_file(file: &str) -> Result<Option<String>, String> {
+    let said = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     let home = std::env::var("HOME").map_err(|_| "HOME is not set".to_string())?;
     let path = format!("{home}/.config/plunge/{file}");
     let Ok(meta) = std::fs::metadata(&path) else {

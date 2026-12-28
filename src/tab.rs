@@ -234,6 +234,7 @@ struct State {
 struct FilledIn {
     hold: Hold,
     page: String,
+    waits_for_the_keyboard: bool,
     at: Instant,
 }
 
@@ -383,11 +384,9 @@ pub fn the_person_is_in(pid: i32, window: Option<&Cf>) -> bool {
     there && !only_plunge_is_in(pid)
 }
 
-pub fn they_use_this_page(app: &App) {
-    let held = app.holds().filter(|h| is_before_them(app.pid, &h.window));
-    if let Some(held) = held {
-        ledger::they_use_it(&held.window);
-    }
+pub fn they_use_this_page(app: &App) -> Option<Cf> {
+    let held = app.holds().filter(|h| is_before_them(app.pid, &h.window))?;
+    ledger::they_use_it(&held.window).then_some(held.window)
 }
 
 fn plunge_just_pressed(s: &State, pid: i32, window: Option<&Cf>) -> bool {
@@ -930,6 +929,22 @@ fn is_being_filled_in(before: Option<&str>, field: &ax::FieldOfAPage, clicked: b
     clicked || before.is_some_and(|page| field.secret || page == field.page)
 }
 
+fn page_filled_in(
+    before: Option<(&str, bool)>,
+    with_the_keyboard: Option<ax::FieldOfAPage>,
+    clicked: bool,
+    field_clicked: impl FnOnce() -> Option<ax::FieldOfAPage>,
+) -> Option<(String, bool)> {
+    let page = before.map(|(page, _)| page);
+    match with_the_keyboard {
+        Some(field) => is_being_filled_in(page, &field, clicked).then_some((field.page, false)),
+        None if clicked => field_clicked().map(|field| (field.page, true)),
+        None => before
+            .filter(|(_, waits)| *waits)
+            .map(|(page, _)| (page.into(), true)),
+    }
+}
+
 fn is_before_them_now(own: &Hold) -> bool {
     let shows = own.tab.as_ref().is_none_or(ax::is_on);
     shows && the_person_is_in(own.pid, Some(&own.window))
@@ -949,18 +964,32 @@ fn note_who_fills_one_in(looked_at: Instant) {
         return;
     };
     let since = looked_at.checked_sub(COMES_AFTER_A_CLICK);
-    let clicked = human::clicked_since(since.unwrap_or(looked_at)).is_some_and(|at| {
+    let click = human::clicked_since(since.unwrap_or(looked_at)).filter(|at| {
         let window = ax::frame_of(&used.window);
-        window.is_some_and(|f| ax::holds(f, at)) && !vision::is_on_a_sign(at)
+        window.is_some_and(|f| ax::holds(f, *at)) && !vision::is_on_a_sign(*at)
     });
-    let field = ax::field_with_the_keyboard(used.pid);
+    let before = with_state(|s| {
+        let same = s
+            .filled_in
+            .as_ref()
+            .filter(|f| f.hold.is_the_place_of(&used));
+        same.map(|f| (f.page.clone(), f.waits_for_the_keyboard))
+    });
+    let before = before.flatten();
+    let filled = page_filled_in(
+        before.as_ref().map(|(page, waits)| (page.as_str(), *waits)),
+        ax::field_with_the_keyboard(used.pid),
+        click.is_some(),
+        || match ax::under_a_click(used.pid, click?) {
+            ax::Under::AField(field) => Some(field),
+            _ => None,
+        },
+    );
     with_state(|s| {
-        let same = s.filled_in.take().filter(|f| f.hold.is_the_place_of(&used));
-        let before = same.as_ref().map(|f| f.page.as_str());
-        let filled = field.filter(|f| is_being_filled_in(before, f, clicked));
-        s.filled_in = filled.map(|field| FilledIn {
+        s.filled_in = filled.map(|(page, waits_for_the_keyboard)| FilledIn {
             hold: used,
-            page: field.page,
+            page,
+            waits_for_the_keyboard,
             at: Instant::now(),
         });
     });
@@ -1095,6 +1124,29 @@ mod tests {
         );
         let second_step = field("https://a.example/password", true);
         assert!(is_being_filled_in(Some(&login.page), &second_step, false));
+    }
+
+    #[test]
+    fn a_field_clicked_while_the_browser_only_came_forward_counts_until_another_click() {
+        let login = || ax::FieldOfAPage {
+            page: "https://a.example/login".into(),
+            secret: false,
+        };
+        let told = |page: Option<(String, bool)>| page.map(|(_, waits)| waits);
+        let first_click = page_filled_in(None, None, true, || Some(login()));
+        assert_eq!(told(first_click.clone()), Some(true));
+        let before = first_click
+            .as_ref()
+            .map(|(page, waits)| (page.as_str(), *waits));
+        let later = page_filled_in(before, None, false, || None);
+        assert_eq!(later, first_click, "nothing was clicked since");
+        let beside = page_filled_in(before, None, true, || None);
+        assert_eq!(told(beside), None, "a click on something else");
+        let second_click = page_filled_in(before, Some(login()), true, || None);
+        assert_eq!(told(second_click), Some(false));
+        let typed_in = Some(("https://a.example/login", false));
+        let left_the_field = page_filled_in(typed_in, None, false, || None);
+        assert_eq!(told(left_the_field), None);
     }
 
     #[test]

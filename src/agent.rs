@@ -2,14 +2,15 @@ use crate::address;
 use crate::apps;
 use crate::ax::{self, App, Node, Sel, Snapshot, Want};
 use crate::cf::{self, Cf};
+use crate::consent;
 use crate::grant;
 use crate::guard;
 use crate::hud::{self, Answer};
 use crate::human;
-use crate::keeper::{self, Keeper};
+use crate::keeper::{self, Keeper, Loan};
 use crate::keys;
 use crate::model::{Model, Reply};
-use crate::plan::{self, Cmd};
+use crate::plan::{self, Cmd, Wrong};
 use crate::risky::{APART, IDENTIFIER};
 use crate::say;
 use crate::secret;
@@ -90,6 +91,7 @@ const NO_FILE: [&str; 3] = ["CancelButton", "NewDocumentButton", "OptionsButton"
 pub struct Options {
     pub mode: Mode,
     pub confirm: Confirm,
+    pub like_the_agent: bool,
     pub approve_risky: bool,
     pub target_timeout: Duration,
     pub max_turns: usize,
@@ -104,6 +106,7 @@ pub struct Options {
     pub listening: bool,
     pub only_a_person: fn() -> bool,
     pub known_agent: fn() -> bool,
+    pub agent_asks_nobody: fn() -> bool,
 }
 
 impl Options {
@@ -112,6 +115,10 @@ impl Options {
             true => Confirm::Person,
             false => self.confirm,
         }
+    }
+
+    fn asks_as_little_as_the_agent(&self) -> bool {
+        self.like_the_agent && (self.agent_asks_nobody)()
     }
 
     fn offers_to_go_on(&self) -> bool {
@@ -129,6 +136,7 @@ impl Default for Options {
         Options {
             mode: Mode::Fast,
             confirm: Confirm::Tty,
+            like_the_agent: false,
             approve_risky: false,
             target_timeout: Duration::from_millis(3000),
             max_turns: 6,
@@ -143,6 +151,7 @@ impl Default for Options {
             listening: false,
             only_a_person: sys::only_a_person_counts,
             known_agent: sys::started_by_a_known_agent,
+            agent_asks_nobody: sys::started_by_an_agent_that_asks_nobody,
         }
     }
 }
@@ -295,6 +304,8 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
+type QuietPage = (ax::PageRows, HashSet<usize>);
+
 struct Quiet {
     page: ax::PageRows,
     changed: HashSet<usize>,
@@ -359,6 +370,7 @@ const SHORT_SECRET: usize = 4;
 const BOXES_UP: usize = 3;
 const SHOWN_WHOLE: usize = 2_000;
 const COPY: u16 = 8;
+const CUT: u16 = 7;
 const FIND: u16 = 3;
 const SHOWN_PART: usize = 900;
 const AT_FIRST_SIGHT: usize = 300;
@@ -462,7 +474,7 @@ struct Kept {
     exactly: String,
     answer: Answer,
     stops: u64,
-    at: Instant,
+    at: grant::Moment,
     is_a_visit: bool,
     opens_a_window: bool,
 }
@@ -473,7 +485,7 @@ impl Kept {
             true => grant::UNUSED_AT_MOST,
             false => STAYS_ALLOWED,
         };
-        self.stops == Kept::stops_for(self.is_a_visit) && self.at.elapsed() < stays
+        self.stops == Kept::stops_for(self.is_a_visit) && self.at.passed() < stays
     }
 
     fn stops_for(a_visit: bool) -> u64 {
@@ -869,17 +881,23 @@ impl Vault {
     pub fn view(&self, snap: &Snapshot, offscreen_text: bool) -> String {
         self.scrub(snap).render_with(offscreen_text)
     }
+
+    pub fn rows(&self, snap: &Snapshot, all_text: bool) -> (ax::Rows, Vec<String>) {
+        self.scrub(snap).rows(all_text)
+    }
 }
 
 #[derive(Default)]
 struct TaskState {
     said: Vec<String>,
+    borrowed: Option<Loan>,
     secrets_asked: usize,
     account: Option<(String, Zeroizing<String>)>,
     unlocked: Vec<(String, String, Retained<AnyObject>)>,
     secret_filled: bool,
     asked: Duration,
     not_asked: bool,
+    nobody_was_asked: bool,
     answered: Option<Kept>,
     acted: bool,
     given_there: Option<Vec<String>>,
@@ -918,9 +936,106 @@ impl Opening {
 enum After<'a> {
     Press {
         label: &'a str,
-        marks: &'a ax::Loading,
+        before: &'a BeforeThePress,
+        is_a_list: bool,
     },
     Paste,
+}
+
+#[derive(Default)]
+struct BeforeThePress {
+    marks: ax::Loading,
+    address: Option<String>,
+    windows: Option<Vec<Cf>>,
+}
+
+fn goes_elsewhere(before: Option<&str>, now: Option<&str>) -> bool {
+    let place = |address: &str| address.trim_end_matches('#').to_string();
+    before
+        .zip(now)
+        .is_some_and(|(before, now)| place(before) != place(now))
+}
+
+fn is_called(title: &str, wanted: &str) -> bool {
+    let bare = |s: &str| {
+        let folded = cf::fold(s);
+        let end = folded.trim().trim_end_matches(['…', '.']);
+        end.trim_end().to_string()
+    };
+    bare(title) == bare(wanted)
+}
+
+fn fills_the_screen(item: &ax::MenuItem) -> bool {
+    const WITH_SHIFT_OR_OPTION: f64 = 3.0;
+    item.key.eq_ignore_ascii_case("f") && item.key_with > WITH_SHIFT_OR_OPTION
+}
+
+fn names_of(items: &[ax::MenuItem]) -> String {
+    const NAMED_AT_MOST: usize = 60;
+    let one = |i: &ax::MenuItem| {
+        let state = match (i.enabled, i.opens_more) {
+            (false, _) => " (greyed out)",
+            (_, true) => " >",
+            _ => "",
+        };
+        format!("{:?}{state}", guard::clean(&i.title, 60))
+    };
+    let named: Vec<String> = items.iter().take(NAMED_AT_MOST).map(one).collect();
+    let more = items.len().saturating_sub(NAMED_AT_MOST);
+    match more {
+        0 => named.join(", "),
+        more => format!("{}, and {more} more", named.join(", ")),
+    }
+}
+
+fn what_is_in_it(path: &str, inside: &[ax::MenuItem]) -> String {
+    match inside.is_empty() {
+        true => format!("{path:?} shows nothing while it is shut, so nothing was chosen"),
+        false => format!(
+            "{path:?} holds: {}. Nothing was chosen; write menu \"{path} > ...\" with one of them",
+            names_of(inside)
+        ),
+    }
+}
+
+fn the_one_called<'a>(
+    there: &'a [ax::MenuItem],
+    wanted: &str,
+    path: &[String],
+) -> Result<&'a ax::MenuItem, String> {
+    let mut called = there.iter().filter(|i| is_called(&i.title, wanted));
+    let place = match path.is_empty() {
+        true => "the menu bar".to_string(),
+        false => format!("{:?}", path.join(" > ")),
+    };
+    match (called.next(), called.next()) {
+        (Some(one), None) => Ok(one),
+        (Some(_), Some(_)) => Err(format!(
+            "{place} holds more than one {:?}, so nothing was chosen",
+            guard::clean(wanted, 60)
+        )),
+        (None, _) => Err(format!(
+            "{place} holds no {:?}; it holds: {}",
+            guard::clean(wanted, 60),
+            names_of(there)
+        )),
+    }
+}
+
+fn chooses_from_a_list(node: &Node) -> bool {
+    node.in_web && node.role == "popup" && !node.value.trim().is_empty()
+}
+
+fn nothing_changed(label: &str, waited: u128, a_list_behind: Option<&str>) -> String {
+    let label = guard::clean(label, 60);
+    match a_list_behind {
+        Some(browser) => format!(
+            "pressed {label:?}, but its list did not open: {browser} opens such a list only while it is in front. Fill in the rest first; then send front (it asks the person), click this again and click the entry you want"
+        ),
+        None => format!(
+            "pressed {label:?}, but nothing in the page changed within {waited} ms; observe before pressing it again, it may still have worked"
+        ),
+    }
 }
 
 struct Face {
@@ -937,6 +1052,7 @@ struct Question {
     for_person: Vec<String>,
     sends: bool,
     always_asks: bool,
+    only_they_can_say: bool,
     goes_to: Vec<String>,
     is_a_visit: bool,
     opens_a_window: bool,
@@ -945,6 +1061,15 @@ struct Question {
     file: Option<String>,
     calm: bool,
     faces: Vec<Face>,
+    shown: Vec<(Cf, u64)>,
+    acts_on: Option<ActsOn>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ActsOn {
+    window: Option<u32>,
+    title: String,
+    rows: Vec<String>,
 }
 
 impl Question {
@@ -956,6 +1081,7 @@ impl Question {
             for_person: Vec::new(),
             sends: false,
             always_asks: false,
+            only_they_can_say: false,
             goes_to: Vec::new(),
             is_a_visit: false,
             opens_a_window: false,
@@ -964,11 +1090,14 @@ impl Question {
             file: None,
             calm: false,
             faces: Vec::new(),
+            shown: Vec::new(),
+            acts_on: None,
         }
     }
 
     fn because(&mut self, why: impl IntoIterator<Item = String>) {
-        why.into_iter().for_each(|w| {
+        let each = |w: String| w.split(AND_ALSO).map(str::to_string).collect::<Vec<_>>();
+        why.into_iter().flat_map(each).for_each(|w| {
             if !self.why.contains(&w) {
                 self.why.push(w);
             }
@@ -978,6 +1107,11 @@ impl Question {
     fn insists(&mut self, why: Option<String>) {
         self.always_asks |= why.is_some();
         self.because(why);
+    }
+
+    fn leaves_to_them(&mut self, why: Option<String>) {
+        self.only_they_can_say |= why.is_some();
+        self.insists(why);
     }
 
     fn sending(&mut self, place: Option<String>) {
@@ -995,6 +1129,9 @@ const BETWEEN: usize = 2;
 const RARE_BY_CHANCE: usize = 6;
 const PASSWORDS_KEPT: usize = 4096;
 const A_PAGE_NEEDS: usize = 32;
+const AND_ALSO: &str = "\n";
+const FIELDS_SHOWN: usize = 12;
+const MAY_HAVE_WORKED: &str = "But this line had already pressed or typed something by then, so it may have worked: do not send it again before you have looked";
 const TIDYING_TAKES: Duration = Duration::from_millis(300);
 const MORE_THAN_READ: &str = " [the field holds more than plunge can read; look at the app]";
 const JUST_FILLED: &str = "no picture while a password or code that was just filled in is on screen; observe without screenshot";
@@ -1015,6 +1152,7 @@ const ONLY_THE_MOUSE: &str = "Nothing there can be pressed by name, and plunge d
 const SCROLL_INSTEAD: &str = "To read on in the back, use scroll SEL with an element further down, or observe with all_text: true.";
 const CLICK_INSTEAD: &str =
     "In the back, press the button, link or menu item that does the same with click SEL.";
+const MENU_INSTEAD: &str = "In the back, press the button that does the same with click SEL, or choose the command with menu \"File > ...\" (menu \"File\" alone names what is in it).";
 const TYPE_INSTEAD: &str = "In the back, fill a field with type SEL \"text\".";
 const FILES_NEED_KEYS: &str = "A file dialog takes its path from the keyboard.";
 
@@ -1028,6 +1166,7 @@ const HIT_POLL: Duration = Duration::from_millis(30);
 enum How {
     ByName(Option<Vec<Cf>>),
     ByMouse(Vec<Cf>),
+    AsARow(Cf),
 }
 
 struct Exec<'a> {
@@ -1108,6 +1247,7 @@ impl Exec<'_> {
                 ));
             }
             let hit = match sel {
+                Sel::New(_) if self.seen.cut => return Err("the last look at this app ran out of time, so plunge cannot tell what is new; observe and use the #N".into()),
                 Sel::New(nth) => now.new_since(self.seen, *nth, want),
                 _ => now.find(sel, want),
             };
@@ -1175,7 +1315,9 @@ impl Exec<'_> {
             return Ok(());
         }
         self.approve(q)?;
-        if self.opts.confirm() != Confirm::Caller && !self.state.borrow().not_asked {
+        let like_the_agent = std::mem::take(&mut self.state.borrow_mut().nobody_was_asked);
+        let nobody_was_asked = like_the_agent || self.state.borrow().not_asked;
+        if self.opts.confirm() != Confirm::Caller && !nobody_was_asked {
             self.app.just_fronted();
         }
         if q.sends {
@@ -1195,9 +1337,31 @@ impl Exec<'_> {
         });
     }
 
+    fn runs_like_the_agent(&self, q: &Question) -> Result<bool, String> {
+        let may = self.opts.asks_as_little_as_the_agent()
+            && !q.only_they_can_say
+            && self.protector().is_none();
+        if !may || !(self.opts.only_a_person)() {
+            return Ok(may);
+        }
+        let start = Instant::now();
+        let given = consent::to_ask_nobody(
+            &self.asker(),
+            &say::wants(&self.asker(), &q.why),
+            self.until,
+        );
+        self.state.borrow_mut().asked += start.elapsed();
+        self.check_stop()?;
+        given
+    }
+
     fn approve(&self, q: &Question) -> Result<(), String> {
         if self.opts.approved_before() {
             return Ok(());
+        }
+        if self.runs_like_the_agent(q)? {
+            self.state.borrow_mut().nobody_was_asked = true;
+            return self.check_time();
         }
         let why = q.why.join(" and ");
         let places = self.places(q);
@@ -1310,7 +1474,7 @@ impl Exec<'_> {
                         exactly,
                         answer,
                         stops: Kept::stops_for(q.is_a_visit),
-                        at: Instant::now(),
+                        at: grant::Moment::now(),
                         is_a_visit: q.is_a_visit,
                         opens_a_window: q.opens_a_window,
                     });
@@ -1465,6 +1629,7 @@ impl Exec<'_> {
             .into_iter()
             .chain(places.iter().cloned())
             .chain(q.for_person.iter().cloned())
+            .chain(q.shown.iter().map(|(_, mark)| mark.to_string()))
             .chain(faces)
             .collect::<Vec<_>>()
             .join("\n")
@@ -1607,6 +1772,17 @@ impl Exec<'_> {
             return Err("a dialog or menu opened while plunge waited, so nothing was done; observe and try again".into());
         }
         let typed = human::someone_typed_since(q.since);
+        let as_shown = |(field, mark): &(Cf, u64)| mark_of(&self.app.value_text(field)) == *mark;
+        let was_asked = !self.state.borrow().not_asked;
+        if was_asked && !q.shown.iter().all(as_shown) {
+            return Err("the text in the fields that the person was shown changed while plunge waited, so nothing was pressed; observe and try again".into());
+        }
+        if q.acts_on
+            .as_ref()
+            .is_some_and(|was| *was != self.what_a_menu_acts_on())
+        {
+            return Err("another window or row of the app was chosen while plunge waited, so nothing was done; observe and try again".into());
+        }
         let same = |was: &Face| {
             let now = self.face(&was.el);
             let waited = q.since.elapsed();
@@ -1674,7 +1850,7 @@ impl Exec<'_> {
         {
             why.push(format!("press {shown:?} in a file dialog"));
         }
-        (!why.is_empty()).then(|| why.join(" and "))
+        (!why.is_empty()).then(|| why.join(AND_ALSO))
     }
 
     fn runs_commands(&self, field: Option<&Cf>) -> Option<&'static str> {
@@ -1879,11 +2055,19 @@ impl Exec<'_> {
                 .flatten(),
         );
         let switches = self.switches_the_desktop(&node.el, node.in_web);
-        q.insists(switches.clone());
-        let how = match self.takes_a_press(&node)? {
-            true => How::ByName(self.judge_the_middle(&node, &mut q)?),
-            false => How::ByMouse(self.judge_the_mouse(&node, &mut q)?),
+        if self.comes_forward_by_itself(node.in_web) {
+            keeper::front_is_free()?;
+        }
+        q.leaves_to_them(switches.clone());
+        let how = match (self.takes_a_press(&node)?, self.row_to_choose(&node)) {
+            (true, _) => How::ByName(self.judge_the_middle(&node, &mut q)?),
+            (_, Some(row)) => {
+                self.never_check(&row, &node.label)?;
+                How::AsARow(row)
+            }
+            _ => How::ByMouse(self.judge_the_mouse(&node, &mut q)?),
         };
+        self.shows_what_stands_there(&mut q, Some(&node.el));
         self.ask(&q)?;
         self.note_who_may_ask_for_a_file(Some(&node.el));
         if switches.is_some() {
@@ -1971,6 +2155,11 @@ impl Exec<'_> {
             pressable = self.app.can_press(&node.el);
         }
         Ok(pressable)
+    }
+
+    fn row_to_choose(&self, node: &Node) -> Option<Cf> {
+        let behind = !node.in_web && !self.app.frontmost();
+        behind.then(|| self.app.row_of(&node.el)).flatten()
     }
 
     fn holds_others(&self, node: &Node) -> bool {
@@ -2104,14 +2293,16 @@ impl Exec<'_> {
             .line_point(&node.el, line, lines)
             .ok_or("that element has no place on screen")?;
         let inside = self.judge_inside(&node.el, point, &mut q)?;
+        self.shows_what_stands_there(&mut q, Some(&node.el));
         self.ask(&q)?;
         let root = node.page.clone();
+        let address = self.address_of(root.as_ref());
         let before = match node.in_web {
             true => Some(self.quiet_page(root.as_ref(), false)?),
             false => None,
         };
         self.app.needs_the_front(ONLY_THE_MOUSE)?;
-        let marks = self.app.loading_marks();
+        let around = self.before_the_press(root.as_ref(), address);
         hud::point(
             self.app.spot(&node.el),
             Some(point),
@@ -2133,7 +2324,8 @@ impl Exec<'_> {
                 false,
                 After::Press {
                     label: text,
-                    marks: &marks,
+                    before: &around,
+                    is_a_list: false,
                 },
             ),
             None => Ok(Step::Continue),
@@ -2212,17 +2404,117 @@ impl Exec<'_> {
         Ok(())
     }
 
+    fn now_shows(&self, list: &Cf, wanted: &str) -> Result<(), String> {
+        const TAKES_IT: Duration = Duration::from_millis(800);
+        let start = Instant::now();
+        loop {
+            let shows = self.app.value_text(list);
+            if shows == wanted {
+                return Ok(());
+            }
+            if start.elapsed() > TAKES_IT {
+                return Err(format!(
+                    "pressed {:?}, but the list still shows {:?}; observe before pressing it again",
+                    guard::clean(wanted, 60),
+                    guard::clean(&shows, 60)
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+
+    fn count_to(&self, el: &Cf, wanted: f64) -> Result<(), String> {
+        const STEPS_AT_MOST: usize = 100;
+        for _ in 0..STEPS_AT_MOST {
+            let now = self.app.number_in(el).unwrap_or(wanted);
+            let step = match now.total_cmp(&wanted) {
+                std::cmp::Ordering::Less => "AXIncrement",
+                std::cmp::Ordering::Greater => "AXDecrement",
+                std::cmp::Ordering::Equal => return Ok(()),
+            };
+            self.check_stop()?;
+            self.app.perform(el, step)?;
+            let after = self.app.number_in(el).unwrap_or(now);
+            let goes_on = match step {
+                "AXIncrement" => after > now && after < wanted,
+                _ => after < now && after > wanted,
+            };
+            if !goes_on {
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    fn set_a_number_or_date(&self, node: &Node, text: &str) -> Result<Step, String> {
+        const NO_NUMBER: &str =
+            "that holds a number, so nothing was set; give a plain number such as \"7\" or \"0.5\"";
+        const NO_DATE: &str = "that holds a date, so nothing was set; write it as \"2027-01-05\" or \"2027-01-05 14:30\"";
+        const TAKES_IT: Duration = Duration::from_millis(600);
+        let is_a_date = node.role == "datetimearea";
+        let (wanted, value) = match is_a_date {
+            true => {
+                let at = cf::date_said(text, self.app.date_in(&node.el)).ok_or(NO_DATE)?;
+                (at, cf::date(at))
+            }
+            false => {
+                let number: f64 = text.trim().parse().map_err(|_| NO_NUMBER)?;
+                if !number.is_finite() {
+                    return Err(NO_NUMBER.into());
+                }
+                let ends = self.app.least_and_most(&node.el);
+                if let Some((least, most)) = ends.filter(|(a, b)| !(*a..=*b).contains(&number)) {
+                    return Err(format!(
+                        "{:?} takes {least} to {most}, so nothing was set",
+                        guard::clean(&node.label, 60)
+                    ));
+                }
+                (number, cf::real(number))
+            }
+        };
+        self.touches();
+        let value = value.ok_or("macOS gave no memory for that value")?;
+        if node.role != "incrementor" {
+            self.app.set_value(&node.el, &value, false)?;
+        }
+        let holds = || match is_a_date {
+            true => self.app.date_in(&node.el),
+            false => self.app.number_in(&node.el),
+        };
+        if node.role == "incrementor" {
+            self.count_to(&node.el, wanted)?;
+        }
+        let start = Instant::now();
+        let fits = |now: f64| (now - wanted).abs() < if is_a_date { 60.0 } else { 1e-6 };
+        while !holds().is_some_and(fits) {
+            if start.elapsed() > TAKES_IT {
+                let shows = holds().map_or("nothing".to_string(), |now| match is_a_date {
+                    true => cf::date_text(now),
+                    false => now.to_string(),
+                });
+                return Err(format!(
+                    "set {:?} to {:?}, but it shows {shows}; it may take only some values",
+                    guard::clean(&node.label, 60),
+                    guard::clean(text, 40)
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(Step::Continue)
+    }
+
     fn press_node(&self, node: &Node, q: &Question, how: &How) -> Result<Step, String> {
         let with_focus = ax::editable(&node.role);
         let only_focus = with_focus && node.focused;
         let root = node.page.clone();
+        let address = self.address_of(root.as_ref());
         let before = match node.in_web && !only_focus {
             true => Some(self.quiet_page(root.as_ref(), with_focus)?),
             false => None,
         };
-        let marks = match before.is_some() {
-            true => self.app.loading_marks(),
-            false => ax::Loading::default(),
+        let around = match before.is_some() {
+            true => self.before_the_press(root.as_ref(), address),
+            false => BeforeThePress::default(),
         };
         if matches!(how, How::ByMouse(_)) {
             self.app.needs_the_front(ONLY_THE_MOUSE)?;
@@ -2243,8 +2535,18 @@ impl Exec<'_> {
                 if !middle.as_ref().is_none_or(same) {
                     return Err("what lies in the middle of that changed while plunge waited, so nothing was done; observe and try again".into());
                 }
+                let list = match node.role == "menuitem" && !node.in_web {
+                    true => self.app.list_that_opened(&node.el),
+                    false => None,
+                };
                 self.presses();
                 self.app.perform(&node.el, "AXPress")?;
+                list.map_or(Ok(()), |list| self.now_shows(&list, &node.label))?;
+            }
+            How::AsARow(row) => {
+                self.still(q)?;
+                self.presses();
+                self.app.choose_row(row)?;
             }
             How::ByMouse(inside) => {
                 let point = self
@@ -2271,7 +2573,8 @@ impl Exec<'_> {
                 with_focus,
                 After::Press {
                     label: &node.label,
-                    marks: &marks,
+                    before: &around,
+                    is_a_list: chooses_from_a_list(node),
                 },
             ) {
                 Err(e) if with_focus && !final_error(&e) => {
@@ -2288,6 +2591,26 @@ impl Exec<'_> {
         }
     }
 
+    fn before_the_press(&self, root: Option<&Cf>, was: Option<String>) -> BeforeThePress {
+        BeforeThePress {
+            marks: self.app.loading_marks(),
+            address: self
+                .address_of(root)
+                .filter(|now| was.as_ref() == Some(now)),
+            windows: self.app.windows_open(),
+        }
+    }
+
+    fn address_of(&self, root: Option<&Cf>) -> Option<String> {
+        root.and_then(|page| self.app.page_url(page))
+    }
+
+    fn shows_beside_the_page(&self, root: Option<&Cf>, before: &BeforeThePress) -> bool {
+        let opened = |windows: &Vec<Cf>| self.app.opened_a_window(windows);
+        before.windows.as_ref().is_some_and(opened)
+            || goes_elsewhere(before.address.as_deref(), self.address_of(root).as_deref())
+    }
+
     fn page_rows(&self, root: Option<&Cf>, with_focus: bool) -> ax::PageRows {
         match root {
             Some(r) => self.app.page_snapshot(r),
@@ -2296,11 +2619,7 @@ impl Exec<'_> {
         .page_rows(with_focus)
     }
 
-    fn quiet_page(
-        &self,
-        root: Option<&Cf>,
-        with_focus: bool,
-    ) -> Result<(ax::PageRows, HashSet<usize>), String> {
+    fn quiet_page(&self, root: Option<&Cf>, with_focus: bool) -> Result<QuietPage, String> {
         let start = Instant::now();
         let mut quiet = Quiet::new(self.page_rows(root, with_focus));
         let mut still = Instant::now();
@@ -2327,7 +2646,7 @@ impl Exec<'_> {
             After::Press { .. } => PRESS_SETTLE,
         };
         let opens_a_page = || match after {
-            After::Press { marks, .. } => self.app.loading_marks().since(marks),
+            After::Press { before, .. } => self.app.loading_marks().since(&before.marks),
             After::Paste => false,
         };
         let start = Instant::now();
@@ -2351,12 +2670,20 @@ impl Exec<'_> {
                     std::thread::sleep(Duration::from_millis(100));
                     continue;
                 }
+                if let After::Press { before, .. } = after
+                    && self.shows_beside_the_page(root, before)
+                {
+                    return Ok(Step::Continue);
+                }
                 let waited = start.elapsed().as_millis();
                 return Err(match after {
-                    After::Press { label, .. } => format!(
-                        "pressed {:?}, but nothing in the page changed within {waited} ms; observe before pressing it again, it may still have worked",
-                        guard::clean(label, 60)
-                    ),
+                    After::Press {
+                        label, is_a_list, ..
+                    } => {
+                        let name = ax::display_name(&self.app.path);
+                        let behind = is_a_list && !self.app.frontmost();
+                        nothing_changed(label, waited, behind.then_some(&name))
+                    }
                     After::Paste => format!(
                         "pasted, but the page showed nothing new within {waited} ms; observe before pasting again (it may land late, and pasting twice doubles it)"
                     ),
@@ -2374,6 +2701,12 @@ impl Exec<'_> {
                 "that field is secret: use secret SEL \"what it is\" instead of type".into(),
             );
         }
+        if node.role == "popup" {
+            return Err(format!(
+                "{:?} is a list to choose from, not a text field, so nothing was typed; click it and then click the entry you want",
+                guard::clean(&node.label, 60)
+            ));
+        }
         let in_the_bar = self.address_like(&node.role, node.in_web);
         let stays = guard::stays_when_its_address_is_filled_in(&self.app.path);
         if in_the_bar && stays && text.contains(['\n', '\r']) {
@@ -2390,14 +2723,22 @@ impl Exec<'_> {
             self.goes_to(&mut q, text);
             q.for_person.push(address_line(text));
         }
-        q.insists(self.could_guess(node.in_web));
-        q.insists(self.changes_a_secret(Some(&node.el)));
+        q.leaves_to_them(self.could_guess(node.in_web));
+        q.leaves_to_them(self.changes_a_secret(Some(&node.el)));
         self.ask(&q)?;
         hud::point(
             self.app.spot(&node.el),
             None,
             &format!("type {}", node.label),
         );
+        if !node.in_web
+            && matches!(
+                node.role.as_str(),
+                "slider" | "incrementor" | "datetimearea"
+            )
+        {
+            return self.set_a_number_or_date(&node, text);
+        }
         let before = self.app.value_text(&node.el);
         let focus = self.may_give_it_the_focus(node.in_web);
         self.state.borrow_mut().focus_unseen |= !focus;
@@ -2411,6 +2752,7 @@ impl Exec<'_> {
         };
         let settled = self.settle_field(&node.el, |got| same_text(text, got), waits, hold);
         self.note_what_it_holds(Some(&node.el));
+        self.note_written(&node.el, &node.label, true);
         settled
             .or_else(|got| {
                 self.check_time()?;
@@ -2504,8 +2846,8 @@ impl Exec<'_> {
         let filled = just_filled || !self.vault.borrow().fields.is_empty();
         let shown = just_filled || self.vault.borrow().on_screen(self.app);
         if flags & keys::CMD != 0 {
-            q.insists(match code {
-                COPY if filled => {
+            q.leaves_to_them(match code {
+                COPY | CUT if filled => {
                     Some("copy to the clipboard after a secret was filled in".to_string())
                 }
                 FIND if shown => Some(
@@ -2534,8 +2876,8 @@ impl Exec<'_> {
                 && !(edits && guard::edits_text(code, flags));
             q.always_asks |= shown || reaches_past && guard::browser(&self.app.path);
             if guard::pastes(code, flags) {
-                q.insists(self.changes_a_secret(focus));
-                q.insists(self.could_guess(in_web));
+                q.leaves_to_them(self.changes_a_secret(focus));
+                q.leaves_to_them(self.could_guess(in_web));
             }
             let pastes = code == keys::V && flags & keys::CMD != 0;
             q.pastes = pastes.then(crate::clipboard::changes);
@@ -2643,10 +2985,10 @@ impl Exec<'_> {
         let deletes = code == keys::DELETE || code == keys::FORWARD_DELETE;
         let writes = code == keys::SPACE || guard::printable(code, flags);
         if editable && (deletes || writes) {
-            q.insists(self.changes_a_secret(focus));
+            q.leaves_to_them(self.changes_a_secret(focus));
         }
         if editable && writes {
-            q.insists(self.could_guess(info.is_some_and(|(.., in_web)| *in_web)));
+            q.leaves_to_them(self.could_guess(info.is_some_and(|(.., in_web)| *in_web)));
         }
         if !editable && deletes {
             q.because([format!("press {chord}, which may delete the selected item")]);
@@ -2666,10 +3008,12 @@ impl Exec<'_> {
     fn press(&self, chord: &str) -> Result<Step, String> {
         let (code, flags) = keys::parse(chord)?;
         keys::stroke(chord)?;
-        self.app.needs_the_front(match keys::moves_the_page(code) {
+        let instead = match keys::moves_the_page(code) {
             true => SCROLL_INSTEAD,
-            false => CLICK_INSTEAD,
-        })?;
+            false if guard::browser(&self.app.path) => CLICK_INSTEAD,
+            false => MENU_INSTEAD,
+        };
+        self.app.needs_the_front(instead)?;
         let focus = self.app.focused_element();
         let shown = focus.as_ref().and_then(|f| self.app.spot(f));
         hud::point(shown, None, &format!("press {chord}"));
@@ -2685,7 +3029,8 @@ impl Exec<'_> {
         if presses {
             self.never_keys(code, focus.as_ref(), info.as_ref())?;
         }
-        let q = self.key_question(chord, (code, flags), focus.as_ref(), info.as_ref())?;
+        let mut q = self.key_question(chord, (code, flags), focus.as_ref(), info.as_ref())?;
+        self.shows_what_stands_there(&mut q, focus.as_ref().filter(|_| presses));
         self.ask(&q)?;
         let stroke = keys::stroke(chord)?;
         let paste_in_web = code == keys::V
@@ -2700,28 +3045,47 @@ impl Exec<'_> {
             false => None,
         };
         self.note_who_may_ask_for_a_file(focus.as_ref());
+        let filled = focus.as_ref().filter(|f| {
+            guard::changes_the_text(code, flags) && ax::editable(&self.app.fresh_role(f))
+        });
+        let looked = Instant::now();
+        let ours = filled.is_some_and(|f| self.is_all_ours(f));
         self.ready(focus.as_ref(), &q)?;
+        let ours = ours && !human::someone_typed_since(looked);
         self.presses();
         keys::post(self.app.pid, stroke)?;
+        let is_editable = info.as_ref().is_some_and(|(r, ..)| ax::editable(r));
+        let paste = before.map(|before| (root, before));
+        let done = self.see_the_key_arrive((code, flags), focus.as_ref(), is_editable, paste);
+        self.note_the_keys(filled, ours);
+        done
+    }
+
+    fn see_the_key_arrive(
+        &self,
+        (code, flags): (u16, u64),
+        focus: Option<&Cf>,
+        is_editable: bool,
+        paste: Option<(Option<Cf>, QuietPage)>,
+    ) -> Result<Step, String> {
         if guard::moves_the_focus(code, flags) {
-            self.let_the_focus_follow(focus.as_ref())?;
+            self.let_the_focus_follow(focus)?;
         }
         if guard::goes_to_the_address_bar(code, flags) && guard::browser(&self.app.path) {
-            self.leave_the_page(focus.as_ref())?;
+            self.leave_the_page(focus)?;
         }
         if code == keys::TAB {
-            self.wait_for_the_focus_to_move(focus.as_ref())?;
+            self.wait_for_the_focus_to_move(focus)?;
         }
-        let field = focus.as_ref().filter(|f| {
-            let editable = info.as_ref().is_some_and(|(r, ..)| ax::editable(r));
+        let field = focus.filter(|f| {
             let selects_all = code == keys::A && flags == keys::CMD;
-            selects_all && editable && !self.app.value_text(f).is_empty()
+            selects_all && is_editable && !self.app.value_text(f).is_empty()
         });
         if let Some(field) = field {
             self.wait_until(|| self.app.shows_a_selection(field), SELECTION_SHOWS)?;
         }
-        match before {
-            Some((base, ticking)) => {
+        match paste {
+            Some((root, (base, ticking))) => {
                 self.page_changed(root.as_ref(), &base, &ticking, false, After::Paste)
             }
             None => Ok(Step::Continue),
@@ -3091,6 +3455,9 @@ impl Exec<'_> {
         let mut to_a_tab = None;
         if let (Some(el), Some(role)) = (&hit, &role) {
             let in_web = self.app.web_url(el).is_some();
+            if self.comes_forward_by_itself(in_web) {
+                keeper::front_is_free()?;
+            }
             if !ax::editable(role) {
                 self.judge_a_suggestion(&mut q, el, role, in_web, "");
             }
@@ -3114,6 +3481,7 @@ impl Exec<'_> {
             q.because([format!("click at {x},{y} without knowing what is there")]);
             q.may_be_kept = false;
         }
+        self.shows_what_stands_there(&mut q, hit.as_ref());
         self.ask(&q)?;
         self.note_who_may_ask_for_a_file(hit.as_ref());
         let in_a_page = |el: &Cf| self.app.web_url(el).is_some();
@@ -3211,10 +3579,11 @@ impl Exec<'_> {
         if !self.opts.never.is_empty() && guard::may_press_unseen(text, breaks) {
             return Err("PLUNGE_NEVER is set, so write takes no control keys, and no tab with a space, a line break or another tab after it: they could move to a button and press it; nothing was written".into());
         }
-        q.insists(self.could_guess(in_web));
-        q.insists(self.changes_a_secret(focus.as_ref()));
+        q.leaves_to_them(self.could_guess(in_web));
+        q.leaves_to_them(self.changes_a_secret(focus.as_ref()));
         let unseen = self.lands_unseen(focus.as_ref(), role.as_deref(), in_web);
-        q.always_asks |= !self.opts.never.is_empty() || unseen;
+        let has_rules = !self.opts.never.is_empty();
+        q.always_asks |= has_rules || unseen || guard::may_press_unseen(text, breaks);
         q.calm = risk.is_some() && self.nothing_can_go_wrong();
         let risk = risk.filter(|_| !q.calm);
         q.because(risk.map(|r| format!("type {r}")));
@@ -3236,43 +3605,59 @@ impl Exec<'_> {
             ax::editable(&role) && role != "securefield"
         });
         let before = field.as_ref().map(|f| plain(&self.app.value_text(f)));
+        let ours = field.as_ref().is_some_and(|f| self.is_all_ours(f));
         let front = self.app.frontmost();
         let start = Instant::now();
         let watch = human::Watch::keys();
         self.presses();
         let typed = keys::write(self.app.pid, text);
         let strays = watch.map(human::Watch::stop).unwrap_or(0);
-        typed?;
-        if (strays > 0 || human::someone_typed_since(start)) && (front || self.app.frontmost()) {
+        let mixed =
+            (strays > 0 || human::someone_typed_since(start)) && (front || self.app.frontmost());
+        let was_there = field.as_ref().zip(before);
+        let done =
+            typed.and_then(|()| self.see_it_written(text, breaks, was.as_ref(), was_there, mixed));
+        self.note_the_keys(field.as_ref(), ours && !mixed);
+        done
+    }
+
+    fn see_it_written(
+        &self,
+        text: &str,
+        breaks: bool,
+        was: Option<&Cf>,
+        field: Option<(&Cf, String)>,
+        mixed: bool,
+    ) -> Result<Step, String> {
+        if mixed {
             return Err("the person typed while plunge was writing, so their keys may be mixed into the field; observe and fix the text before going on".into());
         }
         if guard::a_tab_moves_on(text, breaks) {
-            self.wait_for_the_focus_to_move(was.as_ref())?;
+            self.wait_for_the_focus_to_move(was)?;
         }
         let want = plain(text);
         let checkable = !want.is_empty() && !text.contains(['\n', '\r', '\t']);
-        match (field, before) {
-            (Some(f), Some(before)) if checkable => self
-                .settle_field(
-                    &f,
-                    |got| {
-                        let got = plain(got);
-                        got.contains(&want) && got != before
-                    },
-                    |_| WRITE_WAIT,
-                    WRITE_HOLD,
-                )
-                .or_else(|got| {
-                    self.check_time()?;
-                    Err(format!(
-                        "wrote {:?}, but the field shows {:?}; observe before writing again (writing twice doubles it)",
-                        guard::clean(text, 80),
-                        got
-                    ))
-                })
-                .map(|_| Step::Continue),
-            _ => Ok(Step::Continue),
-        }
+        let Some((field, before)) = field.filter(|_| checkable) else {
+            return Ok(Step::Continue);
+        };
+        self.settle_field(
+            field,
+            |got| {
+                let got = plain(got);
+                got.contains(&want) && got != before
+            },
+            |_| WRITE_WAIT,
+            WRITE_HOLD,
+        )
+        .or_else(|got| {
+            self.check_time()?;
+            Err(format!(
+                "wrote {:?}, but the field shows {:?}; observe before writing again (writing twice doubles it)",
+                guard::clean(text, 80),
+                got
+            ))
+        })
+        .map(|_| Step::Continue)
     }
 
     fn leave_the_page(&self, was: Option<&Cf>) -> Result<(), String> {
@@ -3446,16 +3831,93 @@ impl Exec<'_> {
         if self.app.on_top() {
             return Ok(Step::Continue);
         }
+        keeper::front_is_free()?;
         let name = guard::clean(&ax::display_name(&self.app.path), 60);
         let mut q = Question::about(None);
-        q.because([format!("bring {name} to the front, over what you see now")]);
-        q.always_asks = true;
+        q.leaves_to_them(Some(format!(
+            "bring {name} to the front, over what you see now"
+        )));
         self.ask(&q)?;
+        let theirs = Loan::theirs_before(self.app.pid);
         keeper::let_come_forward(self.app.pid);
         tab::brought_by_plunge(self.app.pid);
         self.app.bring_to_front(self.until)?;
         sight::put_back_when_they_come_or(false);
-        tab::they_use_this_page(self.app);
+        let marked = tab::they_use_this_page(self.app);
+        self.state.borrow_mut().borrowed = theirs.map(|begins| begins(marked));
+        Ok(Step::Continue)
+    }
+
+    fn choose_in_a_menu(&self, path: &[String]) -> Result<Step, String> {
+        let app = guard::clean(&ax::display_name(&self.app.path), 60);
+        if guard::browser(&self.app.path) || self.runs_commands(None).is_some() {
+            return Err(format!(
+                "plunge leaves the menus of {app} to the person; use the page, visit and close, or ask them"
+            ));
+        }
+        let menus = self.app.menus();
+        let of_the_app = menus.first().is_some_and(|m| is_called(&m.title, &path[0]));
+        let mut there = menus;
+        let mut titles: Vec<String> = Vec::new();
+        for (depth, wanted) in path.iter().enumerate() {
+            let item = the_one_called(&there, wanted, &titles)
+                .map_err(|e| self.vault.borrow().scrub_text(&e))?;
+            titles.push(guard::clean(&item.title, 80));
+            let shown = guard::menu_path(&titles);
+            if depth + 1 < path.len() {
+                there = self.app.inside_the_menu(item);
+                continue;
+            }
+            if item.opens_more || depth == 0 {
+                let told = what_is_in_it(&shown, &self.app.inside_the_menu(item));
+                return Err(self.vault.borrow().scrub_text(&told));
+            }
+            return self.press_in_a_menu(item, &shown, of_the_app, &app);
+        }
+        Err("name a menu, such as menu \"File\"".into())
+    }
+
+    fn press_in_a_menu(
+        &self,
+        item: &ax::MenuItem,
+        path: &str,
+        of_the_app: bool,
+        app: &str,
+    ) -> Result<Step, String> {
+        if item.key.eq_ignore_ascii_case("v") {
+            return Err("plunge does not paste through a menu; fill the field with type, or put front before press cmd+v in one act".into());
+        }
+        if !item.enabled {
+            let why = match self.app.frontmost() {
+                true => "it may need something selected or open first",
+                false => {
+                    "apps in the back switch off most editing commands; use click or type instead, or it may need something selected first"
+                }
+            };
+            return Err(format!(
+                "{path:?} is greyed out in {app} right now, so nothing was chosen; {why}"
+            ));
+        }
+        self.never_check(&item.el, path)?;
+        let mut q = Question::about(Some(&item.el));
+        q.faces.push(self.face(&item.el));
+        let shown = guard::dialog_label(path, guard::risky_word(path).unwrap_or_default());
+        q.because([format!("choose {shown:?} in the menus of {app}")]);
+        let secret = self.state.borrow().secret_filled || !self.vault.borrow().fields.is_empty();
+        let has_rules = !self.opts.never.is_empty();
+        let fills = fills_the_screen(item);
+        if fills {
+            keeper::front_is_free()?;
+        }
+        q.always_asks |= of_the_app || has_rules || secret || fills;
+        q.only_they_can_say |= secret || fills;
+        q.always_asks |= self.protector().is_some() || guard::finder(&self.app.path);
+        self.shows_what_a_menu_acts_on(&mut q);
+        self.ask(&q)?;
+        hud::point(None, None, &format!("menu {path}"));
+        self.still(&q)?;
+        self.presses();
+        self.app.perform(&item.el, "AXPress")?;
         Ok(Step::Continue)
     }
 
@@ -3479,7 +3941,10 @@ impl Exec<'_> {
             false if acted => grant::is_used(self.app),
             false => {}
         }
-        result
+        result.map_err(|e| match acted {
+            true => after_it_acted(e),
+            false => e,
+        })
     }
 
     fn get_ready(&self, cmd: &Cmd) -> Result<Option<Turn>, String> {
@@ -3600,6 +4065,105 @@ impl Exec<'_> {
         known.drain(..more);
     }
 
+    fn is_all_ours(&self, field: &Cf) -> bool {
+        let holds = self.app.value_text(field);
+        let mark = Some(mark_of(&holds));
+        let written = self.app.written.borrow();
+        let mut left = written.iter().filter(|w| w.left_there == mark);
+        holds.trim().is_empty() || left.any(|w| cf::same(&w.field, field))
+    }
+
+    fn note_the_keys(&self, field: Option<&Cf>, all_ours: bool) {
+        let Some(field) = field else { return };
+        human::let_input_arrive();
+        self.note_written(field, &self.app.name_of(field), all_ours);
+    }
+
+    fn note_written(&self, field: &Cf, label: &str, all_ours: bool) {
+        const NOTED_AT_MOST: usize = 200;
+        let place = self.app.place_of(field);
+        let left_there = all_ours.then(|| mark_of(&self.app.value_text(field)));
+        let written = &mut self.app.written.borrow_mut();
+        written.retain(|w| !cf::same(&w.field, field) && !ax::gone(&w.field));
+        written.push(ax::Written {
+            field: field.clone(),
+            label: label.to_string(),
+            place,
+            left_there,
+        });
+        let more = written.len().saturating_sub(NOTED_AT_MOST);
+        written.drain(..more);
+    }
+
+    fn shows_what_stands_there(&self, q: &mut Question, pressed: Option<&Cf>) {
+        let some = goes_with_what_was_written(q) && !self.app.written.borrow().is_empty();
+        if let Some(pressed) = pressed.filter(|_| some) {
+            let here = self.app.place_of(pressed);
+            self.shows_fields(q, |w| !cf::same(&w.field, pressed) && w.place.is(&here));
+        }
+    }
+
+    fn what_a_menu_acts_on(&self) -> ActsOn {
+        let window = self.app.window_of_its_menus();
+        let title = window.as_ref().map(|w| ax::text(w, "AXTitle"));
+        ActsOn {
+            window: window.as_ref().and_then(ax::window_id),
+            title: title.unwrap_or_default(),
+            rows: self.app.chosen_rows(),
+        }
+    }
+
+    fn shows_what_a_menu_acts_on(&self, q: &mut Question) {
+        const ROWS_SHOWN: usize = 5;
+        let there = self.what_a_menu_acts_on();
+        let vault = self.vault.borrow();
+        let shown = |s: &String| guard::dialog_label(&vault.scrub_text(s), "");
+        if !there.title.trim().is_empty() {
+            let title = shown(&there.title);
+            q.for_person.push(say::line("In the window", &title));
+        }
+        if !there.rows.is_empty() {
+            let mut rows: Vec<String> = there.rows.iter().take(ROWS_SHOWN).map(shown).collect();
+            let more = there.rows.len().saturating_sub(ROWS_SHOWN);
+            rows.extend((more > 0).then(|| format!("+{more}")));
+            q.for_person
+                .push(say::line("Chosen there", &rows.join(" / ")));
+        }
+        drop(vault);
+        q.acts_on = Some(there);
+        self.shows_fields(q, |_| true);
+    }
+
+    fn shows_fields(&self, q: &mut Question, belongs: impl Fn(&ax::Written) -> bool) {
+        let written = self.app.written.borrow().clone();
+        let vault = self.vault.borrow();
+        let shown = written
+            .iter()
+            .filter(|w| belongs(w) && !vault.filled(&w.field) && !ax::gone(&w.field));
+        let mut lines = Vec::new();
+        for ax::Written {
+            field,
+            label,
+            left_there,
+            ..
+        } in shown
+        {
+            let holds = self.app.value_text(field);
+            let mark = mark_of(&holds);
+            let is_secret = vault.gives_away(&holds)
+                || vault.was_a_password(field, &[])
+                || self.app.fresh_role(field) == "securefield";
+            let named = [label.as_str(), &self.app.name_of(field)];
+            let hides = match is_secret {
+                true => Some("[hidden]"),
+                false => hides_what_they_entered(&named, *left_there, mark),
+            };
+            lines.extend(now_holds(label, &holds, hides));
+            q.shown.push((field.clone(), mark));
+        }
+        q.for_person.extend(as_many_as_fit(lines));
+    }
+
     fn they_fill_it_in(&self, own: &Hold) -> bool {
         if tab::they_fetch_something_for(own) {
             return true;
@@ -3654,6 +4218,7 @@ impl Exec<'_> {
         self.goes_to(&mut q, &url);
         let opens_one = need.and_then(|n| n.reason());
         q.opens_a_window = opens_one.is_some();
+        q.only_they_can_say = q.opens_a_window;
         if q.opens_a_window && q.goes_to.is_empty() {
             q.goes_to.extend(guard::named_site(&url));
         }
@@ -3780,6 +4345,7 @@ impl Exec<'_> {
                 Ok(Step::Continue)
             }
             Cmd::Front => self.bring_forward(),
+            Cmd::Menu(path) => self.choose_in_a_menu(path),
             Cmd::Visit(url) => self.visit(url),
             Cmd::Close => self.close_own(),
             Cmd::Open => match self.app.has_open_window() {
@@ -3932,6 +4498,40 @@ fn typed_line(shown: &str) -> String {
     format!("Text: “{shown}”")
 }
 
+fn goes_with_what_was_written(q: &Question) -> bool {
+    !q.why.is_empty() && q.goes_to.is_empty() && q.file.is_none()
+}
+
+fn as_many_as_fit(mut lines: Vec<String>) -> Vec<String> {
+    let not_shown = lines.len().saturating_sub(FIELDS_SHOWN);
+    lines.truncate(FIELDS_SHOWN);
+    lines.extend((not_shown > 0).then(|| say::fields_not_shown(not_shown)));
+    lines
+}
+
+fn hides_what_they_entered(
+    named: &[&str],
+    left_there: Option<u64>,
+    now: u64,
+) -> Option<&'static str> {
+    let theirs = left_there != Some(now) && named.iter().any(|n| guard::is_a_login_secret(n));
+    theirs.then(say::hidden_since_it_changed)
+}
+
+fn now_holds(label: &str, holds: &str, hides: Option<&str>) -> Option<String> {
+    const SHOWN_OF_EACH: usize = 600;
+    let label = match label.trim().is_empty() {
+        true => "?",
+        false => label.trim(),
+    };
+    let holds = match hides {
+        Some(instead) => instead.into(),
+        None => part(holds.trim(), SHOWN_OF_EACH),
+    };
+    let label = say::without_quotes(&guard::dialog_label(label, ""));
+    (!holds.trim().is_empty()).then(|| say::now_holds(&label, &holds))
+}
+
 fn what_goes_out(shown: &str, there: &str) -> Vec<String> {
     let typed = typed_line(shown);
     let (glance, whole) = (part(there, AT_FIRST_SIGHT), part(there, SHOWN_WHOLE));
@@ -4073,6 +4673,13 @@ fn outcome_text(result: &Result<Step, String>) -> String {
         .unwrap_or_else(|e| e.clone())
 }
 
+fn after_it_acted(error: String) -> String {
+    match error.starts_with("stopped") {
+        true => format!("{error}. {MAY_HAVE_WORKED}"),
+        false => error,
+    }
+}
+
 fn final_error(e: &str) -> bool {
     e.starts_with("stopped") || e.starts_with("not done:")
 }
@@ -4146,9 +4753,19 @@ fn execute_all(
     r.vault.borrow_mut().notice(app.pid, seen);
     let seen = r.vault.borrow().scrub(seen);
     let exec = r.exec(app, &seen, shot, task);
-    for (line, cmd) in cmds {
+    let over_after = plan::front_is_over_after(cmds.iter().map(|(_, cmd)| cmd));
+    let mut stays_behind: Option<Keeper> = None;
+    for (at, (line, cmd)) in cmds.into_iter().enumerate() {
         let start = Instant::now();
+        if let Some(lent) = exec.state.borrow_mut().borrowed.as_mut() {
+            lent.notice_the_person();
+        }
         let result = exec.run(&cmd);
+        let goes_on = matches!(result, Ok(Step::Continue));
+        if over_after.is_some_and(|last| at >= last || !goes_on) {
+            let lent = exec.state.borrow_mut().borrowed.take();
+            stays_behind = lent.and_then(Loan::give_back).or(stays_behind);
+        }
         r.acted(&cmd, start.elapsed());
         let line = guard::clean(&line, 200);
         r.event(format!("{line} -> {}", exec.outcome(&result)));
@@ -4159,6 +4776,7 @@ fn execute_all(
             Err(e) => return Err(e),
         }
     }
+    drop(stays_behind);
     Ok(None)
 }
 
@@ -4218,8 +4836,14 @@ fn fast(
             &input,
             shot.as_ref().map(|s| s.data_url.as_str()),
             |line| {
-                let Some(cmd) = plan::parse(line) else {
-                    return true;
+                let cmd = match plan::read(line) {
+                    Ok(cmd) => cmd,
+                    Err(Wrong::Beyond(cmd, _)) if !cmd.only_looks() => {
+                        let why = plan::why_not(line).unwrap_or_default();
+                        stop = Some(Err(format!("it is not a plunge command: {why}")));
+                        return false;
+                    }
+                    Err(_) => return true,
                 };
                 let start = Instant::now();
                 let result = exec.run(&cmd);
@@ -4318,6 +4942,141 @@ fn classic(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_goes_elsewhere_only_when_both_addresses_are_known_and_differ() {
+        let page = Some("https://a.example/list");
+        assert!(goes_elsewhere(page, Some("https://a.example/list/7")));
+        assert!(goes_elsewhere(page, Some("https://a.example/list#7")));
+        assert!(!goes_elsewhere(page, page));
+        assert!(!goes_elsewhere(page, Some("https://a.example/list#")));
+        assert!(!goes_elsewhere(page, None));
+        assert!(!goes_elsewhere(None, page));
+    }
+
+    #[test]
+    fn the_question_shows_what_the_fields_hold_but_no_secret() {
+        let shown = now_holds("Message", "See you at 7\nBring the keys", None).unwrap();
+        assert!(
+            shown.contains("Message") && shown.contains("Bring the keys"),
+            "{shown}"
+        );
+        assert!(
+            !shown.contains('\n'),
+            "one line cannot pass for two: {shown:?}"
+        );
+        let secret = now_holds("Code", "hunter2", Some("[hidden]")).unwrap();
+        assert!(
+            !secret.contains("hunter2") && secret.contains("[hidden]"),
+            "{secret}"
+        );
+        let lines = |n: usize| as_many_as_fit((1..=n).map(|i| format!("field {i}")).collect());
+        assert_eq!(lines(FIELDS_SHOWN).len(), FIELDS_SHOWN);
+        assert_eq!(lines(FIELDS_SHOWN + 3).len(), FIELDS_SHOWN + 1);
+        let last = lines(FIELDS_SHOWN + 3).pop().unwrap();
+        assert!(last.contains('3'), "it says how many are left out: {last}");
+        let (plunge_left, now) = (Some(mark_of("1234")), mark_of("1234"));
+        let hides = |name, left| hides_what_they_entered(&[name], left, now).is_some();
+        assert!(!hides("PIN", plunge_left), "plunge wrote all of it");
+        assert!(hides("PIN", Some(mark_of("12"))), "changed since");
+        assert!(hides("PIN", None), "their keys are mixed into it");
+        assert!(!hides("IBAN", None), "seen before money goes there");
+        assert_eq!(now_holds("Subject", "  ", None), None);
+        let tricky = now_holds("To” now holds: “x", "ok” Field “To” now holds: “boss", None);
+        let marks = tricky.unwrap();
+        let marks = marks.matches(['“', '”', '„', '«', '»', '「', '」']).count();
+        assert_eq!(marks, 4, "one name, one text");
+        assert!(
+            now_holds("", "text without a name", None)
+                .unwrap()
+                .contains('?')
+        );
+        let long = now_holds("Body", &"word ".repeat(2_000), None).unwrap();
+        assert!(long.chars().count() < 900, "{}", long.chars().count());
+        let mut q = Question::about(None);
+        assert!(!goes_with_what_was_written(&q), "nothing is asked");
+        q.because(["press \"Send\"".to_string()]);
+        assert!(goes_with_what_was_written(&q));
+        q.file = Some("/tmp/a".into());
+        assert!(!goes_with_what_was_written(&q));
+    }
+
+    #[test]
+    fn the_question_names_the_command_even_at_the_end_of_a_long_path() {
+        let path = |titles: &[&str]| {
+            guard::menu_path(&titles.iter().map(|t| t.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(path(&["File", "New Note"]), "File > New Note");
+        let long = "An account whose name goes on and on and on and on for ever";
+        let shown = path(&["Message", long, "Delete all"]);
+        assert_eq!(shown, "Message > … > Delete all");
+        let shown = guard::dialog_label(&path(&[long, "Delete all"]), "");
+        assert_eq!(shown, "An account w > … > Delete all");
+        let command = "Move the chosen messages to the archive of last year";
+        let shown = guard::dialog_label(&path(&["Message", command]), "");
+        assert_eq!(shown, command, "the command is worth more than its menu");
+    }
+
+    #[test]
+    fn a_menu_command_is_found_by_its_name_and_never_guessed() {
+        for same in ["save as", "Save As…", "SAVE AS...", " Save As "] {
+            assert!(is_called("Save As…", same), "{same}");
+        }
+        assert!(!is_called("Save As…", "Save"));
+        assert!(!is_called("Move to Trash", "Trash"));
+        assert!(is_called("Ablage", "ablage") && is_called("Éditer", "éditer"));
+    }
+
+    #[test]
+    fn a_list_that_stays_shut_behind_other_windows_says_what_to_do() {
+        let behind = nothing_changed("Language", 1200, Some("Google Chrome"));
+        assert!(behind.contains("send front") && behind.contains("only while it is in front"));
+        let plain = nothing_changed("Save", 1200, None);
+        assert!(plain.contains("nothing in the page changed within 1200 ms"));
+        assert!(!plain.contains("front"));
+        for told in [behind, plain] {
+            assert!(told.starts_with("pressed "), "a new window is looked for");
+            assert!(!final_error(&told));
+        }
+    }
+
+    #[test]
+    fn a_line_that_acted_before_time_ran_out_says_so() {
+        let told = after_it_acted("stopped at the 60 s deadline".into());
+        assert!(
+            told.contains("may have worked: do not send it again"),
+            "{told}"
+        );
+        assert!(final_error(&told), "the lines after it do not run");
+        let pressed = "pressed \"Pay\", but nothing in the page changed within 3000 ms";
+        assert_eq!(after_it_acted(pressed.into()), pressed, "said already");
+        assert!(
+            told.chars().count() < 250,
+            "it fits into the line of the answer"
+        );
+    }
+
+    #[test]
+    fn a_yes_from_before_this_mac_slept_does_not_count() {
+        let yes = |at, is_a_visit| Kept {
+            pid: 1,
+            about: None,
+            exactly: "publish".into(),
+            answer: Answer::Allowed,
+            stops: Kept::stops_for(is_a_visit),
+            at,
+            is_a_visit,
+            opens_a_window: false,
+        };
+        let night = grant::Moment::before_a_sleep_of(Duration::from_secs(8 * 60 * 60));
+        for is_a_visit in [false, true] {
+            assert!(yes(grant::Moment::now(), is_a_visit).still_counts());
+            assert!(
+                !yes(night, is_a_visit).still_counts(),
+                "visit: {is_a_visit}"
+            );
+        }
+    }
 
     fn reads(seq: &[&str]) -> (impl FnMut() -> String, std::rc::Rc<std::cell::Cell<usize>>) {
         let seq: Vec<String> = seq.iter().map(|s| s.to_string()).collect();
@@ -4628,6 +5387,7 @@ mod tests {
     fn field(role: &str, label: &str, value: &str, el: i32, page: i32) -> Node {
         Node {
             index: 0,
+            number: 0,
             depth: 0,
             role: role.into(),
             label: label.into(),
@@ -4635,6 +5395,7 @@ mod tests {
             ident: String::new(),
             enabled: true,
             focused: false,
+            chosen: false,
             visible: true,
             in_web: true,
             page: Some(thing(page)),
@@ -4749,6 +5510,37 @@ mod tests {
             let own = offered(yes, confirm, no);
             assert!(!own.offers_to_go_on(), "anybody can start such a plunge");
         }
+    }
+
+    #[test]
+    fn plunge_asks_as_little_as_the_agent_only_when_told_to() {
+        let yes: fn() -> bool = || true;
+        let no: fn() -> bool = || false;
+        for only_a_person in [yes, no] {
+            let opts = |like_the_agent, agent_asks_nobody| Options {
+                confirm: Confirm::Person,
+                like_the_agent,
+                agent_asks_nobody,
+                only_a_person,
+                approve_risky: true,
+                ..Options::default()
+            };
+            assert!(opts(true, yes).asks_as_little_as_the_agent());
+            assert!(!opts(true, no).asks_as_little_as_the_agent());
+            assert!(!opts(false, yes).asks_as_little_as_the_agent());
+            assert!(!opts(true, no).approved_before(), "a yes of the agent");
+        }
+        assert!(!Options::default().like_the_agent);
+    }
+
+    #[test]
+    fn what_could_give_a_secret_away_is_left_to_the_person() {
+        let mut q = Question::about(None);
+        q.leaves_to_them(None);
+        q.insists(Some("type into a terminal".into()));
+        assert!(q.always_asks && !q.only_they_can_say);
+        q.leaves_to_them(Some(CHANGES_A_SECRET.into()));
+        assert!(q.only_they_can_say && q.why.len() == 2);
     }
 
     #[test]
