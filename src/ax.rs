@@ -8,11 +8,12 @@ use crate::sys;
 use crate::tab::Hold;
 use crate::vision;
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-const ATTRS: [&str; 11] = [
+const ATTRS: [&str; 12] = [
     "AXRole",
     "AXTitle",
     "AXDescription",
@@ -24,8 +25,10 @@ const ATTRS: [&str; 11] = [
     "AXSubrole",
     "AXPosition",
     "AXSize",
+    "AXSelected",
 ];
 const MAX_NODES: usize = 3000;
+const IN_VIEW_THEN_IN_PAGE_ORDER: u64 = 2;
 const TEXT_BUDGET: usize = 6000;
 const MAX_DEPTH: usize = 40;
 const OFFSPACE_BUDGET: Duration = Duration::from_millis(300);
@@ -57,6 +60,7 @@ const FILE_WINDOWS: [&str; 2] = ["open-panel", "save-panel"];
 #[derive(Clone)]
 pub struct Node {
     pub index: usize,
+    pub number: usize,
     pub depth: usize,
     pub role: String,
     pub label: String,
@@ -64,6 +68,7 @@ pub struct Node {
     pub ident: String,
     pub enabled: bool,
     pub focused: bool,
+    pub chosen: bool,
     pub visible: bool,
     pub in_web: bool,
     pub page: Option<Cf>,
@@ -175,6 +180,8 @@ fn overlaps(a: Rect, b: Rect) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
 }
 
+pub type Rows = Vec<(usize, String)>;
+
 #[derive(Clone)]
 pub struct Snapshot {
     pub nodes: Vec<Node>,
@@ -191,6 +198,30 @@ fn budget() -> Duration {
     Duration::from_millis(ms)
 }
 
+#[derive(Clone)]
+pub struct Written {
+    pub field: Cf,
+    pub label: String,
+    pub place: PlaceOfAnElement,
+    pub left_there: Option<u64>,
+}
+
+#[derive(Clone)]
+pub struct PlaceOfAnElement {
+    page: Option<Cf>,
+    window: Option<u32>,
+}
+
+impl PlaceOfAnElement {
+    pub fn is(&self, other: &PlaceOfAnElement) -> bool {
+        match (&self.page, &other.page) {
+            (Some(a), Some(b)) => cf::same(a, b),
+            (None, None) => self.window.is_some() && self.window == other.window,
+            _ => false,
+        }
+    }
+}
+
 pub struct App {
     pub pid: i32,
     pub path: String,
@@ -203,6 +234,8 @@ pub struct App {
     pub pressed_tab: RefCell<Option<Cf>>,
     pub opened: RefCell<Vec<Hold>>,
     pub known_values: RefCell<Vec<(Cf, u64)>>,
+    looked_at: Cell<bool>,
+    pub written: RefCell<Vec<Written>>,
     pub file_asked_by: RefCell<Option<String>>,
     signer: OnceCell<Option<String>>,
     saves_drawing: OnceCell<bool>,
@@ -223,14 +256,17 @@ pub fn marks<'a>(rows: impl Iterator<Item = (&'a str, usize, &'a str, &'a str)>)
         }
         _ => label.to_string(),
     };
-    rows.scan(0u64, |shape, (role, depth, label, ident)| {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (*shape, role, depth).hash(&mut h);
-        *shape = h.finish();
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (*shape, named(role, label), ident).hash(&mut h);
-        Some(h.finish() & TOO_SHORT_TO_LOOK_UP)
-    })
+    rows.scan(
+        IN_VIEW_THEN_IN_PAGE_ORDER,
+        |shape, (role, depth, label, ident)| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (*shape, role, depth).hash(&mut h);
+            *shape = h.finish();
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (*shape, named(role, label), ident).hash(&mut h);
+            Some(h.finish() & TOO_SHORT_TO_LOOK_UP)
+        },
+    )
     .collect()
 }
 
@@ -277,13 +313,22 @@ fn has_ended(error: i32, took: Duration) -> bool {
     error == NO_SUCH_ELEMENT || (error == NO_ANSWER && took < A_BUSY_APP_TAKES)
 }
 
-pub fn gone(el: &Cf) -> bool {
+fn is_too_busy(error: i32, took: Duration) -> bool {
+    error == NO_ANSWER && !has_ended(error, took)
+}
+
+fn asks_for_its_role(el: &Cf) -> (i32, Duration) {
     let key = cf::string("AXRole");
     let mut out: CFTypeRef = std::ptr::null();
     let start = Instant::now();
     let error = unsafe { AXUIElementCopyAttributeValue(el.raw(), key.raw(), &mut out) };
     drop(Cf::owned(out));
-    has_ended(error, start.elapsed())
+    (error, start.elapsed())
+}
+
+pub fn gone(el: &Cf) -> bool {
+    let (error, took) = asks_for_its_role(el);
+    has_ended(error, took)
 }
 
 pub type Frame = (f64, f64, f64, f64);
@@ -322,16 +367,44 @@ pub struct FieldOfAPage {
     pub secret: bool,
 }
 
+pub struct MenuItem {
+    pub el: Cf,
+    pub title: String,
+    pub enabled: bool,
+    pub key: String,
+    pub key_with: f64,
+    pub opens_more: bool,
+}
+
+pub enum Under {
+    Nothing,
+    AControl,
+    AField(FieldOfAPage),
+}
+
+fn element_in(of: &Cf, what: &str) -> Option<Cf> {
+    read(of, what).filter(|e| cf::is_element(e.raw()))
+}
+
 pub fn field_with_the_keyboard(browser: i32) -> Option<FieldOfAPage> {
-    const PARENTS_AT_MOST: usize = 200;
     let app = Cf::owned(unsafe { AXUIElementCreateApplication(browser) })?;
-    let element = |of: &Cf, what: &str| read(of, what).filter(|e| cf::is_element(e.raw()));
-    let field = element(&app, "AXFocusedUIElement")?;
+    field_of_a_page(element_in(&app, "AXFocusedUIElement")?)
+}
+
+fn field_of_a_page(field: Cf) -> Option<FieldOfAPage> {
+    const PARENTS_AT_MOST: usize = 200;
     if !TEXT_FIELDS.contains(&text(&field, "AXRole").as_str()) {
         return None;
     }
-    let secret = text(&field, "AXSubrole") == "AXSecureTextField";
-    let around = std::iter::successors(Some(field), |el| element(el, "AXParent"));
+    let names = [
+        "AXTitle",
+        "AXDescription",
+        "AXPlaceholderValue",
+        "AXDOMIdentifier",
+    ];
+    let named = names.map(|name| text(&field, name)).join(" ");
+    let secret = text(&field, "AXSubrole") == "AXSecureTextField" || guard::asks_for_a_code(&named);
+    let around = std::iter::successors(Some(field), |el| element_in(el, "AXParent"));
     let pages = around.take(PARENTS_AT_MOST);
     let top = pages
         .filter(|el| text(el, "AXRole") == "AXWebArea")
@@ -429,23 +502,25 @@ pub fn holds((left, top, wide, high): Frame, (x, y): (f64, f64)) -> bool {
     (left..left + wide).contains(&x) && (top..top + high).contains(&y)
 }
 
-pub fn is_meant_for_a_control(pid: i32, at: (f64, f64)) -> bool {
+pub fn under_a_click(pid: i32, at: (f64, f64)) -> Under {
     const ANSWERS_FOR_SURE_AFTER: Duration = Duration::from_millis(40);
     const PARTS_AROUND: usize = 6;
     let Some(app) = Cf::owned(unsafe { AXUIElementCreateApplication(pid) }) else {
-        return true;
+        return Under::AControl;
     };
     let _ = element_under(&app, at);
     std::thread::sleep(ANSWERS_FOR_SURE_AFTER);
-    let around = std::iter::successors(element_under(&app, at), |el| {
-        read(el, "AXParent").filter(|p| cf::is_element(p.raw()))
-    });
-    let roles: Vec<String> = around
-        .take(PARTS_AROUND)
-        .map(|el| short_role(&text(&el, "AXRole")))
-        .collect();
-    let takes_a_click = |r: &String| editable(r) || pressable(r) && !only_lists(r);
-    roles.is_empty() || roles.iter().any(takes_a_click)
+    let around = std::iter::successors(element_under(&app, at), |el| element_in(el, "AXParent"));
+    let parts: Vec<Cf> = around.take(PARTS_AROUND).collect();
+    let takes_a_click = |el: &&Cf| {
+        let role = short_role(&text(el, "AXRole"));
+        editable(&role) || pressable(&role) && !only_lists(&role)
+    };
+    match parts.iter().find(takes_a_click) {
+        Some(part) => field_of_a_page(part.clone()).map_or(Under::AControl, Under::AField),
+        None if parts.is_empty() => Under::AControl,
+        None => Under::Nothing,
+    }
 }
 
 pub fn is_on(el: &Cf) -> bool {
@@ -593,8 +668,11 @@ pub fn pid_at(app: Option<i32>, at: (f64, f64)) -> Option<i32> {
 }
 
 fn refuse_permission_window(owner: Option<String>, what: &str) -> Result<(), String> {
-    match owner.filter(|path| guard::asks_for_permission(path)) {
-        Some(path) => Err(guard::left_to_the_person(&path, what)),
+    match owner {
+        Some(path) if guard::asks_for_permission(&path) => {
+            Err(guard::left_to_the_person(&path, what))
+        }
+        Some(path) => crate::apps::may_look_into(&path),
         None => Ok(()),
     }
 }
@@ -732,6 +810,10 @@ impl Node {
             || self.role == "window"
     }
 
+    fn has_words(&self) -> bool {
+        !(self.label.is_empty() && self.value.is_empty() && self.ident.is_empty())
+    }
+
     pub fn key(&self) -> (String, String, String) {
         match self.ident.is_empty() {
             true => (self.role.clone(), self.label.clone(), String::new()),
@@ -740,7 +822,7 @@ impl Node {
     }
 
     pub fn line(&self) -> String {
-        let mut s = format!("#{} {}", self.index, self.role);
+        let mut s = format!("#{} {}", self.number, self.role);
         if !self.label.is_empty() {
             s += &format!(" {:?}", guard::clean(&self.label, 80));
         }
@@ -754,6 +836,9 @@ impl Node {
         let ident = guard::clean_ident(&self.ident);
         if !ident.is_empty() {
             s += &format!(" @{ident}");
+        }
+        if self.chosen && self.role != "radio" {
+            s += " chosen";
         }
         if self.focused {
             s += " focused";
@@ -791,6 +876,7 @@ impl App {
         if guard::is_plunge(&path) {
             return Err(guard::PLUNGES_OWN.into());
         }
+        crate::apps::may_look_into(&path)?;
         let el = Cf::owned(unsafe { AXUIElementCreateApplication(pid) })
             .ok_or("could not reach the app")?;
         unsafe { AXUIElementSetMessagingTimeout(el.raw(), 1.0) };
@@ -812,6 +898,8 @@ impl App {
             pressed_tab: RefCell::default(),
             opened: RefCell::default(),
             known_values: RefCell::default(),
+            looked_at: Cell::default(),
+            written: RefCell::default(),
             file_asked_by: RefCell::default(),
             signer: OnceCell::new(),
             saves_drawing: OnceCell::new(),
@@ -853,6 +941,14 @@ impl App {
             true => self.named_window(),
             false => self.held_window(),
         }
+    }
+
+    pub fn window_of_its_menus(&self) -> Option<Cf> {
+        let window = |name| {
+            self.attr(&self.el, name)
+                .filter(|w| cf::is_element(w.raw()))
+        };
+        window("AXMainWindow").or_else(|| window("AXFocusedWindow"))
     }
 
     pub fn window_shown(&self) -> Option<hud::Spot> {
@@ -1315,6 +1411,38 @@ impl App {
         signer.as_deref() == Some(APPLES_CALCULATOR)
     }
 
+    pub fn menus(&self) -> Vec<MenuItem> {
+        const MENU_OF_THE_MAC: usize = 1;
+        let bar = self
+            .attr(&self.el, "AXMenuBar")
+            .filter(|b| cf::is_element(b.raw()));
+        let all = bar.map(|b| self.menu_items(&b)).unwrap_or_default();
+        all.into_iter().skip(MENU_OF_THE_MAC).collect()
+    }
+
+    pub fn inside_the_menu(&self, item: &MenuItem) -> Vec<MenuItem> {
+        let menus = self.kids(&item.el).into_iter();
+        let mut items: Vec<MenuItem> = menus.flat_map(|m| self.menu_items(&m)).collect();
+        items.retain(|i| !i.title.is_empty());
+        items
+    }
+
+    fn menu_items(&self, menu: &Cf) -> Vec<MenuItem> {
+        let one = |el: Cf| MenuItem {
+            title: self.text_of(&el, "AXTitle"),
+            enabled: self
+                .attr(&el, "AXEnabled")
+                .is_none_or(|v| cf::as_bool(v.raw()) != Some(false)),
+            key: self.text_of(&el, "AXMenuItemCmdChar"),
+            key_with: self
+                .number_of(&el, "AXMenuItemCmdModifiers")
+                .unwrap_or_default(),
+            opens_more: !self.kids(&el).is_empty(),
+            el,
+        };
+        self.kids(menu).into_iter().map(one).collect()
+    }
+
     pub fn menu_open(&self) -> bool {
         let chosen = |item: &Cf| {
             self.attr(item, "AXSelected")
@@ -1324,6 +1452,21 @@ impl App {
             .attr(&self.el, "AXMenuBar")
             .filter(|b| cf::is_element(b.raw()));
         bar.is_some_and(|b| self.kids(&b).iter().any(chosen)) || vision::floats_a_window(self.pid)
+    }
+
+    pub fn windows_open(&self) -> Option<Vec<Cf>> {
+        let listed = self.attr(&self.el, "AXWindows")?;
+        let mut windows = Self::elements(listed.raw());
+        windows.extend(self.windows_in_use());
+        Some(windows)
+    }
+
+    pub fn opened_a_window(&self, before: &[Cf]) -> bool {
+        let is_a_dialog = |w: &Cf| DIALOG_SUBROLES.contains(&self.text_of(w, "AXSubrole").as_str());
+        let is_new = |w: &Cf| !before.iter().any(|b| cf::same(b, w));
+        let mut asking = self.windows_open().unwrap_or_default();
+        asking.retain(is_a_dialog);
+        asking.iter().chain(&self.windows_in_use()).any(is_new)
     }
 
     pub fn dialog_open(&self) -> bool {
@@ -1428,6 +1571,91 @@ impl App {
         self.attr(el, "AXEnabled")
             .and_then(|v| cf::as_bool(v.raw()))
             .unwrap_or(true)
+    }
+
+    pub fn row_of(&self, el: &Cf) -> Option<Cf> {
+        const CELLS_BETWEEN: usize = 4;
+        let is_a_row = |e: &Cf| self.text_of(e, "AXRole") == "AXRow";
+        let around = self.parents(el).take(CELLS_BETWEEN);
+        std::iter::once(el.clone()).chain(around).find(is_a_row)
+    }
+
+    pub fn choose_row(&self, row: &Cf) -> Result<(), String> {
+        const TAKES_IT: Duration = Duration::from_millis(600);
+        const NOT_TAKEN: &str = "the app did not take the choice of that row, so another one may still be chosen; observe and look";
+        not_in_a_permission_window(row)?;
+        let holds_rows = |e: &Cf| {
+            let role = self.text_of(e, "AXRole");
+            matches!(role.as_str(), "AXTable" | "AXOutline" | "AXList")
+        };
+        let list = self.parents(row).take(3).find(holds_rows);
+        let list = list.ok_or("that row lies in no list that plunge knows")?;
+        let (all, only) = (cf::string("AXSelectedRows"), cf::array(&[row]));
+        let only = only.ok_or(NOT_TAKEN)?;
+        unsafe { AXUIElementSetAttributeValue(list.raw(), all.raw(), only.raw()) };
+        let is_the_only_one = || {
+            let chosen = self.attr(&list, "AXSelectedRows");
+            let chosen = chosen.map(|c| Self::elements(c.raw())).unwrap_or_default();
+            matches!(chosen.as_slice(), [one] if cf::same(one, row))
+        };
+        let start = Instant::now();
+        while !is_the_only_one() {
+            if start.elapsed() > TAKES_IT {
+                return Err(NOT_TAKEN.into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.focus(&list);
+        Ok(())
+    }
+
+    pub fn chosen_rows(&self) -> Vec<String> {
+        const PARTS_AROUND: usize = 6;
+        let Some(focus) = self.focused_element() else {
+            return Vec::new();
+        };
+        let around = self.parents(&focus).take(PARTS_AROUND);
+        let mut rows = std::iter::once(focus.clone()).chain(around).map(|e| {
+            let chosen = |name| {
+                let chosen = self.attr(&e, name).map(|c| Self::elements(c.raw()));
+                chosen.filter(|c| !c.is_empty())
+            };
+            chosen("AXSelectedRows")
+                .or_else(|| chosen("AXSelectedChildren"))
+                .unwrap_or_default()
+        });
+        let rows = rows.find(|r| !r.is_empty()).unwrap_or_default();
+        rows.iter().map(|r| self.words_of_a_row(r)).collect()
+    }
+
+    fn words_of_a_row(&self, row: &Cf) -> String {
+        const PARTS_READ: usize = 40;
+        let mut waiting = vec![row.clone()];
+        let mut words: Vec<String> = Vec::new();
+        for _ in 0..PARTS_READ {
+            let Some(part) = waiting.pop() else { break };
+            let is_secret = self.text_of(&part, "AXSubrole") == "AXSecureTextField";
+            let said = ["AXTitle", "AXDescription", "AXValue"].map(|n| self.text_of(&part, n));
+            let new = said.into_iter().filter(|w| !w.trim().is_empty());
+            for word in new.filter(|_| !is_secret) {
+                if !words.contains(&word) {
+                    words.push(word);
+                }
+            }
+            waiting.extend(self.kids(&part).into_iter().rev());
+        }
+        match words.is_empty() {
+            true => format!(
+                "#{}",
+                self.number_of(row, "AXIndex").unwrap_or_default() + 1.0
+            ),
+            false => words.join(" "),
+        }
+    }
+
+    pub fn list_that_opened(&self, item: &Cf) -> Option<Cf> {
+        let is_one = |e: &Cf| self.text_of(e, "AXRole") == "AXPopUpButton";
+        self.parents(item).take(2).find(is_one)
     }
 
     pub fn in_a_row(&self, el: &Cf) -> bool {
@@ -1782,14 +2010,25 @@ impl App {
 
     pub fn first_look(&self) -> Snapshot {
         let start = Instant::now();
+        let seen_before = self.looked_at.replace(true);
         loop {
             let snap = self.snapshot();
             let young = sys::age(self.pid).is_none_or(|a| a < YOUNG);
-            let settled = !snap.nodes.is_empty() || !young || start.elapsed() > FIRST_WINDOW;
-            if settled || screen_locked() || sys::cancelled() {
+            let may_come = match snap.nodes.is_empty() {
+                true => young,
+                false => !seen_before && snap.shows_only_windows(),
+            };
+            if !may_come || start.elapsed() > FIRST_WINDOW || screen_locked() || sys::cancelled() {
                 return snap;
             }
             std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    pub fn place_of(&self, el: &Cf) -> PlaceOfAnElement {
+        PlaceOfAnElement {
+            page: self.page_root(el),
+            window: window_id(el),
         }
     }
 
@@ -1838,6 +2077,12 @@ impl App {
         self.walk(roots)
     }
 
+    fn shows_an_app_kept_out(&self, el: &Cf) -> bool {
+        let another = pid_of(el).filter(|pid| *pid != self.pid);
+        let program = another.and_then(sys::app_path);
+        program.is_some_and(|p| crate::apps::may_look_into(&p).is_err())
+    }
+
     fn walk(&self, roots: Vec<Cf>) -> Snapshot {
         let start = Instant::now();
         let limit = budget();
@@ -1850,10 +2095,17 @@ impl App {
             .rev()
             .map(|w| (w, 0, None, None, None))
             .collect();
-        let mut later: Vec<Item> = Vec::new();
+        let mut later: VecDeque<Vec<Item>> = VecDeque::new();
+        let mut out_of_view = false;
         let mut met = cf::Met::default();
-        while let Some((el, depth, view, page, parent)) = stack.pop().or_else(|| later.pop()) {
-            if !met.for_the_first_time(&el) {
+        loop {
+            if stack.is_empty() {
+                (stack, out_of_view) = (later.pop_front().unwrap_or_default(), true);
+            }
+            let Some((el, depth, view, page, parent)) = stack.pop() else {
+                break;
+            };
+            if !met.for_the_first_time(&el) || self.shows_an_app_kept_out(&el) {
                 continue;
             }
             if nodes.len() >= MAX_NODES || start.elapsed() > limit || sys::cancelled() {
@@ -1861,6 +2113,8 @@ impl App {
                 break;
             }
             let Some((vals, _held)) = self.read(&el, &mut slow_reads) else {
+                let (error, took) = asks_for_its_role(&el);
+                cut |= is_too_busy(error, took);
                 continue;
             };
             let text = |i: usize| vals.get(i).and_then(|&v| cf::text(v)).unwrap_or_default();
@@ -1875,6 +2129,10 @@ impl App {
                     .get(3)
                     .and_then(|&v| cf::number_f64(v).or_else(|| cf::as_bool(v).map(f64::from)))
                     .map(|n| toggle_state(&role, n).unwrap_or_else(|| number_text(n)))
+                    .or_else(|| {
+                        let date = vals.get(3).and_then(|&v| cf::absolute_time(v));
+                        date.map(cf::date_text)
+                    })
                     .unwrap_or_default(),
                 t => t,
             };
@@ -1902,15 +2160,16 @@ impl App {
                     .clone()
                     .or_else(|| (role == "webarea").then(|| el.clone()));
                 let me = Some(nodes.len());
-                let queue = if visible { &mut stack } else { &mut later };
-                queue.extend(
-                    kids.into_iter()
-                        .rev()
-                        .map(|k| (k, depth + 1, view, below.clone(), me)),
-                );
+                let kids = kids.into_iter().rev();
+                let kids = kids.map(|k| (k, depth + 1, view, below.clone(), me));
+                match visible || out_of_view {
+                    true => stack.extend(kids),
+                    false => later.extend(Some(kids.collect::<Vec<_>>()).filter(|k| !k.is_empty())),
+                }
             }
             nodes.push(Node {
                 index: nodes.len(),
+                number: nodes.len(),
                 depth,
                 role,
                 label,
@@ -1918,6 +2177,7 @@ impl App {
                 ident: text(4),
                 enabled: flag(5).unwrap_or(true),
                 focused: flag(6).unwrap_or(false),
+                chosen: flag(11).unwrap_or(false),
                 visible,
                 in_web: page.is_some(),
                 page,
@@ -1959,10 +2219,33 @@ impl App {
         }
     }
 
+    pub fn date_in(&self, el: &Cf) -> Option<f64> {
+        self.attr(el, "AXValue")
+            .and_then(|v| cf::absolute_time(v.raw()))
+    }
+
+    pub fn number_in(&self, el: &Cf) -> Option<f64> {
+        self.number_of(el, "AXValue")
+    }
+
+    pub fn least_and_most(&self, el: &Cf) -> Option<(f64, f64)> {
+        let ends = self
+            .number_of(el, "AXMinValue")
+            .zip(self.number_of(el, "AXMaxValue"));
+        ends.filter(|(least, most)| least < most)
+    }
+
+    fn number_of(&self, el: &Cf, name: &str) -> Option<f64> {
+        self.attr(el, name).and_then(|v| cf::number_f64(v.raw()))
+    }
+
     pub fn set_text(&self, el: &Cf, text: &str, focus: bool) -> Result<(), String> {
+        self.set_value(el, &cf::string(text), focus)
+    }
+
+    pub fn set_value(&self, el: &Cf, s: &Cf, focus: bool) -> Result<(), String> {
         not_in_a_permission_window(el)?;
         let value = cf::string("AXValue");
-        let s = cf::string(text);
         if focus {
             self.focus(el);
         }
@@ -2004,6 +2287,22 @@ fn lies_in(part: Frame, view: Frame) -> bool {
     within(part.0, part.2, view.0, view.2) && within(part.1, part.3, view.1, view.3)
 }
 
+pub fn in_their_old_order(places: &[usize]) -> Vec<bool> {
+    let mut ends: Vec<usize> = Vec::new();
+    let mut before: Vec<Option<usize>> = Vec::with_capacity(places.len());
+    for (at, place) in places.iter().enumerate() {
+        let long = ends.partition_point(|end| places[*end] < *place);
+        before.push(long.checked_sub(1).map(|l| ends[l]));
+        match ends.get_mut(long) {
+            Some(end) => *end = at,
+            None => ends.push(at),
+        }
+    }
+    let mut stays = vec![false; places.len()];
+    std::iter::successors(ends.last().copied(), |at| before[*at]).for_each(|at| stays[at] = true);
+    stays
+}
+
 impl Snapshot {
     fn is_inside(&self, node: &Node, around: usize) -> bool {
         let mut up = std::iter::successors(node.parent, |i| self.nodes[*i].parent);
@@ -2043,6 +2342,59 @@ impl Snapshot {
     }
 
     pub fn render_with(&self, offscreen_text: bool) -> String {
+        let (rows, notes) = self.rows(offscreen_text);
+        let lines = rows.into_iter().map(|(_, line)| line);
+        lines.chain(notes).collect::<Vec<_>>().join("\n")
+    }
+
+    fn shows_only_windows(&self) -> bool {
+        let is_more = |n: &&Node| n.role != "window" && n.shown();
+        !self.nodes.iter().any(|n| is_more(&n))
+    }
+
+    pub fn takes_new_numbers(&mut self, used: usize) -> usize {
+        for node in &mut self.nodes {
+            node.number = node.index + used + 1;
+        }
+        used + self.nodes.len()
+    }
+
+    pub fn takes_the_numbers_of(&mut self, before: &Snapshot, used: usize) -> Option<usize> {
+        let mut known: HashMap<usize, Vec<&Node>> = HashMap::new();
+        for node in &before.nodes {
+            known.entry(cf::hash(&node.el)).or_default().push(node);
+        }
+        let numbers: Vec<Option<usize>> = self
+            .nodes
+            .iter()
+            .map(|n| {
+                let alike = known.get(&cf::hash(&n.el))?;
+                let same = alike.iter().find(|b| cf::same(&b.el, &n.el));
+                same.map(|b| b.number)
+            })
+            .collect();
+        let shown = self
+            .nodes
+            .iter()
+            .zip(&numbers)
+            .filter(|(n, _)| n.has_words());
+        let (all, kept) = shown.fold((0, 0), |(all, kept), (_, number)| {
+            (all + 1, kept + usize::from(number.is_some()))
+        });
+        if kept * 2 < all {
+            return None;
+        }
+        let mut last = used;
+        for (node, number) in self.nodes.iter_mut().zip(numbers) {
+            node.number = number.unwrap_or_else(|| {
+                last += 1;
+                last
+            });
+        }
+        Some(last)
+    }
+
+    pub fn rows(&self, offscreen_text: bool) -> (Rows, Vec<String>) {
         let budget = match offscreen_text {
             true => usize::MAX,
             false => std::env::var("PLUNGE_TEXT_BUDGET")
@@ -2082,21 +2434,22 @@ impl Snapshot {
                     continue;
                 }
             }
-            lines.push(n.line());
+            lines.push((n.number, n.line()));
         }
+        let mut notes = Vec::new();
         if self.cut {
-            lines.push(format!(
-                "(screen read stopped after {} elements to stay fast; what is visible came first)",
+            notes.push(format!(
+                "(screen read stopped after {} elements to stay fast; what is visible came first; observe again before you use a number that is not listed here)",
                 self.nodes.len()
             ));
         }
         if offscreen > 0 {
-            lines.push(format!("({offscreen} links and text lines outside the visible area are not listed; click them by exact \"label\" without scrolling)"));
+            notes.push(format!("({offscreen} links and text lines outside the visible area are not listed; click them by exact \"label\" without scrolling)"));
         }
         if text_dropped > 0 {
-            lines.push(format!("({text_dropped} more text lines not shown; every button, link and field is listed above)"));
+            notes.push(format!("({text_dropped} more text lines not shown; every button, link and field is listed above)"));
         }
-        lines.join("\n")
+        (lines, notes)
     }
 
     pub fn line_hit(&self, text: &str) -> Option<(&Node, usize, usize)> {
@@ -2122,7 +2475,7 @@ impl Snapshot {
                 .copied()
         };
         match sel {
-            Sel::Index(i) => self.nodes.get(*i),
+            Sel::Index(i) => self.nodes.iter().find(|n| n.number == *i),
             Sel::Ident(id) => {
                 let shown = guard::clean_ident(id);
                 pick(&|n| n.ident == *id).or_else(|| {
@@ -2224,6 +2577,90 @@ mod tests {
     }
 
     #[test]
+    fn what_stays_in_its_order_is_found() {
+        assert_eq!(in_their_old_order(&[0, 1, 2]), [true; 3]);
+        assert_eq!(in_their_old_order(&[]), Vec::<bool>::new());
+        assert_eq!(in_their_old_order(&[0, 3, 1, 2]), [true, false, true, true]);
+        let stays = in_their_old_order(&[5, 0, 1, 9, 2]);
+        assert_eq!(stays.iter().filter(|s| **s).count(), 3);
+    }
+
+    #[test]
+    fn a_window_without_anything_in_it_is_told_from_one_that_shows_something() {
+        let bare = one("window", "Notes", "", "");
+        assert!(bare.shows_only_windows());
+        let mut boxed = one("window", "Notes", "", "");
+        boxed.nodes.extend(one("group", "", "", "").nodes);
+        assert!(
+            boxed.shows_only_windows(),
+            "a box without words says nothing"
+        );
+        boxed.nodes.extend(one("button", "New Note", "", "").nodes);
+        assert!(!boxed.shows_only_windows());
+    }
+
+    #[test]
+    fn a_number_stays_with_its_element_and_is_never_given_again() {
+        let element = |pid: i32| Cf::owned(unsafe { AXUIElementCreateApplication(pid) }).unwrap();
+        let look = |pids: &[i32]| Snapshot {
+            nodes: pids
+                .iter()
+                .enumerate()
+                .map(|(at, pid)| Node {
+                    index: at,
+                    number: at,
+                    el: element(*pid),
+                    ..one("button", "", "", "").nodes.remove(0)
+                })
+                .collect(),
+            took: Duration::ZERO,
+            slow_reads: 0,
+            cut: false,
+        };
+        let numbers = |s: &Snapshot| s.nodes.iter().map(|n| n.number).collect::<Vec<_>>();
+        let first = look(&[1_000_001, 1_000_002, 1_000_003]);
+        let mut second = look(&[1_000_001, 1_000_009, 1_000_003]);
+        let used = second.takes_the_numbers_of(&first, 3).unwrap();
+        assert_eq!((numbers(&second), used), (vec![0, 4, 2], 4));
+        let mut drawn_again = look(&[1_000_001, 2_000_002, 1_000_003]);
+        drawn_again.takes_the_numbers_of(&first, 3).unwrap();
+        assert_eq!(
+            numbers(&drawn_again),
+            [0, 4, 2],
+            "the same words are not enough"
+        );
+        let mut third = look(&[1_000_003, 1_000_002, 1_000_001]);
+        let used = third.takes_the_numbers_of(&second, used).unwrap();
+        assert_eq!(
+            (numbers(&third), used),
+            (vec![2, 5, 0], 5),
+            "#4 is not used again"
+        );
+        assert!(cf::same(
+            &third.find(&Sel::Index(0), Want::Any).unwrap().el,
+            &element(1_000_001)
+        ));
+    }
+
+    #[test]
+    fn a_field_belongs_to_a_button_only_in_the_same_page_or_window() {
+        let element = |pid| Cf::owned(unsafe { AXUIElementCreateApplication(pid) });
+        let place = |page: Option<i32>, window| PlaceOfAnElement {
+            page: page.and_then(element),
+            window,
+        };
+        assert!(place(Some(1_000_001), Some(7)).is(&place(Some(1_000_001), Some(8))));
+        assert!(!place(Some(1_000_001), Some(7)).is(&place(Some(1_000_002), Some(7))));
+        assert!(place(None, Some(7)).is(&place(None, Some(7))));
+        assert!(!place(None, Some(7)).is(&place(None, Some(8))));
+        assert!(
+            !place(None, None).is(&place(None, None)),
+            "unknown is not the same"
+        );
+        assert!(!place(Some(1_000_001), Some(7)).is(&place(None, Some(7))));
+    }
+
+    #[test]
     #[ignore = "reads, without changing anything, the browser window of a running program, also on another desktop: PLUNGE_PID=<its process number>"]
     fn a_window_on_another_desktop_is_read() {
         let pid = std::env::var("PLUNGE_PID").unwrap().parse().unwrap();
@@ -2301,6 +2738,8 @@ mod tests {
         assert!(has_ended(NO_SUCH_ELEMENT, at_once) && has_ended(NO_SUCH_ELEMENT, after_a_while));
         assert!(has_ended(NO_ANSWER, at_once) && !has_ended(NO_ANSWER, after_a_while));
         assert!(!has_ended(0, at_once) && !has_ended(-25205, at_once));
+        assert!(is_too_busy(NO_ANSWER, after_a_while) && !is_too_busy(NO_ANSWER, at_once));
+        assert!(!is_too_busy(NO_SUCH_ELEMENT, after_a_while) && !is_too_busy(0, after_a_while));
         let nobody = Cf::owned(unsafe { AXUIElementCreateApplication(1_000_001) }).unwrap();
         assert!(gone(&nobody));
     }
@@ -2367,6 +2806,7 @@ mod tests {
         Snapshot {
             nodes: vec![Node {
                 index: 0,
+                number: 0,
                 depth: 0,
                 role: role.into(),
                 label: label.into(),
@@ -2374,6 +2814,7 @@ mod tests {
                 ident: ident.into(),
                 enabled: true,
                 focused: false,
+                chosen: false,
                 visible: true,
                 in_web: false,
                 page: None,

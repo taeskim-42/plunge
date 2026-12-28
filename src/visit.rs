@@ -79,10 +79,9 @@ pub fn may_open_in(app: &App) -> Result<(), String> {
     if !opens_behind(&running) {
         return Err(START_IT_AGAIN.into());
     }
-    match (sys::is_a_chrome_of_google(app.pid), same_as_on_disk()) {
-        (true, _) => profile_of(app).map(|_| ()),
-        (false, true) => Err(NOT_THE_REAL_ONE.into()),
-        (false, false) => Err(START_IT_AGAIN.into()),
+    match sys::runs_as_a_chrome_of_google(app.pid) {
+        true => profile_of(app).map(|_| ()),
+        false => Err(NOT_THE_REAL_ONE.into()),
     }
 }
 
@@ -160,18 +159,54 @@ pub enum Need {
     NoWindowIsOpen,
     TheyUseTheirs,
     TheirsIsElsewhere(Cf),
+    OnlyPrivateOnesAreOpen,
 }
 
 fn is_elsewhere(app: &App, window: &Cf) -> bool {
     sight::of(app, window) == View::Elsewhere
 }
 
-pub const OPENS_A_WINDOW_HERE: &str = "open a window of Chrome on this desktop, where it has none (Chrome comes forward for about 0.05 s)";
+pub const OPENS_A_WINDOW_HERE: &str = "open a window of Chrome on this desktop, where it has none (Chrome comes forward for a moment)";
+pub const OPENS_A_NORMAL_WINDOW: &str = "open a normal window of Chrome, which has only Incognito or guest windows open (Chrome comes forward for a moment)";
+
+fn is_private(title: &str) -> bool {
+    const CHANNELS: [&str; 3] = ["Beta", "Dev", "Canary"];
+    let Some((_, after)) = title.rsplit_once("Chrome") else {
+        return false;
+    };
+    let after = after.trim_start();
+    let after = CHANNELS
+        .iter()
+        .find_map(|c| after.strip_prefix(c))
+        .unwrap_or(after);
+    let after = after.trim_start_matches(|c: char| c.is_whitespace() || "“”\"".contains(c));
+    after.starts_with(['(', '（']) && after.trim_end().ends_with([')', '）'])
+}
+
+fn is_open_to_all(title: &str) -> bool {
+    title.contains("Chrome") && !is_private(title)
+}
+
+fn are_only_private(titles: &[String]) -> bool {
+    titles.iter().any(|t| is_private(t)) && !titles.iter().any(|t| is_open_to_all(t))
+}
+
+fn title_of(window: &Cf) -> String {
+    ax::text(window, "AXTitle")
+}
+
+fn has_only_private_windows(app: &App) -> bool {
+    let titles: Vec<String> = app.browser_windows().iter().map(title_of).collect();
+    are_only_private(&titles)
+}
 
 impl Need {
     pub fn reason(&self) -> Option<String> {
-        let brings_chrome_forward = !matches!(self, Need::TheyUseTheirs);
-        brings_chrome_forward.then(|| OPENS_A_WINDOW_HERE.into())
+        match self {
+            Need::TheyUseTheirs => None,
+            Need::OnlyPrivateOnesAreOpen => Some(OPENS_A_NORMAL_WINDOW.into()),
+            Need::NoWindowIsOpen | Need::TheirsIsElsewhere(_) => Some(OPENS_A_WINDOW_HERE.into()),
+        }
     }
 
     fn is_still_there(&self, app: &App) -> bool {
@@ -179,6 +214,7 @@ impl Need {
             Need::NoWindowIsOpen => true,
             Need::TheyUseTheirs => they_use_a_page_of_theirs(app),
             Need::TheirsIsElsewhere(window) => is_elsewhere(app, window),
+            Need::OnlyPrivateOnesAreOpen => has_only_private_windows(app),
         }
     }
 }
@@ -211,8 +247,13 @@ pub fn needs_a_window(app: &App) -> Result<Option<Need>, String> {
     if is_known_to_have_no_window(app) {
         return Ok(Some(Need::NoWindowIsOpen));
     }
+    let used = ax::browser_window_in_use(app.pid);
+    let may_be_private = used.as_ref().is_none_or(|w| !is_open_to_all(&title_of(w)));
+    if may_be_private && has_only_private_windows(app) {
+        return Ok(Some(Need::OnlyPrivateOnesAreOpen));
+    }
     let is_here = |w: &Cf| !is_elsewhere(app, w);
-    Ok(match ax::browser_window_in_use(app.pid) {
+    Ok(match used {
         Some(used) if is_here(&used) => None,
         Some(used) => Some(Need::TheirsIsElsewhere(used)),
         None if app.browser_windows().iter().any(is_here) => None,
@@ -429,6 +470,7 @@ fn close_a_late_window(app: &App, url: &str, found: impl Fn() -> Option<Cf>) {
 }
 
 pub fn may_show_a_window(need: &Need) -> Result<(), String> {
+    crate::keeper::front_is_free()?;
     let front = ax::front_process().map(|(_, pid)| pid);
     match (front.is_some_and(ax::uses_the_full_screen), need) {
         (false, _) => Ok(()),
@@ -579,6 +621,51 @@ pub fn close(app: &App, hold: &Hold) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_window_is_known_by_its_title_in_every_language() {
+        for private in [
+            "New Tab - Google Chrome (Incognito)",
+            "New Tab - Google Chrome (Guest)",
+            "New Tab - Google Chrome Beta (Incognito)",
+            "로그인 - Chrome (시크릿 모드)",
+            "로그인 - Chrome(게스트)",
+            "新しいタブ - Google Chrome（シークレット）",
+            "„Naujas skirtukas - „Google Chrome“ (Inkognito)",
+        ] {
+            assert!(is_private(private), "{private}");
+        }
+        for open in [
+            "New Tab - Google Chrome",
+            "New Tab - Google Chrome - Mina (work)",
+            "New Tab – Google Chrome – Mina",
+            "Nova guia - Google Chrome: Mina",
+            "Chrome (browser) - Wikipedia - Google Chrome",
+            "Notes (draft)",
+            "",
+        ] {
+            assert!(!is_private(open), "{open}");
+        }
+    }
+
+    #[test]
+    fn a_window_that_does_not_name_chrome_hides_no_private_one() {
+        let only = |titles: &[&str]| {
+            let titles: Vec<String> = titles.iter().map(|t| t.to_string()).collect();
+            are_only_private(&titles)
+        };
+        let (private, open) = ("a - Google Chrome (Incognito)", "a - Google Chrome");
+        assert!(only(&[private]) && only(&[private, "", "Restore pages?"]));
+        for others in [
+            &[][..],
+            &[""],
+            &[open],
+            &[private, open],
+            &[open, "", private],
+        ] {
+            assert!(!only(others), "{others:?}");
+        }
+    }
 
     #[test]
     fn a_profile_that_could_mean_another_browser_is_not_used() {

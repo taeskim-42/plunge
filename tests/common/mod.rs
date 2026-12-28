@@ -208,6 +208,11 @@ pub fn frame_of(chrome: &Browser) -> String {
     ask_system_events(chrome.pid, &get)
 }
 
+fn is_a_frame(said: &str) -> bool {
+    let numbers = said.split(',').map(|n| n.trim().parse::<i64>());
+    numbers.clone().count() == 4 && numbers.into_iter().all(|n| n.is_ok())
+}
+
 pub struct Cover(i32);
 
 impl Drop for Cover {
@@ -221,6 +226,9 @@ pub fn cover_with_finder(chrome: &Browser, size: (usize, usize)) -> Cover {
     place(chrome.pid, (200, 200), (620, 400));
     place(finder, (0, 30), size);
     std::thread::sleep(Duration::from_millis(2500));
+    until("the place of the window of Chrome cannot be read", || {
+        is_a_frame(&frame_of(chrome))
+    });
     Cover(finder)
 }
 
@@ -421,10 +429,28 @@ fn folder_with(name: &str, files: &[(&str, &str)]) -> PathBuf {
     dir
 }
 
+pub fn launch_speaking(language: &str, name: &str, page_html: &str) -> Browser {
+    let dir = folder_with(name, &[("page.html", page_html)]);
+    let page = format!("file://{}", dir.join("page.html").display());
+    offers_no_translation(&dir);
+    let languages = format!("<array><string>{language}</string></array>");
+    let browser = open_chrome_with(dir, &page, &["-AppleLanguages", &languages]);
+    std::thread::sleep(Duration::from_secs(2));
+    browser
+}
+
 pub fn launch_site(name: &str, files: &[(&str, &str)]) -> Browser {
     let dir = folder_with(name, files);
     let page = format!("file://{}", dir.join(files[0].0).display());
     let browser = open_chrome(dir, &page);
+    std::thread::sleep(Duration::from_secs(2));
+    browser
+}
+
+pub fn launch_private_site(name: &str, files: &[(&str, &str)]) -> Browser {
+    let dir = folder_with(name, files);
+    let page = format!("file://{}", dir.join(files[0].0).display());
+    let browser = open_chrome_with(dir, &page, &["--incognito"]);
     std::thread::sleep(Duration::from_secs(2));
     browser
 }
@@ -655,7 +681,11 @@ impl Mcp {
     }
 
     pub fn start_with(env: &[(&str, &str)]) -> Mcp {
-        let quiet = [("PLUNGE_CONFIRM", "caller"), ("PLUNGE_HUD", "off")];
+        let quiet = [
+            ("PLUNGE_CONFIRM", "caller"),
+            ("PLUNGE_HUD", "off"),
+            ("PLUNGE_TREE", "whole"),
+        ];
         let env = [&quiet, env].concat();
         Mcp::start_program(env!("CARGO_BIN_EXE_plunge"), &["mcp", "--here"], &env)
     }
@@ -682,6 +712,14 @@ impl Mcp {
             json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}),
         );
         m
+    }
+
+    pub fn started(&self, pid: i64) -> bool {
+        let out = Command::new("/bin/ps")
+            .args(["-o", "ppid=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim() == self.child.id().to_string()
     }
 
     pub fn rpc(&mut self, method: &str, params: Value) -> Value {

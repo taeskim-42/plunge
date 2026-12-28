@@ -2,7 +2,7 @@ mod common;
 
 use common::{
     Mcp, finder_in_front, full_access, hold_clipboard, launch, launch_cold, launch_site,
-    set_clipboard, to_front,
+    launch_speaking, set_clipboard, to_front,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -21,7 +21,7 @@ document.getElementById('slow').onclick=()=>{let k=0;const t=setInterval(()=>{co
 #[test]
 #[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
 fn chrome_pages_are_read_pressed_and_checked() {
-    let chrome = launch("web", PAGE);
+    let chrome = launch_speaking("ko", "web", PAGE);
     let mut mcp = Mcp::start();
     let pid = chrome.pid;
 
@@ -112,6 +112,35 @@ fn chrome_pages_are_read_pressed_and_checked() {
     );
 }
 
+#[test]
+#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
+fn a_name_that_an_english_chrome_uses_too_is_asked_about() {
+    let page = PAGE.replace("aria-label=\"닫기\"", "aria-label=\"Close\"");
+    let chrome = launch_speaking("en", "english", &page);
+    let mut mcp = Mcp::start();
+    let press = |mcp: &mut Mcp, what: &str| {
+        let lines = format!("click {what}");
+        let args = json!({"pid": chrome.pid, "lines": lines, "observe": false});
+        mcp.call("act", args)
+    };
+
+    let (err, tree) = mcp.call("observe", json!({"pid": chrome.pid}));
+    assert!(!err && tree.contains("도움말"), "{tree}");
+    let (err, out) = press(&mut mcp, "\"Close\"");
+    assert!(err && out.contains("both in the web page"), "{out}\n{tree}");
+
+    let of_the_page = tree
+        .lines()
+        .skip_while(|l| !l.contains("도움말"))
+        .find(|l| l.ends_with("button \"Close\""))
+        .and_then(|l| l.split_whitespace().next())
+        .unwrap_or_else(|| panic!("the button of the page is not in the tree:\n{tree}"));
+    let (err, out) = press(&mut mcp, of_the_page);
+    assert!(!err, "{out}");
+    let (_, tree) = mcp.call("observe", json!({"pid": chrome.pid}));
+    assert!(!tree.contains("도움말"), "{tree}");
+}
+
 const LINKS: &str = r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>처음 쪽</title></head><body>
 <a href="second.html" target="_blank">새 탭으로 열기</a><a href="second.html">여기서 열기</a><button>빈단추</button></body></html>"#;
 const SECOND: &str = r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>둘째 쪽</title></head><body><p>둘째 쪽 글</p></body></html>"#;
@@ -137,6 +166,40 @@ fn a_window_that_a_press_opened_counts_as_a_change_on_a_long_page() {
         .collect();
     println!("{} of 5 opened windows missed", missed.len());
     assert!(missed.is_empty(), "{missed:#?}");
+}
+
+const PRESSES: &str = r##"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>plunge presses</title></head><body>
+<button id="mode">Mode</button><button id="more">Details</button><button>Nothing</button><a href="#">Top</a>
+<script>
+document.getElementById('mode').onclick=()=>{confirm('Change the mode?')};
+document.getElementById('more').onclick=()=>{history.pushState({},'','#details')};
+</script></body></html>"##;
+
+#[test]
+#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
+fn a_question_and_a_new_address_show_that_a_press_worked() {
+    let chrome = launch_speaking("en", "presses", PRESSES);
+    let mut mcp = Mcp::start();
+    let (err, tree) = mcp.call("observe", json!({"pid": chrome.pid}));
+    assert!(!err && tree.contains("button \"Details\""), "{tree}");
+    let mut press = |what: &str| {
+        let lines = format!("click \"{what}\"");
+        let args = json!({"pid": chrome.pid, "lines": lines, "observe": false});
+        let (err, out) = mcp.call("act", args);
+        println!("{what}: {out}");
+        (err, out)
+    };
+    let nothing = |(err, out): (bool, String)| err && out.contains("nothing in the page changed");
+    let top = ("Top", nothing(press("Top")));
+    let first = press("Details");
+    let others = ["Details", "Nothing"].map(|what| (what, nothing(press(what))));
+    let asks = press("Mode");
+    assert!(!first.0, "a new address looked like nothing: {}", first.1);
+    assert!(!asks.0, "a question looked like nothing: {}", asks.1);
+    assert!(
+        top.1 && others.iter().all(|(_, nothing)| *nothing),
+        "{top:?} {others:?}"
+    );
 }
 
 #[test]

@@ -7,6 +7,7 @@ const NOT_FOUND: i32 = -25300;
 const DUPLICATE: i32 = -25299;
 const MISSING_ENTITLEMENT: i32 = -34018;
 const SERVICE: &str = "studio.darak.plunge.login";
+const CONSENT: &str = "studio.darak.plunge.consent";
 const ACCESS_GROUP: &str = "KC564L7GQ8.studio.darak.plunge";
 const SEP: char = '\u{1f}';
 const USER_PRESENCE: usize = 1;
@@ -22,6 +23,7 @@ unsafe extern "C" {
     static kSecAttrLabel: CFTypeRef;
     static kSecAttrAccessGroup: CFTypeRef;
     static kSecAttrAccessControl: CFTypeRef;
+    static kSecAttrAccessible: CFTypeRef;
     static kSecAttrAccessibleWhenUnlockedThisDeviceOnly: CFTypeRef;
     static kSecUseDataProtectionKeychain: CFTypeRef;
     static kSecUseAuthenticationContext: CFTypeRef;
@@ -53,8 +55,12 @@ struct Base {
 
 impl Base {
     fn new() -> Base {
+        Base::of(SERVICE)
+    }
+
+    fn of(service: &str) -> Base {
         Base {
-            service: cf::string(SERVICE),
+            service: cf::string(service),
             group: cf::string(ACCESS_GROUP),
         }
     }
@@ -97,6 +103,40 @@ pub fn available() -> Result<(), String> {
         0 | NOT_FOUND => Ok(()),
         s => Err(status_text(s)),
     }
+}
+
+pub fn remembers(what: &str) -> bool {
+    let (base, account) = (Base::of(CONSENT), cf::string(what));
+    let mut pairs = base.pairs();
+    unsafe {
+        pairs.push((kSecAttrAccount, account.raw()));
+        pairs.push((kSecMatchLimit, kSecMatchLimitOne));
+    }
+    let found = |query: Cf| unsafe { SecItemCopyMatching(query.raw(), std::ptr::null_mut()) } == 0;
+    cf::dict(&pairs).is_some_and(found)
+}
+
+pub fn remember(what: &str) -> Result<(), String> {
+    let (base, account) = (Base::of(CONSENT), cf::string(what));
+    let yes = cf::data(b"yes").ok_or("could not hold the answer")?;
+    let mut add = base.pairs();
+    unsafe {
+        add.push((kSecAttrAccount, account.raw()));
+        add.push((
+            kSecAttrAccessible,
+            kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ));
+        add.push((kSecValueData, yes.raw()));
+    }
+    let attrs = cf::dict(&add).ok_or("could not build the keychain item")?;
+    match unsafe { SecItemAdd(attrs.raw(), std::ptr::null_mut()) } {
+        0 | DUPLICATE => Ok(()),
+        s => Err(status_text(s)),
+    }
+}
+
+pub fn forgets(what: &str) -> Result<bool, String> {
+    delete(&Base::of(CONSENT), what)
 }
 
 pub fn saved() -> Vec<(String, String)> {
