@@ -18,6 +18,7 @@ const MOUSE_DOWNS: [u32; 3] = [LEFT_DOWN, 3, 25];
 const TYPING_AND_MOVING: [u32; 12] = [2, 4, 5, 6, 7, KEY_DOWN, 11, FLAGS_CHANGED, 22, 26, 27, 14];
 pub const BUSY: &str = "the person is using the ";
 const OWN_SLACK: f64 = 0.05;
+const A_DAY: f64 = 86_400.0;
 const STEP: Duration = Duration::from_millis(50);
 pub const SESSION_TAP: u32 = 1;
 pub const TAIL_APPEND: u32 = 1;
@@ -120,10 +121,16 @@ pub fn someone_typed_since(start: Instant) -> bool {
     typed < start.elapsed().as_secs_f64() && busy(typed, since_ours(), Duration::MAX)
 }
 
-pub fn person_acted_since(start: Instant) -> bool {
+fn since_a_press() -> f64 {
     let kinds = MOUSE_DOWNS.iter().chain([&KEY_DOWN]);
-    let last = kinds.map(|k| since(*k)).fold(f64::MAX, f64::min);
-    last < start.elapsed().as_secs_f64() && busy(last, since_ours(), Duration::MAX)
+    kinds.map(|k| since(*k)).fold(f64::MAX, f64::min)
+}
+
+pub fn person_acted_since(start: Instant) -> bool {
+    let last = since_a_press();
+    let covered = THEY_ACTED.lock().ok().and_then(|noted| *noted);
+    covered.is_some_and(|at| at >= start)
+        || last < start.elapsed().as_secs_f64() && busy(last, since_ours(), Duration::MAX)
 }
 
 pub fn person_acted_within(time: Duration) -> bool {
@@ -145,7 +152,20 @@ pub fn wait_quiet(input: Input, until: Instant) -> Result<(), String> {
     )
 }
 
+static THEY_ACTED: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn note_what_ours_will_cover() {
+    let last = since_a_press();
+    if last < A_DAY && busy(last, since_ours(), Duration::MAX) {
+        let at = Instant::now().checked_sub(Duration::from_secs_f64(last));
+        if let Ok(mut noted) = THEY_ACTED.lock() {
+            *noted = at.max(*noted);
+        }
+    }
+}
+
 pub fn tag(ev: CGEventRef) {
+    note_what_ours_will_cover();
     unsafe { CGEventSetIntegerValueField(ev, USER_DATA, TAG) };
     if let Ok(mut t) = LAST_POST.lock() {
         *t = Some(Instant::now());

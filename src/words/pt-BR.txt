@@ -1026,3 +1026,158 @@ calm	reabrir todas as janelas
 calm	^mesclar e centralizar$
 calm	sair do modo tela cheia
 calm	sair da tela cheia
+order	^reembolso$
+order	^reembolso total$
+order	^reembolso parcial$
+order	^criar reembolso
+order	^criar um reembolso
+order	^criar novo reembolso
+order	^realizar reembolso
+order	^realizar o reembolso
+order	^processar reembolso
+order	^processar o reembolso
+order	^emitir reembolso
+order	^emitir um reembolso
+order	^emitir o reembolso
+order	^fazer reembolso
+order	^fazer o reembolso
+order	^estornar
+order	^estorno$
+order	^fazer estorno
+order	^realizar estorno
+order	como enviado$
+order	como enviada$
+order	^emitir cartão
+order	^emitir um cartão
+order	^emitir vale
+order	^emitir um vale
+order	^emitir cupom
+order	^emitir um cupom
+order	^emitir nota
+order	^emitir fatura
+order	^emitir uma fatura
+order	^criar linha de crédito
+order	^adicionar crédito
+order	^capturar transa
+order	^capturar valor
+order	^capturar cobrança
+order	^anular fatura
+order	^anular a fatura
+order	^anular transa
+order	^anular venda
+order	^anonimizar
+order	^reemitir
+order	^cancelar reclamação
+order	^cancelar troca
+order	^cancelar devolução
+order	^cancelar fatura
+order	^ativar loja
+order	^ativar a loja
+order	^ativar sua loja
+order	^desativar loja
+order	^desativar a loja
+order	^colocar no ar
+order	^tirar do ar
+order	^gerar novo segredo
+order	^gerar um novo segredo
+order	^gerar chave
+order	^gerar uma chave
+order	^gerar uma nova chave
+order	^gerar token
+order	^gerar um token
+order	^transmitir.
+order	^realizar importação
+order	^realizar a importação
+order	^emitir.
+order	^restituir
+order	^restituição$
+order	^desistir do contrato
+order	^ativar plugin
+order	^ativar o plugin
+order	^ative o plug
+order	^ativar extensão
+order	^criar token
+order	^criar um token
+order	^criar chave
+order	^criar uma chave
+order	como spam$
+order	^parar importação
+order	^parar a importação
+order	^interromper a importação
+order	^importar produtos
+order	^importar clientes
+order	^cancelar acesso
+order	^aplicar crédito
+order	^aplicar o crédito
+order	^converter em fatura
+order	^criar crédito
+order	^criar nota de crédito
+order	^cancelar teste
+order	^cancelar o teste
+order	^começar o teste
+order	^iniciar período de teste
+order	^começar a migração
+order	^desconectar o.
+order	^definir como público
+order	^definir público
+order	^agende.
+order	^ligue.
+order	^doe agora
+order	^doe já
+order	^doe para
+order	^encerre a sess
+order	^peça.
+order	^reembolse
+order	^renove.
+order	^comece o teste
+order	^comece seu teste
+order	^comece a testar
+order	^inicie o teste
+order	^fazer upload
+order	^faça upload
+order	^faça o upload
+order	^carregar$
+order	^retire.
+order	^saque.
+act	^criar.
+act	^aplicar.
+act	^processar.
+act	^converter.
+act	^registrar.
+act	^lançar.
+act	^validar.
+act	^alterar.
+act	^mudar.
+act	^atualizar.
+act	^adicionar.
+act	^gerar.
+act	^cancelar.
+act	^anular.
+act	^fechar.
+act	^definir.
+act	^marcar.
+act	^contabilizar.
+act	^importar.
+thing	fatura
+thing	orçamento
+thing	cotação
+thing	contrato
+thing	crédito
+thing	saldo.
+thing	cartão presente
+thing	licença
+thing	comissão
+thing	transação
+thing	transações
+thing	lançamento
+thing	recibo
+thing	preço
+thing	folha de
+thing	empréstimo
+thing	seguro.
+thing	apólice
+thing	conta bancária
+thing	nota fiscal
+thing	nota de débito
+thing	tarifa
+calm	aplicar filtro de preços

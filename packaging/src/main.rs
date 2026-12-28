@@ -128,6 +128,7 @@ fn build(root: &Path, target: &str) -> Done<PathBuf> {
         .arg("--target-dir")
         .arg(&target_dir)
         .env("CARGO_ENCODED_RUSTFLAGS", flags)
+        .env("PLUNGE_MUST_HAVE_EARS", "1")
         .env("MACOSX_DEPLOYMENT_TARGET", OLDEST_MACOS))?;
     Ok(target_dir.join(target).join("release/plunge"))
 }

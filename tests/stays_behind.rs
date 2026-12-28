@@ -2,7 +2,7 @@ mod common;
 
 use common::{
     Browser, Mcp, ScreenWatch, Shown, finder_in_front, front_pid, launch, open_safari, to_front,
-    windows_front_to_back,
+    watch_the_front, windows_front_to_back,
 };
 use serde_json::json;
 use std::process::Command;
@@ -109,11 +109,37 @@ fn what_only_works_in_front_is_refused_and_the_screen_stays() {
     let allowed = json!({"pid": chrome.pid, "lines": "front\nclick \"메모\"\nwrite \" 앞에서\"", "confirm": true});
     let (err, out) = mcp.call("act", allowed);
     assert!(!err && out.contains("앞에서"), "{out}");
-    assert_eq!(front_pid(), chrome.pid);
+    assert_eq!(front_pid(), front, "the front was not given back");
     assert!(
         !watch.changes().is_empty(),
         "the watch missed a change it was there to see"
     );
+}
+
+#[test]
+#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
+fn the_front_is_given_back_before_the_waiting_starts() {
+    const A_PASTE_MAY_TAKE: Duration = Duration::from_millis(1500);
+    let chrome = launch("lend", ARTICLE);
+    let front = send_to_back(chrome.pid);
+    let mut mcp = Mcp::start();
+    mcp.call("observe", json!({"pid": chrome.pid}));
+    let act = |mcp: &mut Mcp, lines: &str| {
+        let args = json!({"pid": chrome.pid, "lines": lines, "confirm": true});
+        mcp.call("act", args)
+    };
+    let write = "front\nclick \"메모\"\nwrite \"잠깐 앞에서\"\nwait 3000";
+    let ((err, out), seen) = watch_the_front(chrome.pid, || act(&mut mcp, write));
+    println!("in front for {:?}", seen.jumps);
+    assert!(!err && out.contains("잠깐 앞에서"), "{out}");
+    assert_eq!(front_pid(), front, "the front was not given back");
+    let longest = seen.jumps.iter().map(|j| j.lasted).max().unwrap();
+    assert!(longest < A_PASTE_MAY_TAKE, "in front for {longest:?}");
+    let (err, out) = act(&mut mcp, "press cmd+a");
+    assert!(err && out.contains("works only in front"), "{out}");
+    let (err, out) = act(&mut mcp, "front\nwait 300");
+    assert!(!err, "{out}");
+    assert_eq!(front_pid(), chrome.pid, "a front of its own was taken back");
 }
 
 fn drawn_by_plunge(all: &[Shown]) -> Vec<usize> {

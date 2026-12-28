@@ -14,19 +14,15 @@ class Plunge < Formula
 
   def caveats
     <<~EOS
-      plunge needs a permission. This command opens the right page of System Settings:
-        open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-      Turn on the program that runs plunge there: your terminal, or the app that
-      hosts your agent. Run `plunge doctor` from there to see its name. Everything
-      that runs in that program can then control the apps on this Mac, too.
+      Next, in the terminal where you use your agent:
+        plunge doctor
+      It says which permission to turn on and how to add plunge to your agent.
+      Everything that runs in the program you turn on can then control the apps
+      on this Mac, too.
 
-      `plunge --version` must print #{version}. If it prints an older number, an
-      older copy comes first in your PATH: remove it (`cargo uninstall plunge`),
-      then add plunge to your agent again. If you had 0.1.0 or 0.1.1, do both even
-      when the number is right: your agent starts the file it was given.
-
-      To add plunge to Claude Code:
-        claude mcp add --scope user plunge -- #{opt_bin}/plunge mcp --here
+      If you had 0.1.0 or 0.1.1: `plunge --version` must print #{version}. If it
+      prints an older number, run `cargo uninstall plunge`. Then add plunge to
+      your agent again in any case: it still starts the old file.
     EOS
   end
 

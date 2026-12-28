@@ -54,7 +54,12 @@ unsafe extern "C" {
     );
 }
 
+mod band;
+mod esc;
+mod gate;
+pub use gate::KeyIsDown;
 mod marks;
+mod talk;
 
 const ESCAPE: i64 = 53;
 const TWICE: Duration = Duration::from_millis(600);
@@ -101,6 +106,19 @@ unsafe impl Encode for Size {
 
 unsafe impl Encode for Rect {
     const ENCODING: Encoding = Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]);
+}
+
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct EventRef(CGEventRef);
+
+unsafe impl Encode for EventRef {
+    const ENCODING: Encoding = Encoding::Pointer(&Encoding::Struct("__CGEvent", &[]));
+}
+
+fn event_beneath(event: *mut AnyObject) -> CGEventRef {
+    let beneath: EventRef = unsafe { msg_send![event, CGEvent] };
+    beneath.0
 }
 
 #[repr(transparent)]
@@ -172,6 +190,9 @@ const SIGN_WIDEST: f64 = 420.0;
 const SIGN_STAYS: Duration = Duration::from_secs(25);
 const SHORTEST_TEXT: f64 = 60.0;
 const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
+const STANDS_STILL_AFTER: Duration = Duration::from_secs(2);
+const PUTS_BACK_WITHIN: Duration = Duration::from_secs(1);
+const IS_ASKED_EVERY: Duration = Duration::from_millis(500);
 const MEANT_FOR_ANOTHER_APP: Duration = Duration::from_millis(500);
 const PURPLE: (f64, f64, f64) = (0.49, 0.36, 1.0);
 const WHITE: (f64, f64, f64) = (1.0, 1.0, 1.0);
@@ -199,7 +220,9 @@ thread_local! {
 
 static STOPPED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 static STOPS: AtomicU64 = AtomicU64::new(0);
+static LAST_HUMAN_MS: AtomicU64 = AtomicU64::new(0);
 static UNHEARD: AtomicBool = AtomicBool::new(false);
+const STOPPED_BY_VOICE: &str = "stopped: the person stopped you. Do nothing more, with plunge or with any other tool; your next call is hear, which waits for what they say next";
 const STOP_HOLDS: Duration = Duration::from_secs(30);
 static LAST_ESCAPE: Mutex<Option<Instant>> = Mutex::new(None);
 static LAST_HUMAN: Mutex<Option<Instant>> = Mutex::new(None);
@@ -548,12 +571,16 @@ fn is_on_the_sign(window: *const AnyObject) -> bool {
 }
 
 fn is_a_stop_button(window: *const AnyObject) -> bool {
-    is_on_the_sign(window) || marks::is_the_stop_button(window)
+    is_on_the_sign(window)
+        || marks::is_the_stop_button(window)
+        || talk::stop_of_the_band_came(window).is_some()
 }
 
 fn just_came_under_the_mouse(window: *const AnyObject) -> bool {
     let just_now = |shown: Instant| shown.elapsed() < MEANT_FOR_ANOTHER_APP;
-    is_on_the_sign(window) && SIGN_CAME.get().is_some_and(just_now)
+    let on_the_sign = SIGN_CAME.get().filter(|_| is_on_the_sign(window));
+    let came = on_the_sign.or_else(|| talk::stop_of_the_band_came(window));
+    came.is_some_and(just_now)
 }
 
 extern "C" fn sign_is_over(shown_as: *mut c_void) {
@@ -599,8 +626,12 @@ unsafe fn show_just_above(w: &AnyObject, window: Option<u32>) {
 unsafe fn handle(o: &Overlay, c: &Value) {
     let num = |k: &str| c.get(k).and_then(Value::as_f64);
     let window = c["window"].as_u64().and_then(|w| u32::try_from(w).ok());
+    talk::is_worked_for();
     unsafe {
         match c.get("op").and_then(Value::as_str).unwrap_or("") {
+            "hear" => talk::arm(c),
+            "hear no more" => talk::disarm(c["id"].as_u64().unwrap_or(0)),
+            "heard all" => talk::rest(),
             "sign" => {
                 SIGNS.fetch_add(1, Ordering::SeqCst);
                 marks::leaves_the_corner_to_an_announcement(c["announces"] == true);
@@ -676,7 +707,7 @@ unsafe fn icon() -> Option<Retained<AnyObject>> {
     }
 }
 
-const PANEL_WIDTH: f64 = 440.0;
+const PANEL_WIDTH: f64 = 470.0;
 const MARGIN: f64 = 18.0;
 const TEXT_LEFT: f64 = 76.0;
 const LONGEST_TEXT: f64 = 400.0;
@@ -688,6 +719,8 @@ const CONTENT_UNDER_TITLE: usize = 1 << 15;
 const ON_EVERY_SPACE: usize = 1 | 1 << 4 | IGNORES_CYCLE | BESIDE_A_FULL_SCREEN_WINDOW;
 const MOUSE_DOWN: usize = 1;
 const MOUSE_UP: usize = 2;
+const RIGHT_MOUSE_DOWN: usize = 3;
+const FLAGS_CHANGED: usize = 12;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Button {
@@ -897,7 +930,7 @@ fn places(texts: &[(Button, f64)]) -> Vec<(Button, Rect)> {
 }
 
 fn by_person(event: *mut AnyObject) -> bool {
-    let cg: CGEventRef = unsafe { msg_send![event, CGEvent] };
+    let cg = event_beneath(event);
     !cg.is_null() && {
         let read = |field| unsafe { CGEventGetIntegerValueField(cg, field) };
         from_person(read(SOURCE_STATE_FIELD), read(USER_DATA_FIELD))
@@ -974,7 +1007,7 @@ unsafe fn ask(id: u64, title: &str, text: &str, c: &Value, limit: Duration) -> A
 }
 
 fn from_plunge(event: *mut AnyObject) -> bool {
-    let cg: CGEventRef = unsafe { msg_send![event, CGEvent] };
+    let cg = event_beneath(event);
     !cg.is_null() && unsafe { CGEventGetIntegerValueField(cg, USER_DATA_FIELD) } == human::TAG
 }
 
@@ -991,6 +1024,7 @@ fn on_a_click_here(event: *mut AnyObject) -> *mut AnyObject {
     }
     take_signs_away();
     marks::take_all_away();
+    talk::ends_the_work();
     say(json!({"stop": true, "by": "button"}));
     std::ptr::null_mut()
 }
@@ -1000,10 +1034,10 @@ fn on_event(event: *mut AnyObject) {
         return;
     }
     let (cg, kind, key): (CGEventRef, usize, u16) = unsafe {
-        let cg: CGEventRef = msg_send![event, CGEvent];
+        let cg = event_beneath(event);
         let kind: usize = msg_send![event, type];
         let key: u16 = match kind {
-            10 => msg_send![event, keyCode],
+            10 | FLAGS_CHANGED => msg_send![event, keyCode],
             _ => 0,
         };
         (cg, kind, key)
@@ -1020,16 +1054,38 @@ fn on_event(event: *mut AnyObject) {
     if !from_person(state, data) {
         return;
     }
-    let now = Instant::now();
-    if kind == KEY_DOWN as usize && i64::from(key) == ESCAPE {
-        let mut last = LAST_ESCAPE.lock().unwrap_or_else(|e| e.into_inner());
-        if is_double_escape(*last, now) {
-            *last = None;
-            say(json!({"stop": true}));
-        } else {
-            *last = Some(now);
+    esc::is_let_go_unless_still_down();
+    match kind {
+        FLAGS_CHANGED => {
+            let flags: usize = unsafe { msg_send![event, modifierFlags] };
+            return talk::flags_changed(key, flags);
         }
+        MOUSE_DOWN | RIGHT_MOUSE_DOWN => talk::press(gate::Key::Other),
+        _ if kind == KEY_DOWN as usize && i64::from(key) == ESCAPE => {
+            return the_person_pressed_escape();
+        }
+        _ if kind == KEY_DOWN as usize => talk::press(gate::Key::Other),
+        _ => {}
     }
+    the_person_is_here();
+}
+
+fn the_person_pressed_escape() {
+    talk::escape();
+    let now = Instant::now();
+    let mut last = LAST_ESCAPE.lock().unwrap_or_else(|e| e.into_inner());
+    if is_double_escape(*last, now) {
+        *last = None;
+        say(json!({"stop": true}));
+    } else {
+        *last = Some(now);
+    }
+    drop(last);
+    the_person_is_here();
+}
+
+fn the_person_is_here() {
+    let now = Instant::now();
     let mut last = LAST_HUMAN.lock().unwrap_or_else(|e| e.into_inner());
     if last.is_none_or(|t| now.duration_since(t) >= HUMAN_EVERY) {
         *last = Some(now);
@@ -1057,7 +1113,13 @@ pub fn draw(
         let process: *mut AnyObject = msg_send![class("NSProcessInfo"), processInfo];
         let awake: Retained<AnyObject> = msg_send![process, beginActivityWithOptions: AT_WORK, reason: &*ns_string("an agent may ask plunge at any time")];
         std::mem::forget(awake);
-        let mask: u64 = (1 << KEY_DOWN) | (1 << 1) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 22);
+        let mask: u64 = (1 << KEY_DOWN)
+            | (1 << MOUSE_DOWN)
+            | (1 << RIGHT_MOUSE_DOWN)
+            | (1 << 5)
+            | (1 << 6)
+            | (1 << FLAGS_CHANGED)
+            | (1 << 22);
         let handler = RcBlock::new(|event: *mut AnyObject| on_event(event));
         let monitor: *mut AnyObject = msg_send![class("NSEvent"), addGlobalMonitorForEventsMatchingMask: mask, handler: &*handler];
         std::mem::forget(handler);
@@ -1075,6 +1137,9 @@ pub fn draw(
                         ABORTED.fetch_max(v["id"].as_u64().unwrap_or(0), Ordering::SeqCst);
                     }
                     Some(v) if v["op"] == "call" => say(json!({"here": v["id"]})),
+                    Some(v) if v["op"] == "awake" => {
+                        esc::the_window_thread_says_it_is_awake(v["id"].as_u64().unwrap_or(0));
+                    }
                     Some(v) if v["op"] == "tab" => {
                         marks::next(v);
                         on_main(json!({"op": "marks"}));
@@ -1092,10 +1157,9 @@ pub fn draw(
 }
 
 pub struct Hud {
-    input: Mutex<PipeWriter>,
+    input: Arc<Mutex<PipeWriter>>,
     child: Option<i32>,
     answers: Mutex<Receiver<(u64, Answer)>>,
-    last_human_ms: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     ready: Arc<AtomicBool>,
     gone: Arc<AtomicBool>,
@@ -1109,6 +1173,66 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+struct KeepsEsc {
+    now: AtomicBool,
+    awake: AtomicU64,
+}
+
+impl KeepsEsc {
+    fn stands_still(&self, input: &Mutex<PipeWriter>, asked: u64) -> bool {
+        write_to(input, &json!({"op": "awake", "id": asked}));
+        let start = Instant::now();
+        let silent =
+            || self.now.load(Ordering::SeqCst) && self.awake.load(Ordering::SeqCst) < asked;
+        while silent() && start.elapsed() < STANDS_STILL_AFTER {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        silent()
+    }
+
+    fn ends_in_a_standstill(&self, took: Receiver<()>, input: &Mutex<PipeWriter>) -> bool {
+        let mut asked = 0;
+        for () in took {
+            while self.now.load(Ordering::SeqCst) {
+                asked += 1;
+                if self.stands_still(input, asked) {
+                    return true;
+                }
+                std::thread::sleep(IS_ASKED_EVERY);
+            }
+        }
+        false
+    }
+}
+
+fn give_esc_back_by_ending(child: Option<i32>) {
+    eprintln!("plunge: its window stood still while it kept the escape key, so it was ended");
+    match child {
+        Some(child) => sys::end_soon(child),
+        None => {
+            put_back_what_moved_within(PUTS_BACK_WITHIN);
+            std::process::exit(1)
+        }
+    }
+    note_the_stop(true);
+}
+
+fn put_back_what_moved_within(limit: Duration) {
+    let (done, is_done) = channel::<()>();
+    std::thread::spawn(move || {
+        sight::put_all_back();
+        let _ = done.send(());
+    });
+    let _ = is_done.recv_timeout(limit);
+}
+
+fn write_to(input: &Mutex<PipeWriter>, v: &Value) {
+    if let Ok(mut i) = input.lock() {
+        let _ = writeln!(i, "{v}");
+        let _ = i.flush();
+    }
 }
 
 impl Hud {
@@ -1132,13 +1256,24 @@ impl Hud {
         };
         let (tx, rx) = channel::<(u64, Answer)>();
         let ready = Arc::new(AtomicBool::new(false));
-        let last_human_ms = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let gone = Arc::new(AtomicBool::new(false));
-        let (human, halt, up) = (last_human_ms.clone(), stop.clone(), ready.clone());
+        let (halt, up) = (stop.clone(), ready.clone());
         let ended = gone.clone();
         let answered = Arc::new(AtomicU64::new(0));
         let heard = answered.clone();
+        let input = Arc::new(Mutex::new(input));
+        let esc = Arc::new(KeepsEsc {
+            now: AtomicBool::new(false),
+            awake: AtomicU64::new(0),
+        });
+        let (took_esc, took) = channel::<()>();
+        let (watched, asks_there) = (esc.clone(), input.clone());
+        std::thread::spawn(move || {
+            if watched.ends_in_a_standstill(took, &asks_there) {
+                give_esc_back_by_ending(child);
+            }
+        });
         std::thread::spawn(move || {
             for line in BufReader::new(output).lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else {
@@ -1148,11 +1283,33 @@ impl Hud {
                     up.store(true, Ordering::SeqCst);
                 }
                 if v.get("human").is_some() {
-                    human.store(now_ms(), Ordering::SeqCst);
+                    LAST_HUMAN_MS.store(now_ms(), Ordering::SeqCst);
                 }
                 if v.get("stop").is_some() {
-                    note_the_stop(v["by"] == "button");
+                    note_the_stop(v["by"] == "button" || v["by"] == "voice");
                     halt.store(true, Ordering::SeqCst);
+                }
+                if let Some(id) = v.get("heard").and_then(Value::as_u64) {
+                    let words = match v["text"].as_str() {
+                        Some(text) => Ok(Words {
+                            text: text.to_string(),
+                            ms: v["ms"].as_u64(),
+                            came: Instant::now(),
+                        }),
+                        None => Err(v["error"].as_str().unwrap_or("heard nothing").to_string()),
+                    };
+                    if let Ok(mut last) = WORDS.lock() {
+                        *last = Some((id, words));
+                    }
+                }
+                if let Some(keeps) = v.get("keeps_esc").and_then(Value::as_bool) {
+                    esc.now.store(keeps, Ordering::SeqCst);
+                    if keeps {
+                        let _ = took_esc.send(());
+                    }
+                }
+                if let Some(asked) = v.get("awake").and_then(Value::as_u64) {
+                    esc.awake.fetch_max(asked, Ordering::SeqCst);
                 }
                 if let Some(call) = v.get("here").and_then(Value::as_u64) {
                     heard.fetch_max(call, Ordering::SeqCst);
@@ -1162,13 +1319,13 @@ impl Hud {
                     let _ = tx.send((id, answer));
                 }
             }
+            esc.now.store(false, Ordering::SeqCst);
             ended.store(true, Ordering::SeqCst);
         });
         Some(Hud {
-            input: Mutex::new(input),
+            input,
             child,
             answers: Mutex::new(rx),
-            last_human_ms,
             stop,
             ready,
             gone,
@@ -1178,12 +1335,12 @@ impl Hud {
         })
     }
 
-    fn comes_up(&self, until: Instant) -> bool {
+    fn comes_up(&self, until: Instant, gives_up: fn() -> bool) -> bool {
         let start = Instant::now();
         let wait = human::patience(START_WAIT, until);
         let ready = || self.ready.load(Ordering::SeqCst);
         let gone = || self.gone.load(Ordering::SeqCst);
-        while !ready() && !gone() && start.elapsed() < wait && !given_up() {
+        while !ready() && !gone() && start.elapsed() < wait && !gives_up() {
             std::thread::sleep(Duration::from_millis(20));
         }
         ready() || gone()
@@ -1205,39 +1362,55 @@ impl Hud {
     }
 
     fn send(&self, v: Value) {
-        if let Ok(mut i) = self.input.lock() {
-            let _ = writeln!(i, "{v}");
-            let _ = i.flush();
+        write_to(&self.input, &v);
+    }
+}
+
+struct Kept<T>(Mutex<Option<Option<Arc<T>>>>);
+
+impl<T> Kept<T> {
+    const fn nothing() -> Kept<T> {
+        Kept(Mutex::new(None))
+    }
+
+    fn now(&self) -> Option<Arc<T>> {
+        self.0.lock().ok()?.clone().flatten()
+    }
+
+    fn or_start(
+        &self,
+        locked: impl Fn() -> bool,
+        start: impl FnOnce() -> Option<T>,
+    ) -> Option<Arc<T>> {
+        let mut slot = self.0.lock().ok()?;
+        if slot.is_none() && locked() {
+            return None;
         }
+        slot.get_or_insert_with(|| start().map(Arc::new)).clone()
+    }
+
+    fn give_up(&self, has_ended: impl Fn(&T) -> bool) -> Option<Arc<T>> {
+        let mut slot = self.0.lock().ok()?;
+        let goes = |kept: &mut Option<Arc<T>>| kept.as_deref().is_none_or(&has_ended);
+        slot.take_if(goes).flatten()
     }
 }
 
-static HUD: OnceLock<Option<Hud>> = OnceLock::new();
-
-fn unless_locked<T>(
-    slot: &OnceLock<Option<T>>,
-    locked: impl Fn() -> bool,
-    start: impl FnOnce() -> Option<T>,
-) -> Option<&T> {
-    if slot.get().is_none() && locked() {
-        return None;
-    }
-    slot.get_or_init(start).as_ref()
-}
+static HUD: Kept<Hud> = Kept::nothing();
 
 pub fn close() {
-    if let Some(child) = HUD.get().and_then(Option::as_ref).and_then(|h| h.child) {
+    if let Some(child) = HUD.give_up(|_| true).and_then(|h| h.child) {
         sys::end_child(child);
     }
 }
 
-fn hud() -> Option<&'static Hud> {
+fn hud() -> Option<Arc<Hud>> {
     let not_now = || crate::ax::screen_locked() || !crate::ax::trusted();
-    unless_locked(&HUD, not_now, Hud::start)
+    HUD.or_start(not_now, Hud::start)
 }
 
 pub fn is_there(until: Instant) -> bool {
-    hud().is_some_and(|h| h.comes_up(until) && h.answers())
+    hud().is_some_and(|h| h.comes_up(until, given_up) && h.answers())
 }
 
 pub fn draw_the_tab(looks: &Value) {
@@ -1246,12 +1419,94 @@ pub fn draw_the_tab(looks: &Value) {
     }
 }
 
+pub struct Words {
+    pub text: String,
+    pub ms: Option<u64>,
+    came: Instant,
+}
+
+static WORDS: Mutex<Option<(u64, Result<Words, String>)>> = Mutex::new(None);
+static HAS_HEARD: AtomicBool = AtomicBool::new(false);
+
+pub fn has_heard() -> bool {
+    HAS_HEARD.load(Ordering::SeqCst)
+}
+
+pub fn a_voice_was_heard() {
+    HAS_HEARD.store(true, Ordering::SeqCst);
+}
+
+pub struct Hearing {
+    id: u64,
+    hud: Arc<Hud>,
+}
+
+impl Hearing {
+    pub fn begin(locale: Option<&str>) -> Result<Hearing, String> {
+        static HEARINGS: AtomicU64 = AtomicU64::new(0);
+        clear_away_one_that_ended();
+        let hud = hud().ok_or("plunge cannot listen: its window could not start")?;
+        if !hud.comes_up(Instant::now() + START_WAIT, sys::cancelled) {
+            return Err("plunge cannot listen: its window did not come up".into());
+        }
+        let id = HEARINGS.fetch_add(1, Ordering::SeqCst) + 1;
+        let words = json!({
+            "hold": say::of_a_talk("hold"),
+            "let_go": say::of_a_talk("let go"),
+            "unheard": say::of_a_talk("unheard"),
+            "stopped": say::of_a_talk("stopped"),
+            "working": say::on_the_marks().working,
+            "stop": say::on_the_marks().stop,
+        });
+        hud.send(json!({"op": "hear", "id": id, "locale": locale, "words": words}));
+        Ok(Hearing { id, hud })
+    }
+
+    pub fn heard(&self, wait: Duration) -> Option<Result<Words, String>> {
+        std::thread::sleep(wait);
+        let mut last = WORDS.lock().ok()?;
+        if let Some((_, words)) = last.take_if(|(id, _)| *id == self.id) {
+            if let Ok(words) = &words {
+                a_voice_was_heard();
+                forget_a_stop_before(words.came);
+            }
+            return Some(words);
+        }
+        self.hud.gone.load(Ordering::SeqCst).then(|| {
+            Err("the process of plunge that listens has ended; call hear again to start it".into())
+        })
+    }
+
+    pub fn is_over(&self) {
+        self.hud.send(json!({"op": "heard all"}));
+    }
+}
+
+impl Drop for Hearing {
+    fn drop(&mut self) {
+        self.hud.send(json!({"op": "hear no more", "id": self.id}));
+    }
+}
+
+fn is_over_once_said(stop: Option<Instant>, words: Instant) -> bool {
+    stop.is_none_or(|at| at < words)
+}
+
+fn forget_a_stop_before(words: Instant) {
+    if let Ok(mut at) = STOPPED_AT.lock()
+        && is_over_once_said(*at, words)
+    {
+        *at = None;
+        UNHEARD.store(false, Ordering::SeqCst);
+    }
+}
+
 fn note_the_stop(by_the_button: bool) {
     STOPS.fetch_add(1, Ordering::SeqCst);
     if by_the_button || tab::is_shown() {
         grant::end_all();
         let is_left = !by_the_button && !works_now();
-        if let Some(h) = HUD.get().and_then(Option::as_ref).filter(|_| is_left) {
+        if let Some(h) = HUD.now().filter(|_| is_left) {
             h.send(json!({"op": "no sign"}));
         }
     }
@@ -1271,6 +1526,9 @@ pub fn stops() -> u64 {
 pub fn told_to_stop() -> Option<String> {
     let at = STOPPED_AT.lock().ok().and_then(|at| *at)?;
     let left = STOP_HOLDS.checked_sub(at.elapsed())?;
+    if has_heard() {
+        return Some(STOPPED_BY_VOICE.into());
+    }
     Some(format!(
         "stopped: the person pressed Stop on the screen. Do nothing more with plunge now; tell them what you were doing and ask how to go on. plunge does not work again for {} s",
         left.as_secs() + 1
@@ -1292,6 +1550,9 @@ pub fn refusal() -> Option<String> {
     };
     told_to_stop().or_else(|| {
         ago().filter(|_| unheard).map(|s| {
+            if has_heard() {
+                return STOPPED_BY_VOICE.into();
+            }
             format!("stopped: the person pressed Stop {s} s ago, after your last call. If they have written to you since then, send this again; otherwise do nothing more with plunge, tell them what you were doing and ask how to go on")
         })
     })
@@ -1332,7 +1593,7 @@ impl OpensAWindow {
         if yes {
             show_what_it_does(say::on_the_marks().opens_a_window, "", true);
         } else if before {
-            if let Some(h) = HUD.get().and_then(Option::as_ref) {
+            if let Some(h) = HUD.now() {
                 h.send(json!({"op": "no sign"}));
             }
             sign_again();
@@ -1361,7 +1622,7 @@ pub struct SignAway;
 
 impl SignAway {
     pub fn until_dropped() -> Result<SignAway, String> {
-        let gone = HUD.get().and_then(Option::as_ref).is_none_or(|h| {
+        let gone = HUD.now().is_none_or(|h| {
             let gone = h.heard(|id| json!({"op": "sign away", "id": id}));
             if !gone {
                 h.send(json!({"op": "signs back"}));
@@ -1377,7 +1638,7 @@ impl SignAway {
 
 impl Drop for SignAway {
     fn drop(&mut self) {
-        if let Some(h) = HUD.get().and_then(Option::as_ref) {
+        if let Some(h) = HUD.now() {
             h.send(json!({"op": "signs back"}));
         }
         sign_again();
@@ -1389,7 +1650,7 @@ pub fn working_in(app: &str) {
         *now = crate::guard::clean(app, 40);
     }
     if tab::is_shown()
-        && let Some(h) = HUD.get().and_then(Option::as_ref)
+        && let Some(h) = HUD.now()
     {
         h.send(json!({"op": "no sign"}));
     }
@@ -1429,13 +1690,13 @@ fn goes_away_after(h: &Hud, stays: Duration) {
 
 pub fn show_an_app_left_to_plunge() -> bool {
     let left = grant::app_left_to_plunge();
-    let Some((h, app)) = HUD.get().and_then(Option::as_ref).zip(left) else {
+    let Some((h, app)) = HUD.now().zip(left) else {
         return false;
     };
     let words = say::on_the_marks();
     let text = format!("{} · {}", words.left_to, crate::guard::clean(&app, 40));
     h.send(json!({"op": "sign", "text": text, "stop": words.stop}));
-    goes_away_after(h, grant::UNUSED_AT_MOST);
+    goes_away_after(&h, grant::UNUSED_AT_MOST);
     true
 }
 
@@ -1445,9 +1706,9 @@ pub fn hide() {
         now.clear();
     }
     if !show_an_app_left_to_plunge()
-        && let Some(h) = HUD.get().and_then(Option::as_ref)
+        && let Some(h) = HUD.now()
     {
-        goes_away_after(h, SIGN_STAYS);
+        goes_away_after(&h, SIGN_STAYS);
     }
 }
 
@@ -1456,8 +1717,19 @@ pub fn listen() {
     begin();
 }
 
+fn clear_away_one_that_ended() {
+    let has_ended = |h: &Hud| h.child.is_some() && h.gone.load(Ordering::SeqCst);
+    if let Some(child) = HUD.give_up(has_ended).and_then(|h| h.child) {
+        sys::end_child(child);
+        STOPS.fetch_add(1, Ordering::SeqCst);
+        grant::end_all();
+        tab::draw_again();
+    }
+}
+
 pub fn begin() {
-    if let Some(h) = HUD.get().and_then(Option::as_ref) {
+    clear_away_one_that_ended();
+    if let Some(h) = HUD.now() {
         h.stop.store(false, Ordering::SeqCst);
     }
 }
@@ -1467,24 +1739,22 @@ fn lost_its_painter(h: &Hud) -> bool {
 }
 
 pub fn who_stopped() -> String {
-    let painter = HUD.get().and_then(Option::as_ref);
-    told_to_stop().unwrap_or_else(|| match painter.is_some_and(lost_its_painter) {
+    let painter = HUD.now();
+    told_to_stop().unwrap_or_else(|| match painter.is_some_and(|h| lost_its_painter(&h)) {
         _ if sys::cancelled() => "stopped by the user".into(),
-        true => "stopped: the process that draws plunge's marks and its Stop button has ended; connect plunge again (in Claude Code: /mcp, plunge, Reconnect)".into(),
+        true => "stopped: the process that draws plunge's marks and its Stop button has ended, so nothing more was done. Observe and go on: the next call starts it again. If this comes back, connect plunge again (in Claude Code: /mcp, plunge, Reconnect)".into(),
         false => "stopped: the person pressed Escape twice. Do nothing more with plunge now; tell them what you were doing and ask how to go on".into(),
     })
 }
 
 pub fn stopped() -> bool {
-    HUD.get()
-        .and_then(Option::as_ref)
-        .is_some_and(|h| h.stop.load(Ordering::SeqCst) || lost_its_painter(h))
+    HUD.now()
+        .is_some_and(|h| h.stop.load(Ordering::SeqCst) || lost_its_painter(&h))
         || told_to_stop().is_some()
 }
 
 fn human_age() -> Option<Duration> {
-    let h = HUD.get().and_then(Option::as_ref)?;
-    let at = h.last_human_ms.load(Ordering::SeqCst);
+    let at = LAST_HUMAN_MS.load(Ordering::SeqCst);
     (at > 0).then(|| Duration::from_millis(now_ms().saturating_sub(at)))
 }
 
@@ -1544,7 +1814,7 @@ pub fn confirm(
         .into_iter()
         .map(|file| only_dialog(file, until))
         .collect::<Result<Vec<File>, String>>()?;
-    if !h.comes_up(until) {
+    if !h.comes_up(until, given_up) {
         return Err("the HUD did not come up to ask the person".into());
     }
     let id = h.asks.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1584,7 +1854,7 @@ fn answer_to(
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok((got, answer)) if got == id && Instant::now() < until => return Ok(answer),
             Err(RecvTimeoutError::Disconnected) => {
-                return Err("not done: plunge's dialog went away before anyone answered; restart plunge (the MCP server)".into());
+                return Err("not done: plunge's dialog went away before anyone answered; send this line again: plunge then opens it anew".into());
             }
             _ => continue,
         }
@@ -1595,6 +1865,48 @@ fn answer_to(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn in_bold(text: &str) -> f64 {
+        unsafe {
+            let font: Retained<AnyObject> =
+                msg_send![class("NSFont"), boldSystemFontOfSize: 13.0f64];
+            let looks: Retained<AnyObject> = msg_send![class("NSDictionary"), dictionaryWithObject: &*font, forKey: &*ns_string("NSFont")];
+            let size: Size = msg_send![&*ns_string(text), sizeWithAttributes: &*looks];
+            size.w
+        }
+    }
+
+    #[test]
+    fn what_a_person_does_is_read_from_its_event() {
+        const MOVED: u32 = 5;
+        let read = |tag: i64| unsafe {
+            let source = CGEventSourceCreate(HID_STATE as i32);
+            let made = CGEventCreateMouseEvent(source, MOVED, CGPoint { x: 1.0, y: 1.0 }, 0);
+            CGEventSetIntegerValueField(made, USER_DATA_FIELD, tag);
+            let event: *mut AnyObject =
+                msg_send![class("NSEvent"), eventWithCGEvent: EventRef(made)];
+            on_event(event);
+            (by_person(event), from_plunge(event))
+        };
+        assert_eq!(read(0), (true, false));
+        assert_eq!(read(human::TAG), (false, true));
+    }
+
+    #[test]
+    fn the_buttons_of_every_language_fit_into_the_question() {
+        const AROUND_A_LABEL: f64 = 4.0;
+        for buttons in crate::say::buttons_of_every_language() {
+            let deny = deny_title(buttons.deny, Duration::from_secs(90));
+            let named = [
+                (Button::Deny, deny.as_str()),
+                (Button::Allow, buttons.once),
+                (Button::GoOn, buttons.go_on),
+            ];
+            let wide = named.map(|(which, name)| (which, in_bold(name) + AROUND_A_LABEL));
+            let first = places(&wide)[0].1.origin.x;
+            assert!(first >= MARGIN - 1.0, "{} starts at {first}", buttons.go_on);
+        }
+    }
 
     #[test]
     fn screen_and_accessibility_coordinates_meet() {
@@ -1642,6 +1954,15 @@ mod tests {
     }
 
     #[test]
+    fn words_end_only_a_stop_that_came_before_them() {
+        let said = Instant::now();
+        let later = said + Duration::from_millis(1);
+        assert!(is_over_once_said(None, said));
+        assert!(is_over_once_said(Some(said), later));
+        assert!(!is_over_once_said(Some(later), said));
+    }
+
+    #[test]
     fn escape_twice_in_a_moment_stops_but_slowly_does_not() {
         let t = Instant::now();
         assert!(!is_double_escape(None, t));
@@ -1651,11 +1972,34 @@ mod tests {
 
     #[test]
     fn a_locked_screen_is_forgotten_once_it_is_unlocked() {
-        let slot = OnceLock::new();
-        assert!(unless_locked(&slot, || true, || Some(1)).is_none());
-        assert!(slot.get().is_none(), "the refusal was kept");
-        assert_eq!(unless_locked(&slot, || false, || Some(1)), Some(&1));
-        assert_eq!(unless_locked(&slot, || true, || None), Some(&1));
+        let slot = Kept::nothing();
+        assert!(slot.or_start(|| true, || Some(1)).is_none());
+        assert_eq!(slot.or_start(|| false, || Some(1)).as_deref(), Some(&1));
+        assert_eq!(slot.or_start(|| true, || None).as_deref(), Some(&1));
+    }
+
+    #[test]
+    fn a_window_process_that_ended_is_started_again_by_the_next_call() {
+        let slot = Kept::nothing();
+        let start = |n| slot.or_start(|| false, || Some(n)).as_deref().copied();
+        assert_eq!((start(1), start(2)), (Some(1), Some(1)), "one is enough");
+        assert!(slot.give_up(|_| false).is_none(), "it still runs");
+        assert_eq!(start(3), Some(1));
+        assert_eq!(slot.give_up(|_| true).as_deref(), Some(&1));
+        assert_eq!(start(4), Some(4), "a new one");
+        let failed = Kept::<i32>::nothing();
+        assert!(failed.or_start(|| false, || None).is_none());
+        assert!(
+            failed.or_start(|| false, || Some(5)).is_none(),
+            "once a call"
+        );
+        assert!(failed.give_up(|_| false).is_none());
+        let again = failed.or_start(|| false, || Some(6));
+        assert_eq!(
+            again.as_deref(),
+            Some(&6),
+            "a start that failed is tried again"
+        );
     }
 
     #[test]

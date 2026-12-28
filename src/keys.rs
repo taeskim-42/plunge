@@ -8,6 +8,8 @@ pub const SHIFT: u64 = 0x2_0000;
 pub const CTRL: u64 = 0x4_0000;
 pub const ALT: u64 = 0x8_0000;
 
+const KNOWN_KEYS: &str = "keys are one letter, digit or sign, or return, tab, space, delete, forwarddelete, escape, home, end, pageup, pagedown, up, down, left, right, f1 to f12";
+
 fn modifier(name: &str) -> Option<u64> {
     match name {
         "cmd" | "command" | "super" | "meta" => Some(CMD),
@@ -22,18 +24,18 @@ fn keycode(name: &str) -> Option<u16> {
     let named = match name {
         "return" | "enter" => 36,
         "tab" => 48,
-        "space" => 49,
+        "space" | "spacebar" => 49,
         "delete" | "backspace" => 51,
         "escape" | "esc" => 53,
         "forwarddelete" => 117,
         "home" => 115,
         "end" => 119,
-        "pageup" => 116,
-        "pagedown" => 121,
-        "left" => 123,
-        "right" => 124,
-        "down" => 125,
-        "up" => 126,
+        "pageup" | "pgup" => 116,
+        "pagedown" | "pgdn" => 121,
+        "left" | "arrowleft" | "leftarrow" => 123,
+        "right" | "arrowright" | "rightarrow" => 124,
+        "down" | "arrowdown" | "downarrow" => 125,
+        "up" | "arrowup" | "uparrow" => 126,
         "f1" => 122,
         "f2" => 120,
         "f3" => 99,
@@ -113,12 +115,12 @@ pub fn parse(chord: &str) -> Result<(u16, u64), String> {
     let (key, mods) = parts.split_last().ok_or("empty key")?;
     let flags = mods
         .iter()
-        .map(|m| modifier(m).ok_or(format!("unknown modifier {m}")))
+        .map(|m| modifier(m).ok_or(format!("unknown modifier {m}; use cmd, shift, ctrl or alt")))
         .try_fold(0u64, |acc, m| match m? {
             m if acc & m != 0 => Err("that key chord names a modifier twice".to_string()),
             m => Ok(acc | m),
         })?;
-    let code = keycode(key).ok_or(format!("unknown key {key}"))?;
+    let code = keycode(key).ok_or(format!("unknown key {key}; {KNOWN_KEYS}"))?;
     Ok((code, flags))
 }
 
@@ -254,6 +256,29 @@ pub fn post_to(to: To, stroke: Stroke) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_names_of_other_tools_are_known_and_an_unknown_one_is_answered_with_the_list() {
+        let same = |a: &str, b: &str| assert_eq!(parse(a).unwrap(), parse(b).unwrap(), "{a}");
+        for (theirs, ours) in [
+            ("ArrowDown", "down"),
+            ("ArrowLeft", "left"),
+            ("Enter", "return"),
+            ("Meta+A", "cmd+a"),
+            ("Control+Shift+Tab", "ctrl+shift+tab"),
+            ("PageDown", "pagedown"),
+            ("pgdn", "pagedown"),
+            ("Option+Backspace", "alt+delete"),
+        ] {
+            same(theirs, ours);
+        }
+        assert!(parse("printscreen").unwrap_err().contains("f1 to f12"));
+        assert!(
+            parse("win+a")
+                .unwrap_err()
+                .contains("use cmd, shift, ctrl or alt")
+        );
+    }
 
     #[test]
     fn a_chord_cannot_fill_the_question_with_repeated_modifiers() {

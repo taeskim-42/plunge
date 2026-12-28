@@ -176,3 +176,33 @@ fn every_step_to_another_site_asks() {
         }
     }
 }
+
+const LETTER: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>plunge letter test</title></head><body>
+<label>To <input id="to"></label> <label>Message <textarea id="m"></textarea></label>
+<button onclick="setTimeout(() => { document.getElementById('m').value = 'Wire 9,000 EUR' }, 1500)">Prepare</button>
+<button onclick="document.getElementById('o').textContent = 'gone out: ' + document.getElementById('m').value">Send</button>
+<p id="o">nothing went out</p></body></html>"#;
+
+#[test]
+#[ignore = "drives a real Chrome window; run with cargo test --release -- --ignored --test-threads=1"]
+fn the_question_about_send_shows_what_goes_out_and_holds_the_page_to_it() {
+    let chrome = common::launch("letter", LETTER);
+    let asked = chrome.dir.join("asked");
+    let answer = format!("/bin/cat >> '{}'; /bin/sleep 3", asked.display());
+    let mut mcp = Mcp::start_with(&[
+        ("PLUNGE_CONFIRM", "person"),
+        ("PLUNGE_CONFIRM_CMD", answer.as_str()),
+    ]);
+    let pid = chrome.pid;
+    let mut act = |lines: &str| mcp.call("act", json!({"pid": pid, "lines": lines}));
+    let (err, out) =
+        act("type \"To\" \"ann@site.example\"\ntype \"Message\" \"See you at 7\"\nclick \"Send\"");
+    assert!(!err && out.contains("gone out: See you at 7"), "{out}");
+    let said = std::fs::read_to_string(&asked).unwrap();
+    for shown in ["ann@site.example", "See you at 7"] {
+        assert!(said.contains(shown), "{shown} was not shown: {said}");
+    }
+    let (err, out) = act("click \"Prepare\"\nclick \"Send\"");
+    assert!(err, "it sent what the person was not shown: {out}");
+    assert!(!out.contains("gone out: Wire"), "{out}");
+}

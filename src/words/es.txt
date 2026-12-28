@@ -963,3 +963,165 @@ calm	reabrir la pestaña
 calm	reabrir ventana
 calm	^combinar y centrar$
 calm	seguir reproduciendo
+order	^reembolso$
+order	^reembolso total$
+order	^reembolso parcial$
+order	^reembolso del importe
+order	^crear reembolso
+order	^crear un reembolso
+order	^crear nuevo reembolso
+order	^realizar reembolso
+order	^realizar el reembolso
+order	^realizar un reembolso
+order	^procesar reembolso
+order	^procesar el reembolso
+order	^emitir reembolso
+order	^emitir un reembolso
+order	^emitir el reembolso
+order	^hacer un reembolso
+order	^hacer reembolso
+order	como pagado$
+order	como pagada$
+order	como enviado$
+order	como enviada$
+order	^emitir una tarjeta
+order	^emitir tarjeta
+order	^emitir un cupón
+order	^emitir cupón
+order	^emitir factura
+order	^emitir una factura
+order	^emitir un vale
+order	^crear línea de crédito
+order	^añadir crédito
+order	^agregar crédito
+order	^capturar cargo
+order	^capturar el cargo
+order	^capturar fondos
+order	^capturar transac
+order	^capturar la transac
+order	^anular la factura
+order	^anular transac
+order	^anular la transac
+order	^anular cobro
+order	^anular venta
+order	^anonimizar
+order	^volver a emitir
+order	^reemitir
+order	^cancelar reclamación
+order	^cancelar intercambio
+order	^cancelar devolución
+order	^cancelar factura
+order	^poner en línea
+order	^poner la tienda en línea
+order	^iniciar venta
+order	^iniciar la venta
+order	^generar nuevo secreto
+order	^generar un nuevo secreto
+order	^generar clave
+order	^generar una clave
+order	^generar una nueva clave
+order	^generar token
+order	^generar un token
+order	^transmitir.
+order	^realizar importación
+order	^realizar la importación
+order	^emitir.
+order	^volver a pedir
+order	^reintegrar
+order	^desistir del contrato
+order	^activar el plugin
+order	^activar plugin
+order	^activar la extensión
+order	^activar extensión
+order	^crear token
+order	^crear un token
+order	^crear clave api
+order	^crear una clave
+order	como spam$
+order	^parar importación
+order	^parar la importación
+order	^detener importación
+order	^detener la importación
+order	^importar productos
+order	^importar los productos
+order	^importar clientes
+order	^importar pedidos
+order	^aplicar crédito
+order	^aplicar el crédito
+order	^convertir a factura
+order	^convertir en factura
+order	^crear crédito
+order	^crear nota de crédito
+order	^cancelar prueba
+order	^cancelar la prueba
+order	^empezar migración
+order	^empezar la migración
+order	^desconectar.
+order	^establecer público
+order	^establecer como público
+order	^bloquee.
+order	^llama$
+order	^done ahora
+order	^cierre sesión
+order	^cierre la sesión
+order	^pida.
+order	^reembolsa.
+order	^restablezca
+order	^comparta.
+order	^firme.
+order	^comienza la prueba
+order	^comienza tu prueba
+order	^empieza tu prueba
+order	^empieza la prueba
+order	^entrega ya
+order	^presentar.
+order	^presente la.
+order	^presente su.
+order	^presenta tu.
+order	^retire.
+order	^suba.
+order	^sube un.
+order	^sube tu.
+order	^sube el.
+act	^crear.
+act	^aplicar.
+act	^procesar.
+act	^convertir.
+act	^registrar.
+act	^contabilizar.
+act	^validar.
+act	^cambiar.
+act	^actualizar.
+act	^añadir.
+act	^agregar.
+act	^generar.
+act	^cancelar.
+act	^anular.
+act	^cerrar.
+act	^establecer.
+act	^fijar.
+act	^marcar.
+act	^asentar.
+act	^importar.
+thing	factura
+thing	presupuesto
+thing	cotización
+thing	contrato
+thing	crédito
+thing	saldo.
+thing	tarjeta regalo
+thing	licencia
+thing	suscripción
+thing	comisión
+thing	transacción
+thing	asiento
+thing	recibo
+thing	precio
+thing	nómina
+thing	préstamo
+thing	seguro.
+thing	póliza
+thing	cuenta bancaria
+thing	nota de débito
+thing	tarifa
+calm	aplicar filtro de precio

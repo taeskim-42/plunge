@@ -305,12 +305,13 @@ mod tests {
         let Ok(to) = std::env::var("PLUNGE_PICTURE") else {
             return;
         };
-        let marks = to.ends_with("marks.raw");
+        let name = to.rsplit('/').next().unwrap_or_default();
         unsafe {
             let _: *mut AnyObject = msg_send![class("NSApplication"), sharedApplication];
-            match marks {
-                true => picture((1400.0, 700.0), &to, the_marks()),
-                false => {
+            match name {
+                "marks.raw" => picture((1400.0, 700.0), &to, the_marks()),
+                "band.raw" => picture((1100.0, 960.0), &to, band::looks_for_a_picture()),
+                _ => {
                     let panel = the_question();
                     let frame: Rect = msg_send![&*panel, frame];
                     let size = (frame.size.w, frame.size.h);

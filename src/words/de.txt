@@ -752,3 +752,138 @@ calm	merge details minimieren
 calm	merge details aufklappen
 calm	merge prüfungen einklappen
 calm	merge prüfungen ausklappen
+order-	erstattung durchführen$
+order-	erstattung erstellen$
+order-	erstattung verarbeiten$
+order-	erstattung veranlassen$
+order-	erstattung auslösen$
+order-	erstattung ausstellen$
+order-	^erstattung$
+order-	^rückerstattung$
+order-	als bezahlt markieren$
+order-	als bezahlt kennzeichnen$
+order-	als versandt markieren$
+order-	gutschein ausstellen$
+order-	gutscheine ausstellen$
+order-	gutschein manuell ausstellen$
+order-	karte ausstellen$
+order-	karten ausstellen$
+order-	gutschrift erstellen$
+order-	gutschrift ausstellen$
+order-	rechnung ausstellen$
+order-	rechnung neu ausstellen$
+order-	bestellung freigeben$
+order-	bestellung fortsetzen$
+order-	verrechnen$
+order-	betrag einziehen$
+order-	anonymisieren$
+order-	umtausch abbrechen$
+order-	rückgabe abbrechen$
+order-	retoure abbrechen$
+order-	ausführung abbrechen$
+order-	shop ausschalten$
+order-	offline gehen$
+order-	offline nehmen$
+order-	offline schalten$
+order-	online stellen$
+order-	schlüssel erzeugen$
+order-	schlüssel generieren$
+order-	geheimen schlüssel erstellen$
+order-	token generieren$
+order-	token erzeugen$
+order-	import durchführen$
+order-	storno anfragen$
+order-	stornierung anfragen$
+order-	als abgelaufen markieren$
+order-	^widerrufen$
+order-	plugin aktivieren$
+order-	erweiterung aktivieren$
+order-	token erstellen$
+order-	api schlüssel erstellen$
+order-	als spam markieren$
+order-	import stoppen$
+order-	import anhalten$
+order-	importer starten$
+order-	^annullieren$
+order-	produkte importieren$
+order-	kunden importieren$
+order-	bestellungen importieren$
+order-	gutschrift anwenden$
+order-	in rechnung umwandeln$
+order-	testversion abbrechen$
+order-	testphase abbrechen$
+order-	probezeit starten$
+order-	lizenz verlängern$
+order-	öffentlich setzen$
+order-	starte die migration$
+order-	^trennen$
+order-	verbindung trennen$
+order-	token regenerieren$
+order-	dokument unterschreiben$
+order	^kaufe.
+order	^antworte.
+order	^erstatte.
+order	^verlängere.
+order	^setze zurück$
+order	^teile den.
+order	^teile diese
+order	^teile deine
+order	^starte deine kostenlos
+order	^starte die test
+order	^starte den test
+order	^teste kostenlos
+order	^gib ab$
+order	^reiche ein$
+order	^lade ein$
+order	^lade hoch$
+order	^nimm das angebot
+order	^melde dich ab
+order	^rufe an$
+order	datei hochladen$
+order	^sperre den.
+order	^sperre das.
+order	^sperre die.
+act-	erstellen$
+act-	anlegen$
+act-	anwenden$
+act-	umwandeln$
+act-	verarbeiten$
+act-	verbuchen$
+act-	validieren$
+act-	ändern$
+act-	aktualisieren$
+act-	hinzufügen$
+act-	generieren$
+act-	erzeugen$
+act-	stornieren$
+act-	abbrechen$
+act-	schließen$
+act-	festlegen$
+act-	markieren$
+act-	ablehnen$
+act-	erfassen$
+act-	registrieren$
+act-	ausstellen$
+act-	importieren$
+act-	^erstelle.
+thing-	rechnung
+thing-	angebot
+thing-	vertrag
+thing-	gutschrift
+thing-	guthaben
+thing-	geschenkkarte
+thing-	lizenz
+thing-	abonnement
+thing-	gebühr
+thing-	transaktion
+thing-	buchungssatz
+thing-	buchungssätze
+thing-	beleg
+thing-	preis
+thing-	gehalt
+thing-	darlehen
+thing-	kredit
+thing-	versicherung
+thing-	bankkonto
+thing-	lastschrift
+calm	preisfilter anwenden
