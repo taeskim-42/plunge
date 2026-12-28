@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Inbox</title></head><body><h1>Inbox</h1><p id="count"></p><ul id="list"></ul>
+<script>
+const from=['Ann Lee','Bob Stone','Carla Diaz','Dmitri Orlov','Eve Martin','Farid Khan','Grace Kim'],about=['Lunch on Friday','Invoice 88','Your parcel','Meeting notes','Holiday photos','Password policy','Team news','Old newsletter'];
+let mails=Array.from({length:28},(_,i)=>({id:i+1,from:from[(i*3)%7],about:about[(i*5)%8]+(i%4==3?' (copy)':''),star:false})),gone=[];const keeps=false;
+function draw(){count.textContent=mails.length+' messages';if(keeps&&list.children.length){for(const li of [...list.children]){const m=mails.find(x=>x.id==li.dataset.id);if(m)li.querySelector('button').textContent=m.star?'Unstar':'Star';else li.remove()}}else{list.innerHTML='';for(const m of mails){const li=document.createElement('li');li.dataset.id=m.id;li.innerHTML=`<span>${m.from}</span> <span>${m.about}</span> <button>${m.star?'Unstar':'Star'}</button> <button>Remove</button>`;const [s,r]=li.querySelectorAll('button');s.onclick=()=>{m.star=!m.star;draw()};r.onclick=()=>{gone.push(m.id);mails=mails.filter(x=>x!==m);draw()};list.append(li)}}
+webkit.messageHandlers.log.postMessage(JSON.stringify({gone,star:mails.filter(m=>m.star).map(m=>m.id)}))}
+draw()
+</script></body></html>

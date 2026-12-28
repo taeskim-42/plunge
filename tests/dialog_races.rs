@@ -490,6 +490,45 @@ fn stop_ends_what_plunge_is_doing_right_now() {
 }
 
 #[test]
+#[ignore = "drives a real Chrome window and ends the process that draws the marks; run with cargo test --release -- --ignored --test-threads=1"]
+fn marks_and_questions_come_back_after_their_process_ended() {
+    if app().is_some() {
+        println!("not tried: Plunge.app draws in its own process");
+        return;
+    }
+    let _homes = Homes;
+    let chrome = launch("painter", PAGE);
+    let pid = chrome.pid;
+    cover_the_screen(&chrome);
+    let mut trusted = allowed_to_go_on("painter", &chrome, &[]);
+    let draws = |mcp: &Mcp| {
+        let buttons = stop_buttons();
+        let all = windows_front_to_back();
+        let owner = |b: &pointer::Drawn| all.iter().find(|w| w.id == b.id).map(|w| w.owner);
+        let mut owners = buttons.iter().filter_map(owner);
+        owners.find(|o| mcp.started(*o))
+    };
+    let first = draws(&trusted.mcp).expect("a Stop button of this plunge");
+    Command::new("/bin/kill")
+        .args(["-9", &first.to_string()])
+        .status()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    trusted.answers(Some("nobody"));
+    let out = act(&mut trusted.mcp, pid, "click \"Supprimer\"", 10);
+    assert!(!out.contains("has ended"), "it stayed broken: {out}");
+    assert!(
+        !out.contains(NOT_ASKED),
+        "the permission outlived its Stop button: {out}"
+    );
+    trusted.answers(Some("go on"));
+    let out = act(&mut trusted.mcp, pid, "click \"Supprimer\"", 10);
+    assert!(out.contains("-> ok"), "{out}");
+    let second = draws(&trusted.mcp).expect("a new Stop button");
+    assert_ne!(first, second);
+}
+
+#[test]
 #[ignore = "drives a real Chrome window and changes the clipboard; run with cargo test --release -- --ignored --test-threads=1"]
 fn going_on_does_not_give_away_what_the_person_entered() {
     if app().is_some() {

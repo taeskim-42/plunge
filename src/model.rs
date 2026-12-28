@@ -52,7 +52,7 @@ fn auth_header(base: &str, key: &str) -> (&'static str, String) {
     }
 }
 
-fn setting(env: &str, file: &str) -> Result<Option<String>, String> {
+pub fn setting(env: &str, file: &str) -> Result<Option<String>, String> {
     let said = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     if let Some(v) = std::env::var(env).ok().and_then(said) {
         return Ok(Some(v));

@@ -8,22 +8,30 @@ use std::time::{Duration, Instant, SystemTime};
 pub const UNUSED_AT_MOST: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Clone, Copy)]
-struct Used {
+pub struct Moment {
     awake: Instant,
     clock: SystemTime,
 }
 
-impl Used {
-    fn now() -> Used {
-        Used {
+impl Moment {
+    pub fn now() -> Moment {
+        Moment {
             awake: Instant::now(),
             clock: SystemTime::now(),
         }
     }
 
-    fn long_ago(&self) -> bool {
-        let slept_too = self.clock.elapsed().unwrap_or(UNUSED_AT_MOST);
-        self.awake.elapsed().max(slept_too) >= UNUSED_AT_MOST
+    pub fn passed(&self) -> Duration {
+        let slept_too = self.clock.elapsed().unwrap_or(Duration::MAX);
+        self.awake.elapsed().max(slept_too)
+    }
+
+    #[cfg(test)]
+    pub fn before_a_sleep_of(time: Duration) -> Moment {
+        Moment {
+            awake: Instant::now(),
+            clock: SystemTime::now() - time,
+        }
     }
 }
 
@@ -32,14 +40,14 @@ struct Grant {
     path: String,
     tab: Option<Hold>,
     sites: Vec<String>,
-    used: Used,
+    used: Moment,
 }
 
 static GIVEN: Mutex<Vec<Grant>> = Mutex::new(Vec::new());
 
 fn with<T>(what: impl FnOnce(&mut Vec<Grant>) -> T) -> Option<T> {
     let mut given = GIVEN.lock().ok()?;
-    given.retain(|g| !g.used.long_ago());
+    given.retain(|g| g.used.passed() < UNUSED_AT_MOST);
     Some(what(&mut given))
 }
 
@@ -95,7 +103,7 @@ pub fn covers(app: &App, sites: &[String]) -> bool {
     with(|given| {
         let mut all = given.iter_mut();
         let one = all.find(|g| g.is_for(app, &now) && knows(&g.sites, sites));
-        one.map(|g| g.used = Used::now()).is_some()
+        one.map(|g| g.used = Moment::now()).is_some()
     })
     .unwrap_or(false)
 }
@@ -109,14 +117,14 @@ pub fn give(app: &App, sites: Vec<String>) {
         match given.iter_mut().find(|g| g.is_for(app, &now)) {
             Some(g) => {
                 g.sites.extend(sites);
-                g.used = Used::now();
+                g.used = Moment::now();
             }
             None => given.push(Grant {
                 pid: app.pid,
                 path: app.path.clone(),
                 tab: now.clone(),
                 sites,
-                used: Used::now(),
+                used: Moment::now(),
             }),
         }
     });
@@ -155,7 +163,7 @@ pub fn is_used(app: &App) {
     let now = app.holds();
     with(|given| {
         let here = given.iter_mut().filter(|g| g.is_for(app, &now));
-        here.for_each(|g| g.used = Used::now());
+        here.for_each(|g| g.used = Moment::now());
     });
 }
 
@@ -245,13 +253,19 @@ mod tests {
     }
 
     #[test]
-    fn a_night_with_the_lid_closed_counts_as_time() {
-        let mut used = Used::now();
-        assert!(!used.long_ago());
-        used.clock = SystemTime::now() - UNUSED_AT_MOST;
-        assert!(used.long_ago());
-        used.clock = SystemTime::now() + UNUSED_AT_MOST;
-        assert!(used.long_ago(), "a clock that was set back");
+    fn a_moment_counts_the_time_this_mac_slept() {
+        let just_now = Moment::now();
+        assert!(just_now.passed() < Duration::from_secs(5));
+        let asleep = Duration::from_secs(8 * 60 * 60);
+        assert!(Moment::before_a_sleep_of(asleep).passed() >= asleep);
+        let set_back = Moment {
+            clock: SystemTime::now() + UNUSED_AT_MOST,
+            ..just_now
+        };
+        assert!(
+            set_back.passed() > UNUSED_AT_MOST,
+            "a clock that was set back"
+        );
     }
 
     #[test]
